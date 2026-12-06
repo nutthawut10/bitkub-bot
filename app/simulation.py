@@ -70,9 +70,24 @@ def _load_sim_state(user: User) -> dict:
         # Keep vault sum reconciled with user.paper_thb if external paper bots changed paper_thb
         v_sum = round(sum(float(v.get('balance_thb', 0) or 0) for v in vaults), 2)
         diff = round(paper_thb - v_sum, 2)
-        if abs(diff) >= 0.05:
-            target = next((v for v in vaults if v.get('id') == 'TRADING'), vaults[0])
-            target['balance_thb'] = round(max(0.0, float(target.get('balance_thb', 0)) + diff), 2)
+        if diff >= 0.05:
+            target = next((v for v in vaults if v.get('id') == 'TRADING' and not v.get('locked')), vaults[0])
+            target['balance_thb'] = round(float(target.get('balance_thb', 0) or 0) + diff, 2)
+        elif diff <= -0.05:
+            # Cascade negative deduction across unlocked vaults so sum(vaults) never exceeds paper_thb
+            remaining_deduct = abs(diff)
+            priority_ids = ['TRADING', 'MAIN', 'SAVINGS']
+            ordered = [v for pid in priority_ids for v in vaults if v.get('id') == pid and not v.get('locked')]
+            ordered += [v for v in vaults if v not in ordered and not v.get('locked')]
+            if not ordered:
+                ordered = list(vaults)
+            for v in ordered:
+                if remaining_deduct <= 1e-6:
+                    break
+                cur = float(v.get('balance_thb', 0) or 0)
+                take = min(cur, remaining_deduct)
+                v['balance_thb'] = round(max(0.0, cur - take), 2)
+                remaining_deduct = round(max(0.0, remaining_deduct - take), 2)
 
     state = {
         'initial_capital': float(raw.get('initial_capital') or 100000.0),
@@ -192,6 +207,50 @@ def process_open_sim_orders(user: User, state: dict, holdings: dict, tickers: di
         db.session.commit()
 
     return filled_msgs
+
+
+def process_all_open_sim_orders(app):
+    """Background 1-minute sweep: fill triggered Simulation Studio limit orders for all users."""
+    filled_total = 0
+    with app.app_context():
+        try:
+            candidates = (
+                User.query
+                .filter(User.paper_state_json.isnot(None))
+                .filter(User.paper_state_json.contains('"open_orders"'))
+                .all()
+            )
+            users_with_orders = []
+            for u in candidates:
+                try:
+                    raw = json.loads(u.paper_state_json or '{}')
+                    if isinstance(raw, dict) and raw.get('open_orders'):
+                        users_with_orders.append(u)
+                except Exception:
+                    continue
+            if not users_with_orders:
+                return 0
+
+            tickers = BitkubClient('', '').get_ticker() or {}
+            if not isinstance(tickers, dict) or 'error' in tickers:
+                return 0
+
+            for u in users_with_orders:
+                try:
+                    state = _load_sim_state(u)
+                    holdings = _load_holdings(u)
+                    msgs = process_open_sim_orders(u, state, holdings, tickers)
+                    filled_total += len(msgs)
+                except Exception:
+                    db.session.rollback()
+        except Exception:
+            db.session.rollback()
+        finally:
+            try:
+                db.session.remove()
+            except Exception:
+                pass
+    return filled_total
 
 
 def build_sim_state(user: User, tickers=None, record_equity=True):

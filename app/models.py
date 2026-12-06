@@ -126,10 +126,16 @@ class User(UserMixin, db.Model):
     paper_holdings_json = db.Column(db.Text, default='{}')
     paper_state_json = db.Column(db.Text, default='{}')
     webhook_token = db.Column(db.String(64), default='')
-    notify_telegram_token = db.Column(db.String(256), default='')
+    _notify_telegram_token = db.Column('notify_telegram_token', db.String(512), default='')
     notify_telegram_chat_id = db.Column(db.String(64), default='')
-    notify_discord_webhook = db.Column(db.String(512), default='')
+    _notify_discord_webhook = db.Column('notify_discord_webhook', db.String(512), default='')
     line_user_id = db.Column(db.String(64), default='', index=True)
+    line_link_code = db.Column(db.String(20), default='', index=True)
+    line_link_expires_at = db.Column(db.DateTime, nullable=True)
+    line_notify_trades = db.Column(db.Boolean, default=True)
+    line_notify_morning = db.Column(db.Boolean, default=True)
+    line_notify_evening = db.Column(db.Boolean, default=True)
+    session_version = db.Column(db.Integer, default=1)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     # Member Profile & Social Community fields
@@ -206,6 +212,22 @@ class User(UserMixin, db.Model):
     @property
     def api_keys_encrypted(self) -> bool:
         return is_encrypted_value(self._bitkub_api_key) and is_encrypted_value(self._bitkub_api_secret)
+
+    @property
+    def notify_telegram_token(self):
+        return decrypt_secret(self._notify_telegram_token) or ''
+
+    @notify_telegram_token.setter
+    def notify_telegram_token(self, value):
+        self._notify_telegram_token = encrypt_secret(value) if value else ''
+
+    @property
+    def notify_discord_webhook(self):
+        return decrypt_secret(self._notify_discord_webhook) or ''
+
+    @notify_discord_webhook.setter
+    def notify_discord_webhook(self, value):
+        self._notify_discord_webhook = encrypt_secret(value) if value else ''
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -411,11 +433,14 @@ class SocialPost(db.Model):
     sentiment = db.Column(db.String(16), default='NEUTRAL')  # BULLISH | BEARISH | NEUTRAL
     strategy_tag = db.Column(db.String(24), default='')
     is_pinned = db.Column(db.Boolean, default=False)
+    shared_strategy_json = db.Column(db.Text, default='')
+    edited_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
 
     user = db.relationship('User', backref=db.backref('social_posts', lazy=True))
     reactions = db.relationship('PostReaction', backref='post', lazy=True, cascade='all, delete-orphan')
     comments = db.relationship('PostComment', backref='post', lazy=True, cascade='all, delete-orphan')
+    bookmarks = db.relationship('PostBookmark', backref='post', lazy=True, cascade='all, delete-orphan')
 
 
 class PostReaction(db.Model):
@@ -457,6 +482,54 @@ class UserFollow(db.Model):
 
     follower = db.relationship('User', foreign_keys=[follower_id], backref=db.backref('following_links', lazy=True))
     following = db.relationship('User', foreign_keys=[following_id], backref=db.backref('follower_links', lazy=True))
+
+
+class SocialNotification(db.Model):
+    """In-app social notification (reaction, comment, follow)."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    actor_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True, index=True)
+    notif_type = db.Column(db.String(24), nullable=False, default='SYSTEM')  # REACT | COMMENT | FOLLOW | SYSTEM
+    post_id = db.Column(db.Integer, nullable=True, index=True)
+    message = db.Column(db.String(255), default='')
+    is_read = db.Column(db.Boolean, default=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+
+    user = db.relationship('User', foreign_keys=[user_id], backref=db.backref('social_notifications', lazy=True))
+    actor = db.relationship('User', foreign_keys=[actor_id])
+
+
+class PostBookmark(db.Model):
+    """Saved/bookmarked SocialPost per user."""
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'post_id', name='uq_post_bookmark_user_post'),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    post_id = db.Column(db.Integer, db.ForeignKey('social_post.id'), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class ContentReport(db.Model):
+    """Moderation report for a post, comment, or user."""
+    id = db.Column(db.Integer, primary_key=True)
+    reporter_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    target_type = db.Column(db.String(16), nullable=False, default='POST')  # POST | COMMENT | USER
+    target_id = db.Column(db.Integer, nullable=False, index=True)
+    reason = db.Column(db.String(255), default='')
+    status = db.Column(db.String(20), default='OPEN', index=True)  # OPEN | REVIEWED | DISMISSED
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+
+
+class UserBlock(db.Model):
+    """User-to-user block relationship."""
+    __table_args__ = (
+        db.UniqueConstraint('blocker_id', 'blocked_id', name='uq_user_block_pair'),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    blocker_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    blocked_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
 class AuditLog(db.Model):

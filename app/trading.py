@@ -12,6 +12,22 @@ logger = logging.getLogger(__name__)
 
 # Bitkub minimum market order size in THB
 MIN_ORDER_THB = 10.0
+PAPER_FEE_RATE = 0.0025  # 0.25% Bitkub spot fee for realistic paper trading
+BKK_OFFSET = timedelta(hours=7)
+
+# Rate-limit identical guard-block log spam (strategy_id, reason) -> last monotonic ts
+_GUARD_LOG_LAST = {}
+_GUARD_LOG_INTERVAL_SEC = 1800.0  # 30 minutes
+
+
+def _log_guard_block(strategy, block_reason):
+    sid = getattr(strategy, 'id', None)
+    key = (sid, str(block_reason or ''))
+    now_m = time.monotonic()
+    last_ts = _GUARD_LOG_LAST.get(key, 0.0)
+    if (now_m - last_ts) >= _GUARD_LOG_INTERVAL_SEC:
+        _GUARD_LOG_LAST[key] = now_m
+        logger.info("BUY blocked by wallet/budget guard (%s): %s", strategy.symbol, block_reason)
 
 # Canonical strategy metadata & recommended defaults (single source of truth for UI & engine)
 STRATEGY_CATALOG = {
@@ -742,7 +758,8 @@ def execute_paper_trade(
             return {'ok': False, 'message': f'Minimum order is {MIN_ORDER_THB:.0f} THB', 'trade': None, 'price': price_f, 'amount': 0.0, 'cost': cost_thb}
         if paper_thb + 1e-6 < cost_thb:
             return {'ok': False, 'message': 'Insufficient virtual THB balance', 'trade': None, 'price': price_f, 'amount': 0.0, 'cost': cost_thb}
-        coin_qty = cost_thb / price_f
+        fee_thb = round(cost_thb * PAPER_FEE_RATE, 4)
+        coin_qty = (cost_thb - fee_thb) / price_f
         paper_thb = max(0.0, paper_thb - cost_thb)
         holdings[base] = holdings.get(base, 0.0) + coin_qty
 
@@ -751,9 +768,11 @@ def execute_paper_trade(
         held = holdings.get(base, 0.0)
         if held + 1e-10 < coin_qty:
             return {'ok': False, 'message': f'Insufficient virtual {base} balance', 'trade': None, 'price': price_f, 'amount': coin_qty, 'cost': 0.0}
-        cost_thb = coin_qty * price_f
-        if cost_thb < MIN_ORDER_THB:
-            return {'ok': False, 'message': f'Minimum order is {MIN_ORDER_THB:.0f} THB', 'trade': None, 'price': price_f, 'amount': coin_qty, 'cost': cost_thb}
+        gross_thb = coin_qty * price_f
+        if gross_thb < MIN_ORDER_THB:
+            return {'ok': False, 'message': f'Minimum order is {MIN_ORDER_THB:.0f} THB', 'trade': None, 'price': price_f, 'amount': coin_qty, 'cost': gross_thb}
+        fee_thb = round(gross_thb * PAPER_FEE_RATE, 4)
+        cost_thb = max(0.0, gross_thb - fee_thb)
         new_qty = max(0.0, held - coin_qty)
         if new_qty <= 1e-12:
             holdings.pop(base, None)
@@ -777,6 +796,7 @@ def execute_paper_trade(
         price=price_f,
         amount=coin_qty,
         cost=cost_thb,
+        fee=fee_thb,
         strategy_label=raw_label[:64],
         timestamp=datetime.utcnow(),
     )
@@ -932,7 +952,9 @@ def check_daily_circuit_breaker(user_id):
         if max_loss_pct <= 0:
             return True, ''
 
-        day_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+        # Use Asia/Bangkok midnight (UTC+7) converted back to UTC for DB comparison
+        now_bkk = datetime.utcnow() + BKK_OFFSET
+        day_start = now_bkk.replace(hour=0, minute=0, second=0, microsecond=0) - BKK_OFFSET
         today_trades = (
             TradeHistory.query.filter(
                 TradeHistory.user_id == user_id,
@@ -961,20 +983,27 @@ def check_daily_circuit_breaker(user_id):
                 buy_cost[sym] = buy_cost.get(sym, 0.0) + cost
                 deployed_basis += cost
             elif side_t == 'SELL' and qty > 0:
-                avg_px = (buy_cost.get(sym, 0.0) / buy_qty.get(sym, 0.0)) if buy_qty.get(sym, 0.0) > 0 else 0.0
-                if avg_px <= 0:
-                    # Fallback to last prior live BUY for this symbol
+                cur_q = buy_qty.get(sym, 0.0)
+                cur_c = buy_cost.get(sym, 0.0)
+                avg_px = (cur_c / cur_q) if cur_q > 0 else 0.0
+                if avg_px > 0:
+                    sold_from_today = min(qty, cur_q)
+                    buy_qty[sym] = max(0.0, cur_q - sold_from_today)
+                    buy_cost[sym] = max(0.0, cur_c - avg_px * sold_from_today)
+                else:
+                    # Fallback to last prior LIVE BUY for this symbol
                     prev_buy = (
                         TradeHistory.query.filter(
                             TradeHistory.user_id == user_id,
                             TradeHistory.symbol == t.symbol,
                             TradeHistory.side == 'BUY',
+                            TradeHistory.is_paper == False,
                             TradeHistory.timestamp < day_start,
                         )
                         .order_by(TradeHistory.timestamp.desc())
                         .first()
                     )
-                    if prev_buy and _safe_float(prev_buy.price, 0.0) > 0:
+                    if prev_buy and not str(prev_buy.strategy_label or '').startswith('[PAPER]') and _safe_float(prev_buy.price, 0.0) > 0:
                         avg_px = _safe_float(prev_buy.price, 0.0)
                         deployed_basis += avg_px * qty
                 if avg_px > 0:
@@ -1004,17 +1033,20 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
     if price <= 0 or amt <= 0:
         return False
 
+    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
+
     if side_u == 'BUY':
-        # Enforce Per-Strategy Hard Budget Cap & Assigned Wallet Lock/Balance protection
-        try:
-            from app.wallets import check_and_cap_bot_buy
-            allowed, capped_thb, block_reason = check_and_cap_bot_buy(strategy, amt)
-            if not allowed:
-                logger.info("BUY blocked by wallet/budget guard (%s): %s", strategy.symbol, block_reason)
-                return False
-            amt = capped_thb
-        except Exception:
-            pass
+        # Enforce Per-Strategy Hard Budget Cap & Assigned Wallet Lock/Balance ONLY for LIVE bots
+        if not paper_mode:
+            try:
+                from app.wallets import check_and_cap_bot_buy
+                allowed, capped_thb, block_reason = check_and_cap_bot_buy(strategy, amt)
+                if not allowed:
+                    _log_guard_block(strategy, block_reason)
+                    return False
+                amt = capped_thb
+            except Exception:
+                pass
         cost_thb = amt
         asset_qty = cost_thb / price
     elif side_u == 'SELL':
@@ -1029,7 +1061,6 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
         logger.info("Order skipped (< %.2f THB min): %s %s %.2f THB", MIN_ORDER_THB, side_u, target_symbol, cost_thb)
         return False
 
-    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
     base_label = label or getattr(strategy, 'strategy_type', 'BOT')
 
     if not paper_mode and side_u == 'BUY':
@@ -1043,8 +1074,6 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
         user = db.session.get(User, strategy.user_id) if getattr(strategy, 'user_id', None) else None
         logged_via_wallet = False
         if user is not None and hasattr(user, 'paper_thb'):
-            # If user's paper wallet doesn't hold enough for a strategy SELL (e.g. seeded from real_balances),
-            # fall back to logging directly so paper simulation strategies remain deterministic.
             res = execute_paper_trade(
                 user,
                 target_symbol,
@@ -1056,16 +1085,28 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
                 ai_reason=ai_reason,
             )
             logged_via_wallet = bool(res.get('ok'))
+            if not logged_via_wallet and side_u == 'BUY':
+                _log_guard_block(strategy, res.get('message', 'Insufficient virtual THB'))
+                return False
+            if logged_via_wallet:
+                asset_qty = _safe_float(res.get('amount'), asset_qty)
+                cost_thb = _safe_float(res.get('cost'), cost_thb)
 
         if side_u == 'BUY':
             if not symbol_override:
-                _set_attr_if_exists(strategy, 'current_asset_qty', _safe_float(_get_attr(strategy, 'current_asset_qty', 0.0)) + asset_qty)
+                old_qty = _safe_float(_get_attr(strategy, 'current_asset_qty', 0.0))
+                old_entry = _safe_float(_get_attr(strategy, 'last_entry_price', 0.0))
+                new_qty = old_qty + asset_qty
+                if old_qty > 0 and old_entry > 0 and new_qty > 0:
+                    w_avg = (old_qty * old_entry + asset_qty * price) / new_qty
+                else:
+                    w_avg = price
+                _set_attr_if_exists(strategy, 'current_asset_qty', new_qty)
+                _set_attr_if_exists(strategy, 'last_entry_price', w_avg)
+                _set_attr_if_exists(strategy, 'highest_price_since_entry', max(price, _safe_float(_get_attr(strategy, 'highest_price_since_entry', 0.0))))
             cash = _safe_float(_get_attr(strategy, 'current_cash_qty', 0.0))
             if cash > 0:
                 _set_attr_if_exists(strategy, 'current_cash_qty', max(0.0, cash - cost_thb))
-            if not symbol_override:
-                _set_attr_if_exists(strategy, 'last_entry_price', price)
-                _set_attr_if_exists(strategy, 'highest_price_since_entry', price)
         else:
             if not symbol_override:
                 held = _safe_float(_get_attr(strategy, 'current_asset_qty', 0.0))
@@ -1076,11 +1117,6 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
                 _set_attr_if_exists(strategy, 'highest_price_since_entry', 0.0)
 
         strategy.last_run = datetime.utcnow()
-        try:
-            from app.wallets import record_bot_wallet_flow
-            record_bot_wallet_flow(strategy, side_u, cost_thb)
-        except Exception:
-            pass
         if not logged_via_wallet:
             log_trade(
                 strategy,
@@ -1091,6 +1127,7 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
                 label=f'[PAPER] {base_label}',
                 symbol_override=target_symbol,
                 ai_reason=ai_reason,
+                fee=round(cost_thb * PAPER_FEE_RATE, 4),
             )
         else:
             try:
@@ -1145,8 +1182,12 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
 
         if not symbol_override:
             if side_u == 'BUY':
-                _set_attr_if_exists(strategy, 'last_entry_price', price)
-                _set_attr_if_exists(strategy, 'highest_price_since_entry', price)
+                old_qty = _safe_float(_get_attr(strategy, 'current_asset_qty', 0.0))
+                old_entry = _safe_float(_get_attr(strategy, 'last_entry_price', 0.0))
+                new_qty = old_qty + asset_qty
+                w_avg = ((old_qty * old_entry + asset_qty * price) / new_qty) if (old_qty > 0 and old_entry > 0 and new_qty > 0) else price
+                _set_attr_if_exists(strategy, 'last_entry_price', w_avg)
+                _set_attr_if_exists(strategy, 'highest_price_since_entry', max(price, _safe_float(_get_attr(strategy, 'highest_price_since_entry', 0.0))))
             elif reset_entry_on_sell:
                 _set_attr_if_exists(strategy, 'last_entry_price', 0.0)
                 _set_attr_if_exists(strategy, 'highest_price_since_entry', 0.0)
@@ -1346,18 +1387,19 @@ def calculate_bollinger_bands(prices, period=20, num_std=2.0):
 
 def check_time_trigger(strategy, now=None):
     """
-    Check if a DCA strategy's scheduled time matches current HH:MM.
+    Check if a DCA strategy's scheduled time has been reached in Asia/Bangkok (UTC+7).
+    Using >= dca_time (combined with _is_dca_due) prevents missing the whole day if 1 minute is skipped.
     If dca_time is empty, returns True (interval check handles frequency).
     """
     dca_time = getattr(strategy, 'dca_time', None)
     if not dca_time:
         return True
-    ref_now = now or datetime.now()
-    return ref_now.strftime('%H:%M') == str(dca_time).strip()
+    ref_bkk = now if now is not None else (datetime.utcnow() + BKK_OFFSET)
+    return ref_bkk.strftime('%H:%M') >= str(dca_time).strip()
 
 
 def _is_dca_due(strategy, now_utc=None):
-    """Check whether DCA interval has elapsed since last_run."""
+    """Check whether DCA interval has elapsed since last_run (using Asia/Bangkok calendar day for daily)."""
     last_run = getattr(strategy, 'last_run', None)
     if not last_run:
         return True
@@ -1370,8 +1412,8 @@ def _is_dca_due(strategy, now_utc=None):
         return (ref - last_run) >= timedelta(days=7)
     if interval == 'monthly':
         return (ref - last_run) >= timedelta(days=30)
-    # Default: daily
-    return last_run.date() < ref.date()
+    # Default: daily (Asia/Bangkok calendar date)
+    return (last_run + BKK_OFFSET).date() < (ref + BKK_OFFSET).date()
 
 
 def execute_dca(strategy_id):
@@ -1387,15 +1429,18 @@ def execute_dca(strategy_id):
     if not _is_dca_due(strategy):
         return False
 
+    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
     client = get_client(strategy.user_id)
-    if not client and not bool(_get_attr(strategy, 'paper_mode', False)):
+    if not client and not paper_mode:
         return False
+
+    eval_client = client if client is not None else BitkubClient('', '')
 
     base_amount = _safe_float(strategy.dca_amount, 0.0)
     if base_amount < MIN_ORDER_THB:
         return False
 
-    current_price = resolve_current_price(client, strategy.symbol)
+    current_price = resolve_current_price(eval_client, strategy.symbol)
     if current_price <= 0:
         return False
 
@@ -1406,13 +1451,12 @@ def execute_dca(strategy_id):
     # Optional Dip Boost when RSI(14) < 35
     amount_thb = base_amount
     label = 'DCA'
-    if client is not None:
-        closes = get_ohlc_data(client, strategy.symbol, strategy.timeframe or '60', limit=40)
-        rsi_vals = calculate_rsi(closes, 14) if closes else []
-        if rsi_vals and rsi_vals[-1] < 35.0:
-            boosted = base_amount * 1.25
-            amount_thb = min(boosted, thb_avail)
-            label = 'DCA-DIP'
+    closes = get_ohlc_data(eval_client, strategy.symbol, strategy.timeframe or '60', limit=40)
+    rsi_vals = calculate_rsi(closes, 14) if closes else []
+    if rsi_vals and rsi_vals[-1] < 35.0:
+        boosted = base_amount * 1.25
+        amount_thb = min(boosted, thb_avail)
+        label = 'DCA-DIP'
 
     if thb_avail < amount_thb:
         return False
@@ -1494,23 +1538,34 @@ def _execute_basket_rebalance(strategy, basket, client, tickers, real_balances, 
     # Compute current holdings for each coin in the basket
     coin_holdings = {}
     total_coin_value = 0.0
+    paper_user = db.session.get(User, strategy.user_id) if (paper_mode and getattr(strategy, 'user_id', None)) else None
+    paper_holdings = _load_paper_holdings(paper_user) if paper_user is not None else {}
+
     for leg in basket:
         base = leg['base']
         if base == 'THB':
             continue
-        qty = 0.0
-        if isinstance(real_balances, dict):
+        if paper_mode:
+            qty = _safe_float(paper_holdings.get(base), 0.0)
+        elif isinstance(real_balances, dict):
             qty = _safe_float((real_balances.get(base) or {}).get('available'), 0.0)
+        else:
+            qty = 0.0
         coin_holdings[base] = qty
         total_coin_value += qty * prices[base]
 
     # Determine THB cash pool belonging to this basket
     budget = _safe_float(strategy.budget, 0.0)
-    if paper_mode and (real_balances is None or (total_coin_value <= 0 and real_thb_free <= 0)):
-        cash_pool = _safe_float(strategy.current_cash_qty, 0.0) or budget
-        if cash_pool <= 0:
-            cash_pool = 10000.0
-        strategy.current_cash_qty = cash_pool
+    if paper_mode:
+        if paper_user is not None and hasattr(paper_user, 'paper_thb'):
+            cash_pool = _safe_float(paper_user.paper_thb, 0.0)
+            if budget > 0 and cash_pool > budget:
+                cash_pool = budget
+        else:
+            cash_pool = _safe_float(strategy.current_cash_qty, 0.0) or budget
+            if cash_pool <= 0:
+                cash_pool = 10000.0
+            strategy.current_cash_qty = cash_pool
     else:
         cash_pool = real_thb_free
         if budget > 0 and cash_pool > budget:
@@ -1635,6 +1690,8 @@ def execute_smart_rebalance(strategies):
                 if isinstance(bal_resp, dict) and bal_resp.get('error', 0) == 0 and isinstance(bal_resp.get('result'), dict):
                     real_balances = bal_resp['result']
                     real_thb_free = _safe_float((real_balances.get('THB') or {}).get('available'), 0.0)
+            else:
+                tickers = BitkubClient('', '').get_ticker()
 
             actions = []
 
@@ -1782,16 +1839,18 @@ def execute_value_avg(strategy_id):
     if is_in_cooldown(strategy):
         return False
 
+    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
     client = get_client(strategy.user_id)
-    if not client:
+    if not client and not paper_mode:
         return False
+    eval_client = client if client is not None else BitkubClient('', '')
 
     ema_period = _safe_int(strategy.period_1, 50) or 50
     overheat_pct = _safe_float(strategy.buy_threshold, 10.0)
     if overheat_pct <= 0:
         overheat_pct = 10.0
 
-    closes = get_ohlc_data(client, strategy.symbol, strategy.timeframe or '1D', limit=max(ema_period + 30, 80))
+    closes = get_ohlc_data(eval_client, strategy.symbol, strategy.timeframe or '1D', limit=max(ema_period + 30, 80))
     if len(closes) < ema_period:
         return False
 
@@ -1800,7 +1859,7 @@ def execute_value_avg(strategy_id):
         return False
 
     ema_val = ema_list[-1]
-    current_price = resolve_current_price(client, strategy.symbol, fallback=closes[-1])
+    current_price = resolve_current_price(eval_client, strategy.symbol, fallback=closes[-1])
     if current_price <= 0 or ema_val <= 0:
         return False
 
@@ -1852,17 +1911,19 @@ def execute_rsi_strategy(strategy_id):
     if not strategy or not strategy.is_active:
         return False
 
+    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
     client = get_client(strategy.user_id)
-    if not client:
+    if not client and not paper_mode:
         return False
+    eval_client = client if client is not None else BitkubClient('', '')
 
     rsi_period = _safe_int(strategy.period_1, 14) or 14
     trend_period = _safe_int(strategy.period_2, 50) or 50
-    closes = get_ohlc_data(client, strategy.symbol, strategy.timeframe or '60', limit=max(trend_period + 30, 100))
+    closes = get_ohlc_data(eval_client, strategy.symbol, strategy.timeframe or '60', limit=max(trend_period + 30, 100))
     if len(closes) < rsi_period + 2:
         return False
 
-    current_price = resolve_current_price(client, strategy.symbol, fallback=closes[-1])
+    current_price = resolve_current_price(eval_client, strategy.symbol, fallback=closes[-1])
     if current_price <= 0:
         return False
 
@@ -1919,20 +1980,22 @@ def execute_trend_ema(strategy_id):
     if not strategy or not strategy.is_active:
         return False
 
+    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
     client = get_client(strategy.user_id)
-    if not client:
+    if not client and not paper_mode:
         return False
+    eval_client = client if client is not None else BitkubClient('', '')
 
     p_fast = _safe_int(strategy.period_1, 20) or 20
     p_slow = _safe_int(strategy.period_2, 50) or 50
     if p_fast >= p_slow:
         p_fast, p_slow = 20, 50
 
-    closes = get_ohlc_data(client, strategy.symbol, strategy.timeframe or '240', limit=max(p_slow + 30, 80))
+    closes = get_ohlc_data(eval_client, strategy.symbol, strategy.timeframe or '240', limit=max(p_slow + 30, 80))
     if len(closes) < p_slow + 2:
         return False
 
-    current_price = resolve_current_price(client, strategy.symbol, fallback=closes[-1])
+    current_price = resolve_current_price(eval_client, strategy.symbol, fallback=closes[-1])
     if current_price <= 0:
         return False
 
@@ -1995,11 +2058,13 @@ def execute_grid(strategy_id):
     if grid_lower <= 0 or grid_upper <= grid_lower or grid_levels < 2:
         return False
 
+    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
     client = get_client(strategy.user_id)
-    if not client and not bool(_get_attr(strategy, 'paper_mode', False)):
+    if not client and not paper_mode:
         return False
+    eval_client = client if client is not None else BitkubClient('', '')
 
-    current_price = resolve_current_price(client, strategy.symbol)
+    current_price = resolve_current_price(eval_client, strategy.symbol)
     if current_price <= 0:
         return False
 
@@ -2087,20 +2152,22 @@ def execute_breakout(strategy_id):
     if not strategy or not strategy.is_active:
         return False
 
+    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
     client = get_client(strategy.user_id)
-    if not client:
+    if not client and not paper_mode:
         return False
+    eval_client = client if client is not None else BitkubClient('', '')
 
     bb_period = _safe_int(strategy.period_1, 20) or 20
     num_std = _safe_float(strategy.buy_threshold, 2.0)
     if num_std <= 0:
         num_std = 2.0
 
-    closes = get_ohlc_data(client, strategy.symbol, strategy.timeframe or '15', limit=max(bb_period + 30, 60))
+    closes = get_ohlc_data(eval_client, strategy.symbol, strategy.timeframe or '15', limit=max(bb_period + 30, 60))
     if len(closes) < bb_period + 2:
         return False
 
-    current_price = resolve_current_price(client, strategy.symbol, fallback=closes[-1])
+    current_price = resolve_current_price(eval_client, strategy.symbol, fallback=closes[-1])
     if current_price <= 0:
         return False
 
@@ -2149,9 +2216,11 @@ def execute_momentum(strategy_id):
     if not strategy or not strategy.is_active:
         return False
 
+    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
     client = get_client(strategy.user_id)
-    if not client:
+    if not client and not paper_mode:
         return False
+    eval_client = client if client is not None else BitkubClient('', '')
 
     p_fast = _safe_int(strategy.period_1, 9) or 9
     p_slow = _safe_int(strategy.period_2, 21) or 21
@@ -2159,11 +2228,11 @@ def execute_momentum(strategy_id):
     if p_fast >= p_slow:
         p_fast, p_slow = 9, 21
 
-    closes = get_ohlc_data(client, strategy.symbol, strategy.timeframe or '15', limit=max(p_slow + 30, 60))
+    closes = get_ohlc_data(eval_client, strategy.symbol, strategy.timeframe or '15', limit=max(p_slow + 30, 60))
     if len(closes) < p_slow + 2:
         return False
 
-    current_price = resolve_current_price(client, strategy.symbol, fallback=closes[-1])
+    current_price = resolve_current_price(eval_client, strategy.symbol, fallback=closes[-1])
     if current_price <= 0:
         return False
 
@@ -2212,16 +2281,18 @@ def execute_cdc_action_zone(strategy_id):
     if not strategy or not strategy.is_active:
         return False
 
+    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
     client = get_client(strategy.user_id)
-    if not client:
+    if not client and not paper_mode:
         return False
+    eval_client = client if client is not None else BitkubClient('', '')
 
-    closes = get_ohlc_data(client, strategy.symbol, strategy.timeframe or '1D', limit=60)
+    closes = get_ohlc_data(eval_client, strategy.symbol, strategy.timeframe or '1D', limit=60)
     if len(closes) < 30:
         return False
 
     confirmed_closes = closes[:-1]
-    current_price = resolve_current_price(client, strategy.symbol, fallback=closes[-1])
+    current_price = resolve_current_price(eval_client, strategy.symbol, fallback=closes[-1])
     if current_price <= 0:
         return False
 
@@ -2263,19 +2334,21 @@ def execute_macd_trend(strategy_id):
     if not strategy or not strategy.is_active:
         return False
 
+    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
     client = get_client(strategy.user_id)
-    if not client:
+    if not client and not paper_mode:
         return False
+    eval_client = client if client is not None else BitkubClient('', '')
 
     fast = _safe_int(strategy.period_1, 12) or 12
     slow = _safe_int(strategy.period_2, 26) or 26
     sig = _safe_int(strategy.period_3, 9) or 9
 
-    closes = get_ohlc_data(client, strategy.symbol, strategy.timeframe or '240', limit=max(slow + sig + 20, 60))
+    closes = get_ohlc_data(eval_client, strategy.symbol, strategy.timeframe or '240', limit=max(slow + sig + 20, 60))
     if len(closes) < slow + sig + 2:
         return False
 
-    current_price = resolve_current_price(client, strategy.symbol, fallback=closes[-1])
+    current_price = resolve_current_price(eval_client, strategy.symbol, fallback=closes[-1])
     if current_price <= 0:
         return False
 
@@ -2424,6 +2497,8 @@ def execute_llm_ai_strategy(strategy_id):
     confidence = _safe_float(decision.get('confidence'), 0.0)
 
     if not decision.get('ok') or confidence < ai_min_conf or action == 'HOLD':
+        # Update last_run so cooldown prevents burning Groq quota every minute on HOLD
+        strategy.last_run = datetime.utcnow()
         try:
             db.session.commit()
         except Exception:
@@ -2527,6 +2602,7 @@ def calculate_bot_pnl_summary(user_id, tickers=None):
         sell_count = 0
         invested_thb = 0.0
         returned_thb = 0.0
+        fees_thb = 0.0
         # Track per-symbol holdings for multi-coin bots accurately
         sym_bought_qty = {}
         sym_bought_cost = {}
@@ -2539,6 +2615,7 @@ def calculate_bot_pnl_summary(user_id, tickers=None):
             qty = _safe_float(t.amount, 0.0)
             cost = _safe_float(t.cost, 0.0)
             price = _safe_float(t.price, 0.0)
+            fees_thb += _safe_float(getattr(t, 'fee', 0.0), 0.0)
 
             if side_u == 'BUY':
                 buy_count += 1
@@ -2564,7 +2641,7 @@ def calculate_bot_pnl_summary(user_id, tickers=None):
                 cur_p = resolve_current_price(None, sym_key, tickers=tickers, fallback=0.0)
                 holding_value_thb += rem_qty * cur_p
 
-        bot_val = returned_thb + holding_value_thb
+        bot_val = returned_thb + holding_value_thb - fees_thb
         pnl_thb = bot_val - invested_thb
         pnl_pct = (pnl_thb / invested_thb) * 100.0 if invested_thb > 0 else 0.0
         win_rate = (winning_sells / sell_count) * 100.0 if sell_count > 0 else 0.0

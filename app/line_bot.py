@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import threading
 from urllib.parse import parse_qs
 
@@ -99,27 +100,37 @@ def _get_payload() -> dict:
 
 
 def get_line_config_dict(user=None) -> dict:
+    is_admin = bool(getattr(user, 'is_admin', False)) if user else False
     token = get_platform_setting('line_channel_access_token', '')
     secret = get_platform_setting('line_channel_secret', '')
-    default_uid = get_platform_setting('line_default_user_id', '')
-    morning_enabled = _parse_bool(get_platform_setting('line_morning_enabled', '1'), default=True)
-    morning_time = get_platform_setting('line_morning_time', '08:00') or '08:00'
-    last_morning_date = get_platform_setting('line_last_morning_date', '')
     linked_id = (getattr(user, 'line_user_id', '') or '').strip() if user else ''
+    link_code = (getattr(user, 'line_link_code', '') or '').strip() if user else ''
+    link_exp = getattr(user, 'line_link_expires_at', None) if user else None
+    if link_code and (not link_exp or link_exp < datetime.utcnow()):
+        link_code = ''
 
-    return {
+    cfg = {
         'ok': True,
+        'is_admin': is_admin,
         'has_token': bool(token),
         'has_secret': bool(secret),
-        'token_masked': _mask_secret(token),
-        'secret_masked': _mask_secret(secret),
-        'default_user_id': default_uid,
-        'morning_enabled': morning_enabled,
-        'morning_time': morning_time,
         'linked_line_id': linked_id,
-        'last_morning_date': last_morning_date,
+        'link_code': link_code,
+        'line_notify_trades': True if (user is None or getattr(user, 'line_notify_trades', None) is None) else bool(user.line_notify_trades),
+        'line_notify_morning': True if (user is None or getattr(user, 'line_notify_morning', None) is None) else bool(user.line_notify_morning),
+        'line_notify_evening': True if (user is None or getattr(user, 'line_notify_evening', None) is None) else bool(user.line_notify_evening),
         'webhook_url': WEBHOOK_PUBLIC_URL,
     }
+    if is_admin:
+        cfg.update({
+            'token_masked': _mask_secret(token),
+            'secret_masked': _mask_secret(secret),
+            'default_user_id': get_platform_setting('line_default_user_id', ''),
+            'morning_enabled': _parse_bool(get_platform_setting('line_morning_enabled', '1'), default=True),
+            'morning_time': get_platform_setting('line_morning_time', '08:00') or '08:00',
+            'last_morning_date': get_platform_setting('line_last_morning_date', ''),
+        })
+    return cfg
 
 
 def verify_line_signature(body_bytes: bytes, signature: str, channel_secret: str) -> bool:
@@ -1246,13 +1257,12 @@ def _ask_groq_chat_assistant(question: str, tickers: dict = None) -> str:
 # ==========================================
 
 def _resolve_user_for_line(source_user_id: str):
-    if source_user_id:
-        u = User.query.filter_by(line_user_id=source_user_id).first()
-        if u:
-            return u
-    # Single-owner fallback: admin user or id=1
-    owner = User.query.filter_by(is_admin=True).first() or db.session.get(User, 1)
-    return owner
+    if not source_user_id:
+        return None
+    u = User.query.filter_by(line_user_id=source_user_id).first()
+    if u and getattr(u, 'is_active_account', True) is not False:
+        return u
+    return None
 
 
 def _text_msg(text: str) -> dict:
@@ -1280,7 +1290,7 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
             return [build_ai_signal_flex(sym, analysis)]
 
         if not user:
-            return [_text_msg('ยังไม่พบบัญชีที่เชื่อมไว้ พิมพ์: เชื่อมบัญชี <username>')]
+            return [_text_msg(f'ยังไม่พบบัญชีที่เชื่อมไว้ กรุณาสร้างรหัสเชื่อมบัญชี (LNK-XXXXXX) ที่ {WEB_BASE_URL}/octobot แล้วส่ง "เชื่อมบัญชี LNK-XXXXXX"')]
 
         if action == 'portfolio':
             return [build_portfolio_flex(user)]
@@ -1311,19 +1321,25 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
     raw = (text or '').strip()
     low = raw.lower()
 
-    # Account linking command: "เชื่อมบัญชี <username>" or "link <username>"
-    m_link = re.match(r'^(?:เชื่อมบัญชี|link)\s+([A-Za-z0-9_.-]{2,64})$', raw, re.IGNORECASE)
-    if m_link:
-        uname = m_link.group(1).strip()
-        target_user = User.query.filter_by(username=uname).first()
-        if not target_user:
-            return [_text_msg(f'ไม่พบชื่อผู้ใช้ "{uname}" ในระบบ กรุณาตรวจสอบอีกครั้ง')]
+    # Account linking via 10-min One-Time Link Code: "เชื่อมบัญชี LNK-XXXXXX" or "link LNK-XXXXXX"
+    m_code = re.match(r'^(?:เชื่อมบัญชี|link)\s+(LNK-[A-Za-z0-9]{4,12})$', raw, re.IGNORECASE)
+    if m_code:
+        code = m_code.group(1).strip().upper()
+        target_user = User.query.filter_by(line_link_code=code).first()
+        now_utc = datetime.utcnow()
+        if not target_user or not target_user.line_link_expires_at or target_user.line_link_expires_at < now_utc:
+            return [_text_msg(f'รหัสเชื่อมบัญชี "{code}" ไม่ถูกต้องหรือหมดอายุแล้ว (มีอายุ 10 นาที) กรุณากดสร้างรหัสใหม่ที่ {WEB_BASE_URL}/octobot')]
         if source_user_id:
+            # Detach this LINE ID from any other user to keep 1:1 isolation
+            User.query.filter(User.line_user_id == source_user_id, User.id != target_user.id).update({'line_user_id': ''})
             target_user.line_user_id = source_user_id
-            db.session.commit()
-            if not get_platform_setting('line_default_user_id', ''):
-                set_platform_setting('line_default_user_id', source_user_id, is_secret=False, commit=True)
+        target_user.line_link_code = ''
+        target_user.line_link_expires_at = None
+        db.session.commit()
         return [build_link_confirmation_flex(target_user)]
+
+    if re.match(r'^(?:เชื่อมบัญชี|link)(?:\s+.*)?$', raw, re.IGNORECASE):
+        return [_text_msg(f'เพื่อความปลอดภัย กรุณาล็อกอินที่ {WEB_BASE_URL}/octobot แล้วกดปุ่ม "สร้างรหัสเชื่อม LINE" (LNK-XXXXXX) จากนั้นส่งข้อความ: เชื่อมบัญชี LNK-XXXXXX')]
 
     user = _resolve_user_for_line(source_user_id)
 
@@ -1344,7 +1360,7 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
         return [build_ai_signal_flex(sym, analysis)]
 
     if not user:
-        return [_text_msg('ยังไม่พบบัญชีที่เชื่อมไว้ กรุณาพิมพ์: เชื่อมบัญชี <username>')]
+        return [_text_msg(f'ยังไม่พบบัญชีที่เชื่อมไว้ กรุณาสร้างรหัสเชื่อมบัญชี (LNK-XXXXXX) ที่ {WEB_BASE_URL}/octobot แล้วพิมพ์: เชื่อมบัญชี LNK-XXXXXX')]
 
     # Portfolio
     if low in ('พอร์ต', 'port', 'portfolio', 'สรุป', 'สรุปพอร์ต'):
@@ -1561,7 +1577,9 @@ def notify_trade_execution(user_id, symbol: str, side: str, price: float, amount
         if current_app.config.get('TESTING', False):
             return False
         user = db.session.get(User, user_id) if user_id else None
-        target_uid = (getattr(user, 'line_user_id', '') or '').strip() if user else ''
+        if not user or getattr(user, 'line_notify_trades', True) is False:
+            return False
+        target_uid = (getattr(user, 'line_user_id', '') or '').strip()
         if not target_uid:
             return False
         token = get_platform_setting('line_channel_access_token', '').strip()
@@ -1591,12 +1609,6 @@ def _dispatch_line_events(app_obj, events: list):
             reply_token = ev.get('replyToken', '')
             source = ev.get('source') or {}
             source_uid = str(source.get('userId') or '').strip()
-
-            if source_uid and not get_platform_setting('line_default_user_id', ''):
-                try:
-                    set_platform_setting('line_default_user_id', source_uid, is_secret=False, commit=True)
-                except Exception:
-                    pass
 
             try:
                 messages = []
@@ -1663,38 +1675,73 @@ def api_get_line_config():
     return jsonify(get_line_config_dict(current_user)), 200
 
 
+@bp.route('/api/line/link-code', methods=['POST'])
+@login_required
+def api_generate_line_link_code():
+    """Generate a 10-minute one-time link code (LNK-XXXXXX) for secure LINE OA binding."""
+    code = f'LNK-{secrets.token_hex(3).upper()}'
+    current_user.line_link_code = code
+    current_user.line_link_expires_at = datetime.utcnow() + timedelta(minutes=10)
+    db.session.commit()
+    return jsonify({
+        'ok': True,
+        'link_code': code,
+        'expires_in_seconds': 600,
+        'instruction': f'ส่งข้อความ "เชื่อมบัญชี {code}" ไปที่ LINE OA ภายใน 10 นาที',
+    }), 200
+
+
 @bp.route('/api/line/config', methods=['POST'])
 @login_required
 def api_save_line_config():
     data = _get_payload()
+    is_admin = bool(getattr(current_user, 'is_admin', False))
 
-    token = str(data.get('channel_access_token') or '').strip()
-    secret = str(data.get('channel_secret') or '').strip()
-    if token:
-        set_platform_setting('line_channel_access_token', token, is_secret=True, commit=False)
-    if secret:
-        set_platform_setting('line_channel_secret', secret, is_secret=True, commit=False)
+    global_fields = {'channel_access_token', 'channel_secret', 'default_user_id', 'morning_enabled', 'morning_time'}
+    if not is_admin:
+        # Non-admins can only update their own per-user LINE binding & notification toggles
+        has_user_fields = any(
+            k in data for k in ('user_line_id', 'linked_line_id', 'line_notify_trades', 'line_notify_morning', 'line_notify_evening')
+        )
+        if not has_user_fields and any(k in data for k in global_fields):
+            return jsonify({'ok': False, 'error': 'Admin privileges required for global LINE OA settings'}), 403
+    else:
+        token = str(data.get('channel_access_token') or '').strip()
+        secret = str(data.get('channel_secret') or '').strip()
+        if token:
+            set_platform_setting('line_channel_access_token', token, is_secret=True, commit=False)
+        if secret:
+            set_platform_setting('line_channel_secret', secret, is_secret=True, commit=False)
 
-    if 'default_user_id' in data:
-        uid = str(data.get('default_user_id') or '').strip()[:64]
-        set_platform_setting('line_default_user_id', uid, is_secret=False, commit=False)
+        if 'default_user_id' in data:
+            uid = str(data.get('default_user_id') or '').strip()[:64]
+            set_platform_setting('line_default_user_id', uid, is_secret=False, commit=False)
 
-    if 'morning_enabled' in data:
-        enabled = _parse_bool(data.get('morning_enabled'), default=True)
-        set_platform_setting('line_morning_enabled', '1' if enabled else '0', is_secret=False, commit=False)
+        if 'morning_enabled' in data:
+            enabled = _parse_bool(data.get('morning_enabled'), default=True)
+            set_platform_setting('line_morning_enabled', '1' if enabled else '0', is_secret=False, commit=False)
 
-    if 'morning_time' in data:
-        m_time = str(data.get('morning_time') or '08:00').strip()
-        if not _HHMM_RE.match(m_time):
-            m_time = '08:00'
-        set_platform_setting('line_morning_time', m_time, is_secret=False, commit=False)
+        if 'morning_time' in data:
+            m_time = str(data.get('morning_time') or '08:00').strip()
+            if not _HHMM_RE.match(m_time):
+                m_time = '08:00'
+            set_platform_setting('line_morning_time', m_time, is_secret=False, commit=False)
 
     if 'user_line_id' in data:
         current_user.line_user_id = str(data.get('user_line_id') or '').strip()[:64]
-    elif 'default_user_id' in data and not (current_user.line_user_id or '').strip():
+    elif 'linked_line_id' in data:
+        current_user.line_user_id = str(data.get('linked_line_id') or '').strip()[:64]
+    elif is_admin and 'default_user_id' in data and not (current_user.line_user_id or '').strip():
         uid = str(data.get('default_user_id') or '').strip()[:64]
         if uid:
             current_user.line_user_id = uid
+
+    if 'line_notify_trades' in data:
+        current_user.line_notify_trades = _parse_bool(data.get('line_notify_trades'), default=True)
+    if 'line_notify_morning' in data:
+        current_user.line_notify_morning = _parse_bool(data.get('line_notify_morning'), default=True)
+    if 'line_notify_evening' in data:
+        current_user.line_notify_evening = _parse_bool(data.get('line_notify_evening'), default=True)
 
     db.session.commit()
     return jsonify(get_line_config_dict(current_user)), 200
@@ -1703,7 +1750,11 @@ def api_save_line_config():
 @bp.route('/api/line/send-test', methods=['POST'])
 @login_required
 def api_line_send_test():
-    target = (current_user.line_user_id or '').strip() or get_platform_setting('line_default_user_id', '').strip()
+    target = (current_user.line_user_id or '').strip()
+    if not target and getattr(current_user, 'is_admin', False):
+        target = get_platform_setting('line_default_user_id', '').strip()
+    if not target:
+        return jsonify({'ok': False, 'error': 'กรุณาเชื่อมบัญชี LINE ของคุณก่อน (สร้างรหัส LNK แล้วส่งใน LINE OA)', 'target_user_id': ''}), 400
     msg = build_menu_flex(current_user)
     res = push_line_messages(target, [msg])
     res['target_user_id'] = target
@@ -1713,7 +1764,11 @@ def api_line_send_test():
 @bp.route('/api/line/send-morning', methods=['POST'])
 @login_required
 def api_line_send_morning():
-    target = (current_user.line_user_id or '').strip() or get_platform_setting('line_default_user_id', '').strip()
+    target = (current_user.line_user_id or '').strip()
+    if not target and getattr(current_user, 'is_admin', False):
+        target = get_platform_setting('line_default_user_id', '').strip()
+    if not target:
+        return jsonify({'ok': False, 'error': 'กรุณาเชื่อมบัญชี LINE ของคุณก่อน (สร้างรหัส LNK แล้วส่งใน LINE OA)', 'target_user_id': ''}), 400
     msg = build_morning_briefing_flex()
     res = push_line_messages(target, [msg])
     res['target_user_id'] = target
@@ -1876,6 +1931,8 @@ def install_line_rich_menu(access_token: str = None) -> dict:
 @bp.route('/api/line/rich-menu/install', methods=['POST'])
 @login_required
 def api_line_install_rich_menu():
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'Admin privileges required'}), 403
     res = install_line_rich_menu()
     return jsonify(res), 200 if res.get('ok') else 400
 
@@ -1906,6 +1963,8 @@ def run_evening_pnl_if_due(app, now_bkk: datetime = None) -> bool:
             sent_any = False
             sent_ids = set()
             for u in users:
+                if getattr(u, 'line_notify_evening', True) is False or getattr(u, 'is_active_account', True) is False:
+                    continue
                 uid = (u.line_user_id or '').strip()
                 if not uid or uid in sent_ids:
                     continue
@@ -2011,14 +2070,20 @@ def run_morning_briefing_if_due(app, now_bkk: datetime = None) -> bool:
             if now_local.strftime('%H:%M') < target_time:
                 return False
 
-            # Gather unique LINE recipients
+            # Gather unique LINE recipients respecting per-user line_notify_morning
             recipients = set()
             default_uid = get_platform_setting('line_default_user_id', '').strip()
             if default_uid:
                 recipients.add(default_uid)
-            for (uid,) in db.session.query(User.line_user_id).filter(User.line_user_id != '').all():
-                if uid and str(uid).strip():
-                    recipients.add(str(uid).strip())
+            for u in User.query.filter(User.line_user_id != '').all():
+                if getattr(u, 'is_active_account', True) is False:
+                    continue
+                if getattr(u, 'line_notify_morning', True) is False:
+                    recipients.discard((u.line_user_id or '').strip())
+                    continue
+                uid = (u.line_user_id or '').strip()
+                if uid:
+                    recipients.add(uid)
 
             if not recipients:
                 return False

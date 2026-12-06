@@ -5,6 +5,7 @@ import json
 import threading
 import time
 from datetime import datetime
+from urllib.parse import urlencode
 import requests
 from requests.adapters import HTTPAdapter
 
@@ -63,6 +64,9 @@ def _create_shared_session() -> requests.Session:
 
 _SHARED_SESSION = _create_shared_session()
 _CACHE = _TTLCache()
+_SERVER_TIME_LOCK = threading.Lock()
+_SERVER_TIME_STATE = {'offset_ms': 0, 'expires_at': 0.0}
+SERVER_TIME_CACHE_TTL = 300.0
 
 
 class BitkubClient:
@@ -87,21 +91,34 @@ class BitkubClient:
     def _resolve_ticker_key(self, symbol, tickers):
         if not symbol or not tickers:
             return None
-        if symbol in tickers:
-            return symbol
-        if '_' in symbol:
-            base, quote = symbol.split('_', 1)
+        sym_up = str(symbol).strip().upper()
+        if sym_up in tickers:
+            return sym_up
+        if '_' in sym_up:
+            base, quote = sym_up.split('_', 1)
             alt = f"{quote}_{base}"
             if alt in tickers:
                 return alt
         return None
 
     def _get_timestamp(self):
+        now_mono = time.monotonic()
+        with _SERVER_TIME_LOCK:
+            if now_mono < _SERVER_TIME_STATE['expires_at']:
+                return int(time.time() * 1000) + _SERVER_TIME_STATE['offset_ms']
         try:
+            local_before = int(time.time() * 1000)
             response = _SHARED_SESSION.get(f'{API_HOST}/api/v3/servertime', timeout=REQUEST_TIMEOUT)
-            return int(response.text)
+            if response.status_code == 200:
+                server_ts = int(response.text.strip())
+                offset_ms = server_ts - local_before
+                with _SERVER_TIME_LOCK:
+                    _SERVER_TIME_STATE['offset_ms'] = offset_ms
+                    _SERVER_TIME_STATE['expires_at'] = time.monotonic() + SERVER_TIME_CACHE_TTL
+                return server_ts
         except Exception:
-            return int(time.time() * 1000)
+            pass
+        return int(time.time() * 1000)
 
     def _parse_iso_timestamp(self, value):
         if isinstance(value, (int, float)):
@@ -149,8 +166,7 @@ class BitkubClient:
             query_str = ''
         else:
             body_str = ''
-            query_parts = [f"{k}={v}" for k, v in payload.items()]
-            query_str = '&'.join(query_parts)
+            query_str = urlencode([(k, v) for k, v in payload.items()]) if payload else ''
             if query_str:
                 query_str = '?' + query_str
 
@@ -211,6 +227,8 @@ class BitkubClient:
         if data is None:
             try:
                 response = _SHARED_SESSION.get(f'{API_HOST}/api/market/ticker', timeout=REQUEST_TIMEOUT)
+                if response.status_code != 200:
+                    return {'error': response.status_code, 'message': f'HTTP {response.status_code}'} if symbol is None else None
                 data = response.json()
                 if isinstance(data, dict) and 'error' not in data:
                     _CACHE.set('ticker:all', data, TICKER_CACHE_TTL)

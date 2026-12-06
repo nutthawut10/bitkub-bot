@@ -5,6 +5,7 @@ import hmac
 import json
 import re
 import secrets
+import time
 from datetime import datetime, timedelta
 
 from flask import Blueprint, jsonify, request
@@ -201,15 +202,21 @@ def verify_slip_with_slipok(order: PaymentOrder, slip_ref: str) -> dict:
         return {'ok': False, 'error': str(exc)}
 
 
-@bp.route('/api/payments/webhook', methods=['POST'])
-def payment_webhook():
-    """HMAC-SHA256 verified Auto-Payment webhook endpoint."""
-    raw_body = request.get_data() or b''
-    signature = (request.headers.get('X-Payment-Signature') or '').strip()
-    webhook_secret = get_platform_setting('payment_webhook_secret', '')
-
+def verify_payment_webhook_signature(raw_body: bytes, signature: str, webhook_secret: str, timestamp_header: str = None, max_skew_sec: int = 300) -> tuple:
+    """
+    Verify HMAC-SHA256 webhook signature and optional ±300s replay-protection timestamp.
+    Returns (ok: bool, error_message: str).
+    """
     if not webhook_secret or not signature:
-        return jsonify({'error': 'Missing webhook signature or secret'}), 401
+        return False, 'Missing webhook signature or secret'
+
+    if timestamp_header is not None and str(timestamp_header).strip() != '':
+        try:
+            ts_val = int(float(str(timestamp_header).strip()))
+            if abs(int(time.time()) - ts_val) > max_skew_sec:
+                return False, 'Webhook timestamp outside allowed freshness window'
+        except (TypeError, ValueError):
+            return False, 'Invalid webhook timestamp header'
 
     expected = hmac.new(
         webhook_secret.encode('utf-8'),
@@ -217,10 +224,23 @@ def payment_webhook():
         hashlib.sha256,
     ).hexdigest()
 
-    # Support optional 'sha256=' prefix
     provided = signature[7:] if signature.lower().startswith('sha256=') else signature
     if not hmac.compare_digest(expected.lower(), provided.lower()):
-        return jsonify({'error': 'Invalid webhook signature'}), 401
+        return False, 'Invalid webhook signature'
+    return True, ''
+
+
+@bp.route('/api/payments/webhook', methods=['POST'])
+def payment_webhook():
+    """HMAC-SHA256 verified Auto-Payment webhook endpoint."""
+    raw_body = request.get_data() or b''
+    signature = (request.headers.get('X-Payment-Signature') or '').strip()
+    ts_header = request.headers.get('X-Webhook-Timestamp') or request.headers.get('X-Payment-Timestamp')
+    webhook_secret = get_platform_setting('payment_webhook_secret', '')
+
+    ok_sig, sig_err = verify_payment_webhook_signature(raw_body, signature, webhook_secret, timestamp_header=ts_header)
+    if not ok_sig:
+        return jsonify({'error': sig_err}), 401
 
     try:
         payload = json.loads(raw_body.decode('utf-8') or '{}')

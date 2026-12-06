@@ -141,5 +141,17 @@ def run_scheduler(app=None):
         coalesce=True,
         replace_existing=True,
     )
+
+    from app.simulation import process_all_open_sim_orders
+    scheduler.add_job(
+        func=process_all_open_sim_orders,
+        args=[flask_app],
+        trigger='interval',
+        minutes=1,
+        id='sim_limit_orders',
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
     scheduler.start()
     return scheduler

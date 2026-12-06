@@ -131,6 +131,7 @@ def login():
         login_user(user)
         session.permanent = True
         session['_csrf_token'] = secrets.token_hex(32)
+        session['_sv'] = int(getattr(user, 'session_version', 1) or 1)
         log_audit_event(user.id, 'LOGIN_SUCCESS', f'username={username}', _client_ip())
 
         next_page = request.args.get('next') or request.form.get('next')
@@ -228,7 +229,8 @@ def forgot_password():
         username = (request.form.get('username') or '').strip()
         user = User.query.filter_by(username=username).first() if username else None
         if user is not None:
-            token = _reset_serializer().dumps({'uid': user.id, 'u': user.username}, salt='password-reset-v1')
+            pw_fp = (user.password_hash or '')[:16]
+            token = _reset_serializer().dumps({'uid': user.id, 'u': user.username, 'pfp': pw_fp}, salt='password-reset-v1')
             reset_url = url_for('auth.reset_password', token=token, _external=True)
             log_audit_event(user.id, 'PASSWORD_RESET_REQUEST', f'username={username}', ip)
 
@@ -266,6 +268,12 @@ def reset_password(token):
         flash('ไม่พบบัญชีผู้ใช้ในระบบ', 'danger')
         return redirect(url_for('auth.forgot_password'))
 
+    # Single-use guard: reject token if password was already changed after token issuance
+    expected_fp = (user.password_hash or '')[:16]
+    if payload.get('pfp') is not None and payload.get('pfp') != expected_fp:
+        flash('ลิงก์รีเซ็ตรหัสผ่านนี้ถูกใช้งานไปแล้ว กรุณาขอลิงก์ใหม่', 'danger')
+        return redirect(url_for('auth.forgot_password'))
+
     if request.method == 'POST':
         password = request.form.get('password') or ''
         confirm = request.form.get('confirm_password') or ''
@@ -277,6 +285,7 @@ def reset_password(token):
             return render_template('forgot_password.html', mode='reset', token=token)
 
         user.set_password(password)
+        user.session_version = int(getattr(user, 'session_version', 1) or 1) + 1
         db.session.commit()
         log_audit_event(user.id, 'PASSWORD_RESET_SUCCESS', f'username={user.username}', _client_ip())
         flash('รีเซ็ตรหัสผ่านสำเร็จแล้ว! กรุณาเข้าสู่ระบบด้วยรหัสผ่านใหม่', 'success')

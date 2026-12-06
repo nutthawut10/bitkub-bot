@@ -284,8 +284,9 @@ class TestTradingEngineAndStrategies(unittest.TestCase):
         self.assertFalse(is_in_cooldown(s))
 
         s.dca_time = '09:30'
+        self.assertFalse(check_time_trigger(s, now=datetime(2026, 1, 1, 9, 29)))
         self.assertTrue(check_time_trigger(s, now=datetime(2026, 1, 1, 9, 30)))
-        self.assertFalse(check_time_trigger(s, now=datetime(2026, 1, 1, 10, 0)))
+        self.assertTrue(check_time_trigger(s, now=datetime(2026, 1, 1, 10, 0)))
 
     def test_min_order_size_guard(self):
         s = self._make_strategy(dca_amount=5.0)
@@ -301,7 +302,8 @@ class TestTradingEngineAndStrategies(unittest.TestCase):
         self.assertTrue(ok_buy)
         self.assertEqual(len(client.bids), 0)
         self.assertAlmostEqual(s.current_cash_qty, 9000.0)
-        self.assertAlmostEqual(s.current_asset_qty, 0.001)
+        # Realistic 0.25% Bitkub paper fee: (1000 - 2.5) / 1,000,000 = 0.0009975
+        self.assertAlmostEqual(s.current_asset_qty, 0.0009975, places=7)
         self.assertAlmostEqual(s.last_entry_price, 1000000.0)
 
         trades = TradeHistory.query.filter_by(user_id=self.user.id).all()
@@ -309,10 +311,10 @@ class TestTradingEngineAndStrategies(unittest.TestCase):
         self.assertTrue(trades[0].strategy_label.startswith('[PAPER]'))
 
         # Paper SELL
-        ok_sell = execute_order(client, s, 'SELL', 0.001, 1100000.0, label='RSI')
+        ok_sell = execute_order(client, s, 'SELL', 0.0009975, 1100000.0, label='RSI')
         self.assertTrue(ok_sell)
         self.assertEqual(len(client.asks), 0)
-        self.assertAlmostEqual(s.current_asset_qty, 0.0)
+        self.assertAlmostEqual(s.current_asset_qty, 0.0, places=7)
         self.assertAlmostEqual(s.last_entry_price, 0.0)
 
     # --- LOW RISK / LONG TERM ---
@@ -451,12 +453,13 @@ class TestTradingEngineAndStrategies(unittest.TestCase):
             {'symbol': 'ETH_THB', 'target_pct': 30},
             {'symbol': 'THB', 'target_pct': 20},
         ])
+        # Seed virtual Paper Wallet (paper_mode=True uses paper holdings/THB, never live Bitkub balances)
+        self.user.paper_thb = 1000.0
+        self.user.paper_holdings_json = json.dumps({'BTC': 7.0, 'ETH': 20.0})
+        db.session.commit()
+
         client = FakeBitkubClient(
-            balances={
-                'THB': {'available': 1000.0, 'reserved': 0.0},
-                'BTC': {'available': 7.0, 'reserved': 0.0},   # 70% -> SELL 2000
-                'ETH': {'available': 20.0, 'reserved': 0.0},  # 20% -> BUY 1000
-            },
+            balances={'THB': {'available': 0.0, 'reserved': 0.0}},
             tickers={'THB_BTC': {'last': 1000.0}, 'THB_ETH': {'last': 100.0}},
         )
         s = self._make_strategy(
@@ -818,28 +821,28 @@ class TestTradingEngineAndStrategies(unittest.TestCase):
         r_over = execute_paper_trade(self.user, 'BTC_THB', 'BUY', 200000.0, 1000000.0)
         self.assertFalse(r_over['ok'])
 
-        # Buy 20,000 THB of BTC @ 1,000,000 -> 0.02 BTC, 80,000 THB left
+        # Buy 20,000 THB of BTC @ 1,000,000 with 0.25% fee (50 THB) -> 0.01995 BTC, 80,000 THB left
         r_buy = execute_paper_trade(self.user, 'BTC_THB', 'BUY', 20000.0, 1000000.0, strategy_label='Manual-Sim')
         self.assertTrue(r_buy['ok'])
-        self.assertAlmostEqual(r_buy['amount'], 0.02)
+        self.assertAlmostEqual(r_buy['amount'], 0.01995, places=6)
 
-        # Price rises to 1,250,000 -> 0.02 BTC = 25,000 THB -> total = 105,000 (+5,000 / +5%)
+        # Price rises to 1,250,000 -> 0.01995 BTC = 24,937.50 THB -> total = 104,937.50 (+4,937.50 / +4.94%)
         w1 = get_paper_wallet(self.user, tickers={'THB_BTC': {'last': 1250000.0}})
         self.assertAlmostEqual(w1['thb'], 80000.0)
-        self.assertAlmostEqual(w1['total_value_thb'], 105000.0)
-        self.assertAlmostEqual(w1['pnl_thb'], 5000.0)
-        self.assertAlmostEqual(w1['pnl_pct'], 5.0)
+        self.assertAlmostEqual(w1['total_value_thb'], 104937.5)
+        self.assertAlmostEqual(w1['pnl_thb'], 4937.5)
+        self.assertAlmostEqual(w1['pnl_pct'], 4.94)
 
         # Sell more than held -> rejected
         r_sell_over = execute_paper_trade(self.user, 'BTC_THB', 'SELL', 0.05, 1250000.0)
         self.assertFalse(r_sell_over['ok'])
 
-        # Sell 0.01 BTC @ 1,250,000 -> +12,500 THB -> 92,500 THB + 0.01 BTC
+        # Sell 0.01 BTC @ 1,250,000 (gross 12,500 - 0.25% fee 31.25 = 12,468.75) -> 92,468.75 THB + 0.00995 BTC
         r_sell = execute_paper_trade(self.user, 'BTC_THB', 'SELL', 0.01, 1250000.0)
         self.assertTrue(r_sell['ok'])
         w2 = get_paper_wallet(self.user, tickers={'THB_BTC': {'last': 1250000.0}})
-        self.assertAlmostEqual(w2['thb'], 92500.0)
-        self.assertAlmostEqual(w2['holdings']['BTC']['amount'], 0.01)
+        self.assertAlmostEqual(w2['thb'], 92468.75)
+        self.assertAlmostEqual(w2['holdings']['BTC']['amount'], 0.00995, places=6)
 
         # Reset back to 100,000 THB
         w3 = reset_paper_wallet(self.user, 100000.0)
@@ -1031,7 +1034,8 @@ class TestTradingEngineAndStrategies(unittest.TestCase):
         by_code['TRADING'].balance_thb = 5000.0
         db.session.commit()
 
-        # Bot assigned to TRADING wallet with hard cap of 3000 THB
+        # LIVE Bot assigned to TRADING wallet with hard cap of 3000 THB
+        live_client = FakeBitkubClient()
         strat = TradeSettings(
             user_id=user.id,
             symbol='BTC_THB',
@@ -1040,26 +1044,26 @@ class TestTradingEngineAndStrategies(unittest.TestCase):
             wallet_id=by_code['TRADING'].id,
             max_allocation_thb=3000.0,
             used_allocation_thb=0.0,
-            paper_mode=True,
+            paper_mode=False,
             is_active=True,
         )
         db.session.add(strat)
         db.session.commit()
 
         # First BUY 2000 -> succeeds, used=2000, wallet=3000
-        self.assertTrue(execute_order(None, strat, 'BUY', 2000.0, 1000000.0))
+        self.assertTrue(execute_order(live_client, strat, 'BUY', 2000.0, 1000000.0))
         self.assertAlmostEqual(strat.used_allocation_thb, 2000.0)
         self.assertAlmostEqual(by_code['TRADING'].balance_thb, 3000.0)
 
         # Second BUY 2000 -> capped to remaining 1000, used=3000, wallet=2000
-        self.assertTrue(execute_order(None, strat, 'BUY', 2000.0, 1000000.0))
+        self.assertTrue(execute_order(live_client, strat, 'BUY', 2000.0, 1000000.0))
         self.assertAlmostEqual(strat.used_allocation_thb, 3000.0)
         self.assertAlmostEqual(by_code['TRADING'].balance_thb, 2000.0)
 
         # Third BUY -> blocked because hard budget cap (3000) reached!
-        self.assertFalse(execute_order(None, strat, 'BUY', 1000.0, 1000000.0))
+        self.assertFalse(execute_order(live_client, strat, 'BUY', 1000.0, 1000000.0))
 
-        # Locked wallet blocks BUY even with budget available
+        # Locked wallet blocks LIVE BUY even with budget available
         strat_locked = TradeSettings(
             user_id=user.id,
             symbol='BTC_THB',
@@ -1067,13 +1071,13 @@ class TestTradingEngineAndStrategies(unittest.TestCase):
             dca_amount=500.0,
             wallet_id=by_code['RESERVE'].id,
             max_allocation_thb=5000.0,
-            paper_mode=True,
+            paper_mode=False,
             is_active=True,
         )
         by_code['RESERVE'].balance_thb = 10000.0
         db.session.add(strat_locked)
         db.session.commit()
-        self.assertFalse(execute_order(None, strat_locked, 'BUY', 500.0, 1000000.0))
+        self.assertFalse(execute_order(live_client, strat_locked, 'BUY', 500.0, 1000000.0))
 
     def test_simulation_studio_vaults_limit_autofill_and_state(self):
         from app.simulation import build_sim_state, _load_sim_state, _save_sim_state, _load_holdings
@@ -1258,11 +1262,14 @@ class TestSocialCommunityAndProfile(unittest.TestCase):
         cid = dc['comment']['id']
         self.assertEqual(dc['comment']['content'], 'Nice levels!')
 
-        # Alice cannot delete Bob's comment
-        self.assertEqual(client_a.post(f'/api/social/comments/{cid}/delete', headers=hdrs_a).status_code, 403)
+        # Post owner (Alice) CAN moderate/delete spam comments on her own post
+        r_del_own = client_a.post(f'/api/social/comments/{cid}/delete', headers=hdrs_a)
+        self.assertEqual(r_del_own.status_code, 200)
+        self.assertEqual(r_del_own.get_json()['comments_count'], 0)
 
-        # Admin can delete Bob's comment
-        r_del = client_adm.post(f'/api/social/comments/{cid}/delete', headers=hdrs_adm)
+        # Bob comments again; admin can also delete
+        cid2 = client_b.post(f'/api/social/posts/{post_id}/comment', json={'content': 'Second comment'}, headers=hdrs_b).get_json()['comment']['id']
+        r_del = client_adm.post(f'/api/social/comments/{cid2}/delete', headers=hdrs_adm)
         self.assertEqual(r_del.status_code, 200)
         self.assertEqual(r_del.get_json()['comments_count'], 0)
 
@@ -1451,11 +1458,21 @@ class TestLineBotAndMorningBriefing(unittest.TestCase):
         from app.line_bot import process_line_command
 
         with self.app.app_context():
-            # Link account command
-            msgs_link = process_line_command(text='เชื่อมบัญชี lineuser', source_user_id='U_LINE_12345')
+            # Legacy username linking must be rejected (requires one-time LNK-XXXXXX code)
+            msgs_legacy = process_line_command(text='เชื่อมบัญชี lineuser', source_user_id='U_LINE_12345')
+            self.assertEqual(msgs_legacy[0]['type'], 'text')
+
+            # Generate one-time link code on user and link securely
+            u = db.session.get(User, self.user_id)
+            u.line_link_code = 'LNK-998877'
+            u.line_link_expires_at = datetime.utcnow() + timedelta(minutes=10)
+            db.session.commit()
+
+            msgs_link = process_line_command(text='เชื่อมบัญชี LNK-998877', source_user_id='U_LINE_12345')
             self.assertEqual(msgs_link[0]['type'], 'flex')
             u = db.session.get(User, self.user_id)
             self.assertEqual(u.line_user_id, 'U_LINE_12345')
+            self.assertFalse(u.line_link_code)  # Single-use consumed
 
             # Postback toggle_bot (True -> False)
             msgs_off = process_line_command(postback_data=f'action=toggle_bot&id={self.bot_id}', source_user_id='U_LINE_12345')
@@ -1671,6 +1688,123 @@ class TestGoalPhaseSecurityRiskAndSaaS(unittest.TestCase):
             self.assertEqual(new_u.referred_by_id, ref_id)
             self.assertGreaterEqual(new_u.plan_days_left, 74)  # 60 + 15 bonus
             self.assertGreaterEqual((ref_u.plan_expires_at - base_exp).days, 14)  # +15 bonus
+
+
+class TestWave3IsolationSecurityAndTradingFixes(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            admin = User(username='w3_admin', password_hash='x', is_admin=True, paper_thb=100000.0)
+            u1 = User(username='w3_alice', password_hash='x', is_admin=False, paper_thb=100000.0, is_public_profile=True)
+            u2 = User(username='w3_bob', password_hash='x', is_admin=False, paper_thb=100000.0, is_public_profile=False)
+            db.session.add_all([admin, u1, u2])
+            db.session.commit()
+            self.admin_id = admin.id
+            self.u1_id = u1.id
+            self.u2_id = u2.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _login(self, uid):
+        c = self.app.test_client()
+        with c.session_transaction() as sess:
+            sess['_user_id'] = str(uid)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'w3-csrf'
+        return c, {'X-CSRFToken': 'w3-csrf'}
+
+    def test_multi_user_line_isolation_and_link_code(self):
+        from app.line_bot import _resolve_user_for_line
+        with self.app.app_context():
+            # Unlinked LINE ID must NOT fall back to admin
+            self.assertIsNone(_resolve_user_for_line('U_RANDOM_UNLINKED'))
+
+        c1, h1 = self._login(self.u1_id)
+        # Non-admin blocked from mutating global LINE token/secret and installing Rich Menu
+        r_cfg = c1.post('/api/line/config', json={'channel_access_token': 'hijack'}, headers=h1)
+        self.assertEqual(r_cfg.status_code, 403)
+        r_rm = c1.post('/api/line/rich-menu/install', headers=h1)
+        self.assertEqual(r_rm.status_code, 403)
+
+        # Non-admin CAN generate one-time link code
+        r_code = c1.post('/api/line/link-code', headers=h1)
+        self.assertEqual(r_code.status_code, 200)
+        d = r_code.get_json()
+        self.assertTrue(d['ok'])
+        self.assertTrue(d['link_code'].startswith('LNK-'))
+
+    def test_paper_mode_runs_without_api_keys_and_isolates_live_wallets(self):
+        from app.wallets import ensure_default_wallets
+        with self.app.app_context():
+            wallets = ensure_default_wallets(self.u1_id, initial_main_thb=0.0)
+            sav = next(w for w in wallets if w.code == 'SAVINGS')
+            sav.balance_thb = 0.0
+            strat = TradeSettings(
+                user_id=self.u1_id,
+                symbol='BTC_THB',
+                strategy_type='RSI',
+                dca_amount=1000.0,
+                wallet_id=sav.id,
+                paper_mode=True,
+                is_active=True,
+                current_cash_qty=10000.0,
+            )
+            db.session.add(strat)
+            db.session.commit()
+
+            # Even with 0 THB in live SAVINGS wallet and no Bitkub API keys, paper BUY succeeds!
+            ok = execute_order(None, strat, 'BUY', 1000.0, 2000000.0, label='RSI')
+            self.assertTrue(ok)
+            self.assertAlmostEqual(db.session.get(type(sav), sav.id).balance_thb, 0.0)
+
+    def test_social_privacy_edit_bookmark_and_guest_community(self):
+        # Guest can read public /community without 302 redirect
+        guest = self.app.test_client()
+        self.assertEqual(guest.get('/community').status_code, 200)
+
+        c1, h1 = self._login(self.u1_id)
+        # Bob (private) cannot be followed by Alice
+        r_fol = c1.post(f'/api/social/follow/{self.u2_id}', headers=h1)
+        self.assertIn(r_fol.status_code, (403, 404))
+
+        # Alice creates, edits, and bookmarks her post
+        r_p = c1.post('/api/social/posts', json={'content': 'Initial idea', 'symbol_tag': 'BTC_THB'}, headers=h1)
+        self.assertEqual(r_p.status_code, 201)
+        pid = r_p.get_json()['post']['id']
+
+        r_edit = c1.post(f'/api/social/posts/{pid}/edit', json={'content': 'Edited BTC idea'}, headers=h1)
+        self.assertEqual(r_edit.status_code, 200)
+        self.assertEqual(r_edit.get_json()['post']['content'], 'Edited BTC idea')
+
+        r_bm = c1.post(f'/api/social/posts/{pid}/bookmark', headers=h1)
+        self.assertEqual(r_bm.status_code, 200)
+        self.assertTrue(r_bm.get_json()['bookmarked'])
+
+    def test_sandbox_pay_admin_only_and_bitkub_client_ticker_case(self):
+        from app.bitkub_client import BitkubClient
+        bc = BitkubClient('', '')
+        self.assertEqual(bc._resolve_ticker_key('btc_thb', {'THB_BTC': {'last': 100}}), 'THB_BTC')
+
+        c1, h1 = self._login(self.u1_id)
+        r_sb = c1.post('/pricing/sandbox-pay/ORD-FAKE-123', headers=h1)
+        self.assertIn(r_sb.status_code, (302, 403))
+
+    def test_sim_vault_negative_cascade_no_phantom_thb(self):
+        from app.simulation import _load_sim_state, _save_sim_state
+        with self.app.app_context():
+            u1 = db.session.get(User, self.u1_id)
+            st = _load_sim_state(u1)
+            _save_sim_state(u1, st)
+            # External paper bot spends 40,000 THB (more than TRADING's 25,000)
+            u1.paper_thb = 60000.0
+            st2 = _load_sim_state(u1)
+            v_sum = round(sum(v['balance_thb'] for v in st2['vaults']), 2)
+            self.assertAlmostEqual(v_sum, 60000.0, places=2)
 
 
 if __name__ == '__main__':

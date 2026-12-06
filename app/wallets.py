@@ -316,7 +316,25 @@ def record_bot_wallet_flow(strategy: TradeSettings, side: str, cost_thb: float):
         strategy.used_allocation_thb = round(used_now + cost, 2)
         if wallet:
             wallet.balance_thb = round(max(0.0, float(wallet.balance_thb or 0.0) - cost), 2)
+            db.session.add(WalletTransfer(
+                user_id=strategy.user_id,
+                from_wallet_id=wallet.id,
+                to_wallet_id=None,
+                amount_thb=round(cost, 2),
+                transfer_type='BOT_TRADE',
+                note=f'Bot BUY {strategy.symbol} ({strategy.strategy_type})'[:200],
+                timestamp=datetime.utcnow(),
+            ))
     elif side_u == 'SELL':
         strategy.used_allocation_thb = round(max(0.0, used_now - cost), 2)
         if wallet:
             wallet.balance_thb = round(float(wallet.balance_thb or 0.0) + cost, 2)
+            db.session.add(WalletTransfer(
+                user_id=strategy.user_id,
+                from_wallet_id=None,
+                to_wallet_id=wallet.id,
+                amount_thb=round(cost, 2),
+                transfer_type='BOT_TRADE',
+                note=f'Bot SELL {strategy.symbol} ({strategy.strategy_type})'[:200],
+                timestamp=datetime.utcnow(),
+            ))

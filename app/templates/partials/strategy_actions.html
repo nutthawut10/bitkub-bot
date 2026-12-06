@@ -65,9 +65,9 @@
     </button>
 
     <form method="POST" action="{{ url_for('main.delete_strategy', id=s.id) }}" class="d-inline m-0"
-          onsubmit="return confirm('ลบกลยุทธ์ {{ s.symbol }} ({{ s.strategy_type }}) ใช่หรือไม่?');">
+          onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ลบกลยุทธ์', 'ลบกลยุทธ์ {{ s.symbol }} ({{ s.strategy_type }}) ใช่หรือไม่?', function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true }); } else { f.dataset.confirmed = '1'; f.submit(); } return false;">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-2 py-1" title="ลบกลยุทธ์">
+        <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-2 py-1" title="ลบกลยุทธ์" aria-label="ลบกลยุทธ์">
             <i class="fas fa-trash-alt"></i>
         </button>
     </form>

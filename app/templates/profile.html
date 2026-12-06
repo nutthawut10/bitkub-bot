@@ -32,10 +32,7 @@
         cursor: pointer;
         transition: background-color 0.16s ease;
     }
-    .fb-cover-pill:hover {
-        background: rgba(15, 23, 42, 0.65);
-        color: #ffffff;
-    }
+    .fb-cover-pill:hover { background: rgba(15, 23, 42, 0.65); color: #ffffff; }
     .plan-micro-badge {
         display: inline-flex;
         align-items: center;
@@ -63,6 +60,14 @@
         color: var(--ios-text-secondary);
         font-size: 0.75rem;
         font-weight: 500;
+    }
+    .fb-stat-clickable {
+        cursor: pointer;
+        transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .fb-stat-clickable:hover {
+        border-color: rgba(var(--bs-primary-rgb), 0.35);
+        transform: translateY(-1px);
     }
     .social-select-compact {
         border: 1px solid var(--ios-separator);
@@ -143,10 +148,7 @@
         font-size: 0.82rem;
         outline: none;
     }
-    .social-comment-input:focus {
-        border-color: var(--ios-blue);
-        background: var(--ios-input-bg);
-    }
+    .social-comment-input:focus { border-color: var(--ios-blue); background: var(--ios-input-bg); }
     .color-swatch-btn {
         width: 30px;
         height: 30px;
@@ -169,10 +171,7 @@
         overflow: hidden;
         transition: transform 0.15s ease, border-color 0.15s ease;
     }
-    .cover-theme-swatch.active {
-        border-color: var(--ios-blue);
-        transform: translateY(-1px);
-    }
+    .cover-theme-swatch.active { border-color: var(--ios-blue); transform: translateY(-1px); }
     .cover-theme-swatch span {
         position: absolute;
         bottom: 4px;
@@ -182,6 +181,14 @@
         color: #ffffff;
         text-shadow: 0 1px 3px rgba(0,0,0,0.45);
         text-transform: capitalize;
+    }
+    .shared-strategy-card {
+        background: var(--ios-glass-bg-subtle);
+        border: 1px solid var(--ios-separator);
+        border-left: 3px solid var(--ios-blue);
+        border-radius: 14px;
+        padding: 0.7rem 0.9rem;
+        margin-bottom: 0.75rem;
     }
     @media (max-width: 380px) {
         .social-select-compact { font-size: 0.73rem; padding: 0.3rem 0.5rem; }
@@ -220,6 +227,7 @@
                             <h4 id="profile-display-name" class="fw-bold mb-0 ls-tight" style="font-size: clamp(1.15rem, 3vw, 1.5rem);">
                                 {{ profile.public_name }}
                             </h4>
+                            {% if not profile_private %}
                             {% set plan_lower = (profile.plan or 'TRIAL')|lower %}
                             <span class="plan-micro-badge plan-micro-{{ plan_lower }}">
                                 {% if profile.plan == 'LIFETIME' %}<i class="fas fa-crown"></i>{% elif profile.plan == 'PRO' %}<i class="fas fa-bolt"></i>{% endif %}
@@ -230,12 +238,13 @@
                                 <i class="fas fa-shield-halved"></i> ADMIN
                             </span>
                             {% endif %}
+                            {% endif %}
                             <span id="profile-privacy-badge" class="plan-micro-badge plan-micro-trial {% if profile.is_public_profile %}d-none{% endif %}">
                                 <i class="fas fa-lock"></i> ส่วนตัว
                             </span>
                         </div>
                         <div class="text-secondary small mt-1">
-                            @{{ profile.username }}{% if joined_date %} · เข้าร่วม {{ joined_date }}{% endif %}
+                            @{{ profile.username }}{% if joined_date and not profile_private %} · เข้าร่วม {{ joined_date }}{% endif %}
                         </div>
                     </div>
                 </div>
@@ -253,7 +262,11 @@
                     <a href="{{ url_for('social.community') }}" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold text-decoration-none">
                         <i class="fas fa-comments me-1"></i>ฟีดชุมชน
                     </a>
-                    {% else %}
+                    {% elif is_guest %}
+                    <a href="{{ url_for('auth.login') }}" class="ios-btn-primary ios-btn-sm px-3 fw-semibold text-decoration-none">
+                        เข้าสู่ระบบเพื่อติดตาม
+                    </a>
+                    {% elif not profile_private %}
                     <button type="button"
                             id="btn-profile-follow"
                             class="{% if is_following %}ios-btn-secondary{% else %}ios-btn-primary{% endif %} ios-btn-sm px-3 fw-semibold js-profile-follow"
@@ -262,10 +275,20 @@
                         <i class="fas {% if is_following %}fa-user-check{% else %}fa-user-plus{% endif %} me-1"></i>
                         <span class="js-follow-text">{{ 'กำลังติดตาม' if is_following else 'ติดตาม' }}</span>
                     </button>
+                    <button type="button"
+                            id="btn-profile-block"
+                            class="ios-btn-secondary ios-btn-sm px-2 text-danger"
+                            data-user-id="{{ profile.id }}"
+                            data-username="{{ profile.username }}"
+                            title="บล็อกผู้ใช้"
+                            aria-label="บล็อกผู้ใช้">
+                        <i class="fas fa-ban"></i>
+                    </button>
                     {% endif %}
                 </div>
             </div>
 
+            {% if not profile_private %}
             <!-- Trading Style & Location Pills -->
             <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                 <span class="profile-meta-pill">
@@ -283,13 +306,13 @@
                class="mb-0 {% if not profile.bio %}text-secondary{% endif %}"
                style="font-size: 0.9rem; line-height: 1.55; white-space: pre-wrap; word-break: break-word;">{% if profile.bio %}{{ profile.bio }}{% elif is_own_profile %}เพิ่มคำแนะนำตัวหรือแนวทางการเทรดของคุณได้ที่ปุ่ม "แก้ไขโปรไฟล์"{% endif %}</p>
 
-            <!-- Stats Strip -->
+            <!-- Stats Strip (Followers & Following clickable!) -->
             <div class="fb-stats-strip">
-                <div class="fb-stat-item">
+                <div class="fb-stat-item fb-stat-clickable" role="button" tabindex="0" onclick="openConnectionsModal('followers')">
                     <span class="fb-stat-value" id="profile-followers-count">{{ stats.followers }}</span>
                     <span class="fb-stat-label" data-i18n="profile.followers">ผู้ติดตาม</span>
                 </div>
-                <div class="fb-stat-item">
+                <div class="fb-stat-item fb-stat-clickable" role="button" tabindex="0" onclick="openConnectionsModal('following')">
                     <span class="fb-stat-value">{{ stats.following }}</span>
                     <span class="fb-stat-label" data-i18n="profile.following">กำลังติดตาม</span>
                 </div>
@@ -302,6 +325,7 @@
                     <span class="fb-stat-label" data-i18n="profile.active_bots">บอทที่เปิด</span>
                 </div>
             </div>
+            {% endif %}
         </div>
     </section>
 
@@ -309,7 +333,7 @@
     <section class="social-post-card text-center py-5">
         <div class="mb-2" style="font-size: 2rem;">🔒</div>
         <h6 class="fw-bold mb-1">โปรไฟล์นี้ตั้งค่าเป็นส่วนตัว</h6>
-        <p class="text-secondary small mb-0">เฉพาะเจ้าของบัญชีเท่านั้นที่สามารถดูโพสต์และไทม์ไลน์ได้</p>
+        <p class="text-secondary small mb-0">เฉพาะเจ้าของบัญชีเท่านั้นที่สามารถดูข้อมูลและไทม์ไลน์ได้</p>
     </section>
     {% else %}
         <!-- 2. Quick Composer on Own Profile -->
@@ -371,14 +395,14 @@
                     <div class="social-post-header">
                         <div class="d-flex align-items-center gap-2 min-w-0">
                             <a href="{{ post.author.profile_url }}"
-                               class="fb-avatar-sm"
+                               class="fb-avatar-sm js-timeline-author-avatar"
                                style="background: {{ post.author.avatar_color }};">
                                 {{ post.author.avatar_initials }}
                             </a>
                             <div class="min-w-0">
                                 <div class="d-flex flex-wrap align-items-center gap-1">
                                     <a href="{{ post.author.profile_url }}"
-                                       class="fw-bold text-body text-decoration-none text-truncate"
+                                       class="fw-bold text-body text-decoration-none text-truncate js-timeline-author-name"
                                        style="font-size: 0.92rem; max-width: 180px;">
                                         {{ post.author.public_name }}
                                     </a>
@@ -390,18 +414,24 @@
                                 </div>
                                 <div class="text-secondary" style="font-size: 0.74rem;">
                                     @{{ post.author.username }} · {{ post.time_ago }}
+                                    <span class="js-edited-badge {% if not post.is_edited %}d-none{% endif %}">· (แก้ไขแล้ว)</span>
                                 </div>
                             </div>
                         </div>
 
-                        {% if post.can_delete %}
-                        <button type="button"
-                                class="btn btn-sm btn-link text-secondary p-1 js-delete-post"
-                                data-post-id="{{ post.id }}"
-                                title="ลบโพสต์"
-                                aria-label="ลบโพสต์">
-                            <i class="far fa-trash-can"></i>
-                        </button>
+                        {% if post.can_edit or post.can_delete %}
+                        <div class="d-flex align-items-center gap-1">
+                            {% if post.can_edit %}
+                            <button type="button" class="btn btn-sm btn-link text-secondary p-1 js-edit-post" data-post-id="{{ post.id }}" title="แก้ไขโพสต์" aria-label="แก้ไขโพสต์">
+                                <i class="fas fa-pen"></i>
+                            </button>
+                            {% endif %}
+                            {% if post.can_delete %}
+                            <button type="button" class="btn btn-sm btn-link text-secondary p-1 js-delete-post" data-post-id="{{ post.id }}" title="ลบโพสต์" aria-label="ลบโพสต์">
+                                <i class="far fa-trash-can"></i>
+                            </button>
+                            {% endif %}
+                        </div>
                         {% endif %}
                     </div>
 
@@ -425,11 +455,27 @@
                     </div>
                     {% endif %}
 
-                    <div class="social-post-body">{{ post.content }}</div>
+                    <div class="social-post-body js-post-content">{{ post.content }}</div>
+
+                    {% if post.shared_strategy %}
+                    <div class="shared-strategy-card d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div class="min-w-0">
+                            <div class="fw-bold small"><i class="fas fa-robot text-primary me-1"></i>{{ post.shared_strategy.label }}</div>
+                            <div class="text-secondary" style="font-size: 0.74rem;">
+                                {% if post.shared_strategy.dca_amount %}฿{{ "{:,.0f}".format(post.shared_strategy.dca_amount) }} · {% endif %}
+                                {{ post.shared_strategy.summary or 'กลยุทธ์ที่แชร์จากบอทจริง' }}
+                            </div>
+                        </div>
+                        <a href="{{ url_for('main.bot_control') }}" class="ios-btn-secondary ios-btn-sm px-2 py-1 text-decoration-none" style="font-size: 0.73rem;">
+                            <i class="fas fa-copy me-1"></i>ลองกลยุทธ์นี้
+                        </a>
+                    </div>
+                    {% endif %}
 
                     <!-- Reaction Bar -->
                     <div class="reaction-bar">
                         <div class="d-flex flex-wrap align-items-center gap-1">
+                            {% if not is_guest %}
                             <div class="reaction-picker-wrap">
                                 <div class="reaction-picker" role="menu" aria-label="เลือกความรู้สึก">
                                     {% for emo in valid_emotions %}
@@ -458,6 +504,7 @@
                                     <i class="far fa-face-smile"></i>
                                 </button>
                             </div>
+                            {% endif %}
 
                             <span class="reaction-summary-pill js-reaction-summary {% if post.total_reactions == 0 %}d-none{% endif %}">
                                 <span class="js-top-emojis">{% for emo in post.top_emotions %}{{ emotion_meta[emo].emoji }}{% endfor %}</span>
@@ -465,13 +512,24 @@
                             </span>
                         </div>
 
-                        <button type="button"
-                                class="reaction-pill js-toggle-comments"
-                                data-post-id="{{ post.id }}">
-                            <i class="far fa-comment"></i>
-                            <span class="tabular-nums js-comments-count">{{ post.comments_count }}</span>
-                            <span class="d-none d-sm-inline">ความคิดเห็น</span>
-                        </button>
+                        <div class="d-flex align-items-center gap-1">
+                            {% if not is_guest %}
+                            <button type="button"
+                                    class="reaction-pill js-bookmark-post {% if post.bookmarked %}active{% endif %}"
+                                    data-post-id="{{ post.id }}"
+                                    title="บันทึกโพสต์"
+                                    aria-label="บันทึกโพสต์">
+                                <i class="{{ 'fas' if post.bookmarked else 'far' }} fa-bookmark"></i>
+                            </button>
+                            {% endif %}
+                            <button type="button"
+                                    class="reaction-pill js-toggle-comments"
+                                    data-post-id="{{ post.id }}">
+                                <i class="far fa-comment"></i>
+                                <span class="tabular-nums js-comments-count">{{ post.comments_count }}</span>
+                                <span class="d-none d-sm-inline">ความคิดเห็น</span>
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Comments Section -->
@@ -511,6 +569,7 @@
                             {% endfor %}
                         </div>
 
+                        {% if not is_guest %}
                         <form class="d-flex align-items-center gap-2 js-comment-form" data-post-id="{{ post.id }}">
                             <span class="fb-avatar-xs" style="background: {{ current_user.avatar_color or '#007AFF' }};">
                                 {{ current_user.avatar_initials }}
@@ -524,6 +583,7 @@
                                 ส่ง
                             </button>
                         </form>
+                        {% endif %}
                     </div>
                 </article>
                 {% endfor %}
@@ -538,6 +598,21 @@
             {% endif %}
         </div>
     {% endif %}
+</div>
+
+<!-- Followers / Following Connections Modal -->
+<div class="modal fade" id="connectionsModal" tabindex="-1" aria-labelledby="connectionsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header border-0 pb-1">
+                <h5 class="modal-title fw-bold" id="connectionsModalLabel">รายชื่อสมาชิก</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body pt-2" id="connectionsModalBody">
+                <div class="text-center text-secondary small py-3">กำลังโหลด...</div>
+            </div>
+        </div>
+    </div>
 </div>
 
 {% if is_own_profile %}
@@ -555,23 +630,12 @@
                 <div class="modal-body pt-2 d-flex flex-column gap-3">
                     <div>
                         <label for="edit-display-name" class="form-label small fw-semibold mb-1">ชื่อที่แสดง (Display Name)</label>
-                        <input type="text"
-                               id="edit-display-name"
-                               class="form-control ios-input"
-                               maxlength="80"
-                               value="{{ profile.display_name }}"
-                               placeholder="เช่น {{ profile.username }}">
+                        <input type="text" id="edit-display-name" class="form-control ios-input" maxlength="80" value="{{ profile.display_name }}" placeholder="เช่น {{ profile.username }}">
                     </div>
-
                     <div>
                         <label for="edit-bio" class="form-label small fw-semibold mb-1">แนะนำตัว / แนวทางการเทรด (Bio)</label>
-                        <textarea id="edit-bio"
-                                  class="form-control ios-input"
-                                  rows="3"
-                                  maxlength="280"
-                                  placeholder="เล่าสไตล์การเทรด เหรียญที่ชอบ หรือเป้าหมายของคุณ...">{{ profile.bio }}</textarea>
+                        <textarea id="edit-bio" class="form-control ios-input" rows="3" maxlength="280" placeholder="เล่าสไตล์การเทรด เหรียญที่ชอบ หรือเป้าหมายของคุณ...">{{ profile.bio }}</textarea>
                     </div>
-
                     <div class="row g-2">
                         <div class="col-12 col-sm-6">
                             <label for="edit-trading-style" class="form-label small fw-semibold mb-1">สไตล์การเทรด</label>
@@ -583,62 +647,65 @@
                         </div>
                         <div class="col-12 col-sm-6">
                             <label for="edit-location" class="form-label small fw-semibold mb-1">ที่อยู่ / เมือง</label>
-                            <input type="text"
-                                   id="edit-location"
-                                   class="form-control ios-input"
-                                   maxlength="64"
-                                   value="{{ profile.location }}"
-                                   placeholder="เช่น Bangkok, TH">
+                            <input type="text" id="edit-location" class="form-control ios-input" maxlength="64" value="{{ profile.location }}" placeholder="เช่น Bangkok, TH">
                         </div>
                     </div>
-
                     <div>
                         <label class="form-label small fw-semibold mb-2">สีอวาตาร์ (Avatar Color)</label>
                         <div class="d-flex flex-wrap gap-2" id="edit-avatar-colors">
                             {% for col in avatar_colors %}
-                            <button type="button"
-                                    class="color-swatch-btn {% if (profile.avatar_color or '#007AFF')|upper == col|upper %}active{% endif %}"
-                                    data-color="{{ col }}"
-                                    style="background: {{ col }};"
-                                    aria-label="สี {{ col }}"></button>
+                            <button type="button" class="color-swatch-btn {% if (profile.avatar_color or '#007AFF')|upper == col|upper %}active{% endif %}" data-color="{{ col }}" style="background: {{ col }};" aria-label="สี {{ col }}"></button>
                             {% endfor %}
                         </div>
                     </div>
-
                     <div>
                         <label class="form-label small fw-semibold mb-2">ธีมภาพปก (Cover Theme)</label>
                         <div class="row g-2" id="edit-cover-themes">
                             {% for theme in cover_themes %}
                             <div class="col-6 col-sm-4">
-                                <div class="cover-theme-swatch fb-cover-{{ theme }} {% if (profile.cover_theme or 'ocean') == theme %}active{% endif %}"
-                                     data-theme="{{ theme }}"
-                                     role="button"
-                                     tabindex="0"
-                                     aria-label="ธีม {{ theme }}">
+                                <div class="cover-theme-swatch fb-cover-{{ theme }} {% if (profile.cover_theme or 'ocean') == theme %}active{% endif %}" data-theme="{{ theme }}" role="button" tabindex="0" aria-label="ธีม {{ theme }}">
                                     <span>{{ theme }}</span>
                                 </div>
                             </div>
                             {% endfor %}
                         </div>
                     </div>
-
                     <div class="form-check form-switch pt-1">
-                        <input class="form-check-input"
-                               type="checkbox"
-                               role="switch"
-                               id="edit-is-public"
-                               {% if profile.is_public_profile %}checked{% endif %}>
+                        <input class="form-check-input" type="checkbox" role="switch" id="edit-is-public" {% if profile.is_public_profile %}checked{% endif %}>
                         <label class="form-check-label small fw-medium" for="edit-is-public">
                             เปิดโปรไฟล์เป็นสาธารณะ (ให้สมาชิกอื่นติดตามและดูไทม์ไลน์ได้)
                         </label>
                     </div>
                 </div>
-
                 <div class="modal-footer border-0 pt-1">
                     <button type="button" class="ios-btn-secondary ios-btn-sm px-3" data-bs-dismiss="modal">ยกเลิก</button>
                     <button type="submit" id="btn-save-profile" class="ios-btn-primary ios-btn-sm px-4 fw-semibold">
                         <i class="fas fa-check me-1"></i><span data-i18n="profile.save_btn">บันทึกโปรไฟล์</span>
                     </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if not is_guest %}
+<!-- Edit Post Modal -->
+<div class="modal fade" id="editPostModal" tabindex="-1" aria-labelledby="editPostModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header border-0 pb-1">
+                <h5 class="modal-title fw-bold" id="editPostModalLabel"><i class="fas fa-pen text-primary me-2"></i>แก้ไขโพสต์</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="edit-post-form">
+                <input type="hidden" id="edit-post-id">
+                <div class="modal-body pt-2">
+                    <textarea id="edit-post-content" class="social-composer-input" rows="4" maxlength="2000" required></textarea>
+                </div>
+                <div class="modal-footer border-0 pt-1">
+                    <button type="button" class="ios-btn-secondary ios-btn-sm px-3" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" id="btn-save-edit-post" class="ios-btn-primary ios-btn-sm px-4 fw-semibold">บันทึก</button>
                 </div>
             </form>
         </div>
@@ -651,12 +718,13 @@
 <script>
 (function () {
     const CSRF_TOKEN = "{{ csrf_token() }}";
+    const PROFILE_USER_ID = {{ profile.id | tojson }};
     const VALID_EMOTIONS = {{ valid_emotions | tojson }};
     const EMOTION_META = {{ emotion_meta | tojson }};
     const COVER_THEMES = {{ cover_themes | tojson }};
     const VIEWER_AVATAR = {
-        color: {{ (current_user.avatar_color or '#007AFF') | tojson }},
-        initials: {{ current_user.avatar_initials | tojson }}
+        color: {{ ((current_user.avatar_color or '#007AFF') if current_user.is_authenticated else '#007AFF') | tojson }},
+        initials: {{ (current_user.avatar_initials if current_user.is_authenticated else 'U') | tojson }}
     };
 
     let selectedSentiment = 'NEUTRAL';
@@ -673,8 +741,8 @@
     }
 
     function showNotice(msg, type) {
-        if (typeof window.showIosToast === 'function') {
-            window.showIosToast(msg, type || 'info');
+        if (window.IOSUI && typeof window.IOSUI.toast === 'function') {
+            window.IOSUI.toast(msg, type || 'info');
             return;
         }
         let container = document.getElementById('ios-toast-container');
@@ -707,7 +775,43 @@
         return data;
     }
 
-    // Follow / Unfollow button on Profile Header
+    // Followers / Following Modal
+    window.openConnectionsModal = async function (connType) {
+        const titleEl = document.getElementById('connectionsModalLabel');
+        const bodyEl = document.getElementById('connectionsModalBody');
+        if (titleEl) titleEl.textContent = connType === 'following' ? 'กำลังติดตาม' : 'ผู้ติดตาม';
+        if (bodyEl) bodyEl.innerHTML = '<div class="text-center text-secondary small py-3">กำลังโหลด...</div>';
+        const modalEl = document.getElementById('connectionsModal');
+        if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+        try {
+            const res = await fetch(`/api/social/users/${PROFILE_USER_ID}/connections?type=${encodeURIComponent(connType)}`, { credentials: 'same-origin' });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'ไม่สามารถโหลดรายชื่อได้');
+            const users = data.users || [];
+            if (!users.length) {
+                bodyEl.innerHTML = '<div class="text-center text-secondary small py-4">ยังไม่มีรายชื่อในหมวดนี้</div>';
+                return;
+            }
+            bodyEl.innerHTML = users.map((u) => `
+                <div class="trader-rank-row">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <a href="${escapeHtml(u.profile_url)}" class="fb-avatar-sm" style="background:${escapeHtml(u.avatar_color || '#007AFF')};">${escapeHtml(u.avatar_initials || 'U')}</a>
+                        <div class="min-w-0">
+                            <a href="${escapeHtml(u.profile_url)}" class="fw-semibold text-body text-decoration-none d-block text-truncate" style="font-size:0.86rem;">${escapeHtml(u.public_name || u.username)}</a>
+                            <div class="text-secondary text-truncate" style="font-size:0.72rem;">@${escapeHtml(u.username)} · ${escapeHtml(u.trading_style || 'Smart DCA')}</div>
+                        </div>
+                    </div>
+                    <a href="${escapeHtml(u.profile_url)}" class="ios-btn-secondary ios-btn-sm px-2 py-1 text-decoration-none" style="font-size:0.74rem;">ดูโปรไฟล์</a>
+                </div>
+            `).join('');
+        } catch (err) {
+            bodyEl.innerHTML = `<div class="text-center text-danger small py-3">${escapeHtml(err.message)}</div>`;
+        }
+    };
+
+    // Follow / Unfollow button
     const profileFollowBtn = document.getElementById('btn-profile-follow');
     if (profileFollowBtn) {
         profileFollowBtn.addEventListener('click', async () => {
@@ -720,15 +824,11 @@
                 profileFollowBtn.classList.toggle('ios-btn-secondary', isFollowing);
                 profileFollowBtn.classList.toggle('ios-btn-primary', !isFollowing);
                 const icon = profileFollowBtn.querySelector('i');
-                if (icon) {
-                    icon.className = `fas ${isFollowing ? 'fa-user-check' : 'fa-user-plus'} me-1`;
-                }
+                if (icon) icon.className = `fas ${isFollowing ? 'fa-user-check' : 'fa-user-plus'} me-1`;
                 const txt = profileFollowBtn.querySelector('.js-follow-text');
                 if (txt) txt.textContent = isFollowing ? 'กำลังติดตาม' : 'ติดตาม';
                 const fCount = document.getElementById('profile-followers-count');
-                if (fCount && typeof data.followers_count === 'number') {
-                    fCount.textContent = String(data.followers_count);
-                }
+                if (fCount && typeof data.followers_count === 'number') fCount.textContent = String(data.followers_count);
             } catch (err) {
                 showNotice(err.message, 'danger');
             } finally {
@@ -737,7 +837,27 @@
         });
     }
 
-    // Edit Profile Modal Swatches & Submit
+    // Block user button
+    const profileBlockBtn = document.getElementById('btn-profile-block');
+    if (profileBlockBtn) {
+        profileBlockBtn.addEventListener('click', async () => {
+            const uid = profileBlockBtn.dataset.userId;
+            const uname = profileBlockBtn.dataset.username || '';
+            const ok = (window.IOSUI && typeof window.IOSUI.confirm === 'function')
+                ? await window.IOSUI.confirm('บล็อกผู้ใช้', `ต้องการบล็อก @${uname} ใช่หรือไม่?`, null, { danger: true })
+                : true;
+            if (!ok) return;
+            try {
+                await apiPost(`/api/social/block/${uid}`, {});
+                showNotice(`บล็อก @${uname} เรียบร้อยแล้ว`, 'info');
+                setTimeout(() => { window.location.href = '/community'; }, 600);
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            }
+        });
+    }
+
+    // Edit Profile Swatches & Submit (syncs header + existing timeline cards!)
     document.querySelectorAll('#edit-avatar-colors .color-swatch-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
             selectedAvatarColor = btn.dataset.color || '#007AFF';
@@ -753,12 +873,7 @@
             el.classList.add('active');
         };
         el.addEventListener('click', pick);
-        el.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                pick();
-            }
-        });
+        el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
     });
 
     const editProfileForm = document.getElementById('edit-profile-form');
@@ -780,7 +895,6 @@
                 const data = await apiPost('/api/profile/update', payload);
                 const p = data.profile || {};
 
-                // Live DOM update (zero reload)
                 const coverEl = document.getElementById('profile-cover-banner');
                 if (coverEl && p.cover_theme) {
                     COVER_THEMES.forEach((t) => coverEl.classList.remove('fb-cover-' + t));
@@ -799,16 +913,23 @@
                 const nameEl = document.getElementById('profile-display-name');
                 if (nameEl) nameEl.textContent = p.public_name || p.username;
 
+                // Sync existing timeline post cards live!
+                document.querySelectorAll('.js-timeline-author-avatar').forEach((el) => {
+                    el.style.background = p.avatar_color || '#007AFF';
+                    el.textContent = p.avatar_initials || el.textContent;
+                });
+                document.querySelectorAll('.js-timeline-author-name').forEach((el) => {
+                    el.textContent = p.public_name || p.username;
+                });
+
                 const styleEl = document.getElementById('profile-trading-style');
                 if (styleEl) styleEl.textContent = p.trading_style || 'Smart DCA';
-
                 const locWrap = document.getElementById('profile-location-wrap');
                 const locEl = document.getElementById('profile-location');
                 if (locWrap && locEl) {
                     locEl.textContent = p.location || '';
                     locWrap.classList.toggle('d-none', !p.location);
                 }
-
                 const bioEl = document.getElementById('profile-bio');
                 if (bioEl) {
                     if (p.bio) {
@@ -819,16 +940,12 @@
                         bioEl.classList.add('text-secondary');
                     }
                 }
-
                 const privacyBadge = document.getElementById('profile-privacy-badge');
-                if (privacyBadge) {
-                    privacyBadge.classList.toggle('d-none', !!p.is_public_profile);
-                }
+                if (privacyBadge) privacyBadge.classList.toggle('d-none', !!p.is_public_profile);
 
                 const modalEl = document.getElementById('editProfileModal');
                 if (modalEl && window.bootstrap && window.bootstrap.Modal) {
-                    const inst = window.bootstrap.Modal.getInstance(modalEl) || new window.bootstrap.Modal(modalEl);
-                    inst.hide();
+                    (window.bootstrap.Modal.getInstance(modalEl) || new window.bootstrap.Modal(modalEl)).hide();
                 }
                 showNotice('บันทึกโปรไฟล์เรียบร้อยแล้ว', 'success');
             } catch (err) {
@@ -839,7 +956,38 @@
         });
     }
 
-    // Sentiment selector for quick composer
+    // Edit Post Submit
+    const editPostForm = document.getElementById('edit-post-form');
+    if (editPostForm) {
+        editPostForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const postId = document.getElementById('edit-post-id').value;
+            const content = (document.getElementById('edit-post-content').value || '').trim();
+            const btn = document.getElementById('btn-save-edit-post');
+            if (!content) return;
+            btn.disabled = true;
+            try {
+                const data = await apiPost(`/api/social/posts/${postId}/edit`, { content });
+                const card = document.querySelector(`.social-post-card[data-post-id="${postId}"]`);
+                if (card && data.post) {
+                    const bodyEl = card.querySelector('.js-post-content');
+                    if (bodyEl) bodyEl.textContent = data.post.content;
+                    const ed = card.querySelector('.js-edited-badge');
+                    if (ed) ed.classList.remove('d-none');
+                }
+                const modalEl = document.getElementById('editPostModal');
+                if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+                    (window.bootstrap.Modal.getInstance(modalEl) || new window.bootstrap.Modal(modalEl)).hide();
+                }
+                showNotice('แก้ไขโพสต์เรียบร้อยแล้ว', 'success');
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    }
+
     document.querySelectorAll('.sentiment-opt').forEach((btn) => {
         btn.addEventListener('click', () => {
             selectedSentiment = btn.dataset.sentiment || 'NEUTRAL';
@@ -851,9 +999,7 @@
     function renderPlanBadge(plan) {
         const p = (plan || 'TRIAL').toUpperCase();
         const cls = 'plan-micro-' + p.toLowerCase();
-        const icon = p === 'LIFETIME'
-            ? '<i class="fas fa-crown"></i>'
-            : (p === 'PRO' ? '<i class="fas fa-bolt"></i>' : '');
+        const icon = p === 'LIFETIME' ? '<i class="fas fa-crown"></i>' : (p === 'PRO' ? '<i class="fas fa-bolt"></i>' : '');
         return `<span class="plan-micro-badge ${cls}">${icon} ${escapeHtml(p)}</span>`;
     }
 
@@ -892,40 +1038,29 @@
             const m = EMOTION_META[emo] || { emoji: '👍', label_th: emo };
             return `<button type="button" class="reaction-emoji-btn js-react-emoji" data-post-id="${post.id}" data-emotion="${emo}" title="${escapeHtml(m.label_th)}">${m.emoji}</button>`;
         }).join('');
-        const coinTag = post.symbol_tag
-            ? `<a href="/community?symbol=${encodeURIComponent(post.symbol_tag)}" class="social-tag-pill social-tag-coin">#${escapeHtml(post.symbol_tag)}</a>`
-            : '';
-        const stratTag = post.strategy_tag
-            ? `<span class="social-tag-pill social-tag-strategy">${escapeHtml(post.strategy_tag)}</span>`
-            : '';
-        const deleteBtn = post.can_delete
-            ? `<button type="button" class="btn btn-sm btn-link text-secondary p-1 js-delete-post" data-post-id="${post.id}" title="ลบโพสต์" aria-label="ลบโพสต์"><i class="far fa-trash-can"></i></button>`
+        const coinTag = post.symbol_tag ? `<a href="/community?symbol=${encodeURIComponent(post.symbol_tag)}" class="social-tag-pill social-tag-coin">#${escapeHtml(post.symbol_tag)}</a>` : '';
+        const stratTag = post.strategy_tag ? `<span class="social-tag-pill social-tag-strategy">${escapeHtml(post.strategy_tag)}</span>` : '';
+        const actionsHtml = (post.can_edit || post.can_delete)
+            ? `<div class="d-flex align-items-center gap-1">${post.can_edit ? `<button type="button" class="btn btn-sm btn-link text-secondary p-1 js-edit-post" data-post-id="${post.id}" title="แก้ไขโพสต์"><i class="fas fa-pen"></i></button>` : ''}${post.can_delete ? `<button type="button" class="btn btn-sm btn-link text-secondary p-1 js-delete-post" data-post-id="${post.id}" title="ลบโพสต์"><i class="far fa-trash-can"></i></button>` : ''}</div>`
             : '';
 
         return `
             <article class="social-post-card" data-post-id="${post.id}">
                 <div class="social-post-header">
                     <div class="d-flex align-items-center gap-2 min-w-0">
-                        <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-sm" style="background:${escapeHtml(a.avatar_color || '#007AFF')};">${escapeHtml(a.avatar_initials || 'U')}</a>
+                        <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-sm js-timeline-author-avatar" style="background:${escapeHtml(a.avatar_color || '#007AFF')};">${escapeHtml(a.avatar_initials || 'U')}</a>
                         <div class="min-w-0">
                             <div class="d-flex flex-wrap align-items-center gap-1">
-                                <a href="${escapeHtml(a.profile_url)}" class="fw-bold text-body text-decoration-none text-truncate" style="font-size:0.92rem;max-width:180px;">${escapeHtml(a.public_name || a.username)}</a>
+                                <a href="${escapeHtml(a.profile_url)}" class="fw-bold text-body text-decoration-none text-truncate js-timeline-author-name" style="font-size:0.92rem;max-width:180px;">${escapeHtml(a.public_name || a.username)}</a>
                                 ${renderPlanBadge(a.plan)}
                             </div>
-                            <div class="text-secondary" style="font-size:0.74rem;">@${escapeHtml(a.username)} · ${escapeHtml(post.time_ago || 'เมื่อสักครู่')}</div>
+                            <div class="text-secondary" style="font-size:0.74rem;">@${escapeHtml(a.username)} · ${escapeHtml(post.time_ago || 'เมื่อสักครู่')} <span class="js-edited-badge d-none">· (แก้ไขแล้ว)</span></div>
                         </div>
                     </div>
-                    ${deleteBtn}
+                    ${actionsHtml}
                 </div>
-
-                <div class="social-post-tags">
-                    ${coinTag}
-                    ${renderSentimentPill(post.sentiment)}
-                    ${stratTag}
-                </div>
-
-                <div class="social-post-body">${escapeHtml(post.content)}</div>
-
+                <div class="social-post-tags">${coinTag}${renderSentimentPill(post.sentiment)}${stratTag}</div>
+                <div class="social-post-body js-post-content">${escapeHtml(post.content)}</div>
                 <div class="reaction-bar">
                     <div class="d-flex flex-wrap align-items-center gap-1">
                         <div class="reaction-picker-wrap">
@@ -934,22 +1069,22 @@
                                 <span class="js-react-icon">👍</span>
                                 <span class="js-react-label">ถูกใจ</span>
                             </button>
-                            <button type="button" class="reaction-pill js-picker-toggle px-2 ms-1" aria-label="เลือกอีโมจิ" title="เลือกความรู้สึกอื่น">
-                                <i class="far fa-face-smile"></i>
-                            </button>
+                            <button type="button" class="reaction-pill js-picker-toggle px-2 ms-1" aria-label="เลือกอีโมจิ" title="เลือกความรู้สึกอื่น"><i class="far fa-face-smile"></i></button>
                         </div>
                         <span class="reaction-summary-pill js-reaction-summary d-none">
                             <span class="js-top-emojis"></span>
                             <span class="tabular-nums js-total-reactions">0</span>
                         </span>
                     </div>
-                    <button type="button" class="reaction-pill js-toggle-comments" data-post-id="${post.id}">
-                        <i class="far fa-comment"></i>
-                        <span class="tabular-nums js-comments-count">0</span>
-                        <span class="d-none d-sm-inline">ความคิดเห็น</span>
-                    </button>
+                    <div class="d-flex align-items-center gap-1">
+                        <button type="button" class="reaction-pill js-bookmark-post" data-post-id="${post.id}" title="บันทึกโพสต์"><i class="far fa-bookmark"></i></button>
+                        <button type="button" class="reaction-pill js-toggle-comments" data-post-id="${post.id}">
+                            <i class="far fa-comment"></i>
+                            <span class="tabular-nums js-comments-count">0</span>
+                            <span class="d-none d-sm-inline">ความคิดเห็น</span>
+                        </button>
+                    </div>
                 </div>
-
                 <div class="social-comments-wrap mt-2 pt-2 border-top d-none" id="comments-wrap-${post.id}">
                     <div class="d-flex flex-column gap-2 mb-2 js-comments-list" id="comments-list-${post.id}"></div>
                     <form class="d-flex align-items-center gap-2 js-comment-form" data-post-id="${post.id}">
@@ -962,7 +1097,6 @@
         `;
     }
 
-    // Create post from own profile
     const composerForm = document.getElementById('profile-composer-form');
     if (composerForm) {
         composerForm.addEventListener('submit', async (e) => {
@@ -1003,12 +1137,12 @@
 
     function updatePostReactionUI(card, data) {
         const mainBtn = card.querySelector('.js-react-main');
+        if (!mainBtn) return;
         const iconEl = mainBtn.querySelector('.js-react-icon');
         const labelEl = mainBtn.querySelector('.js-react-label');
         const summaryEl = card.querySelector('.js-reaction-summary');
         const topEmojisEl = card.querySelector('.js-top-emojis');
         const totalEl = card.querySelector('.js-total-reactions');
-
         const myReaction = data.my_reaction || '';
         mainBtn.dataset.myReaction = myReaction;
         if (myReaction && EMOTION_META[myReaction]) {
@@ -1020,12 +1154,9 @@
             iconEl.textContent = '👍';
             labelEl.textContent = 'ถูกใจ';
         }
-
         const total = data.total_reactions || 0;
         totalEl.textContent = String(total);
-        topEmojisEl.textContent = (data.top_emotions || [])
-            .map((emo) => (EMOTION_META[emo] ? EMOTION_META[emo].emoji : ''))
-            .join('');
+        topEmojisEl.textContent = (data.top_emotions || []).map((emo) => (EMOTION_META[emo] ? EMOTION_META[emo].emoji : '')).join('');
         summaryEl.classList.toggle('d-none', total === 0);
     }
 
@@ -1048,6 +1179,8 @@
 
         const emojiBtn = e.target.closest('.js-react-emoji');
         if (emojiBtn) {
+            if (emojiBtn.disabled) return;
+            emojiBtn.disabled = true;
             const postId = emojiBtn.dataset.postId;
             const emotion = emojiBtn.dataset.emotion;
             const card = emojiBtn.closest('.social-post-card');
@@ -1058,12 +1191,16 @@
                 if (card) updatePostReactionUI(card, data);
             } catch (err) {
                 showNotice(err.message, 'danger');
+            } finally {
+                emojiBtn.disabled = false;
             }
             return;
         }
 
         const mainReactBtn = e.target.closest('.js-react-main');
         if (mainReactBtn) {
+            if (mainReactBtn.disabled) return;
+            mainReactBtn.disabled = true;
             const postId = mainReactBtn.dataset.postId;
             const emotion = mainReactBtn.dataset.myReaction || 'LIKE';
             const card = mainReactBtn.closest('.social-post-card');
@@ -1072,6 +1209,40 @@
                 if (card) updatePostReactionUI(card, data);
             } catch (err) {
                 showNotice(err.message, 'danger');
+            } finally {
+                mainReactBtn.disabled = false;
+            }
+            return;
+        }
+
+        const bookmarkBtn = e.target.closest('.js-bookmark-post');
+        if (bookmarkBtn) {
+            const postId = bookmarkBtn.dataset.postId;
+            bookmarkBtn.disabled = true;
+            try {
+                const data = await apiPost(`/api/social/posts/${postId}/bookmark`, {});
+                bookmarkBtn.classList.toggle('active', !!data.bookmarked);
+                const icon = bookmarkBtn.querySelector('i');
+                if (icon) icon.className = `${data.bookmarked ? 'fas' : 'far'} fa-bookmark`;
+                showNotice(data.bookmarked ? 'บันทึกโพสต์แล้ว' : 'นำออกจากรายการที่บันทึกแล้ว', 'info');
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            } finally {
+                bookmarkBtn.disabled = false;
+            }
+            return;
+        }
+
+        const editBtn = e.target.closest('.js-edit-post');
+        if (editBtn) {
+            const postId = editBtn.dataset.postId;
+            const card = document.querySelector(`.social-post-card[data-post-id="${postId}"]`);
+            const bodyEl = card ? card.querySelector('.js-post-content') : null;
+            document.getElementById('edit-post-id').value = postId;
+            document.getElementById('edit-post-content').value = bodyEl ? bodyEl.textContent : '';
+            const modalEl = document.getElementById('editPostModal');
+            if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+                window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
             }
             return;
         }
@@ -1147,9 +1318,7 @@
         try {
             const data = await apiPost(`/api/social/posts/${postId}/comment`, { content });
             const list = document.getElementById(`comments-list-${postId}`);
-            if (list && data.comment) {
-                list.insertAdjacentHTML('beforeend', renderCommentHtml(data.comment, postId));
-            }
+            if (list && data.comment) list.insertAdjacentHTML('beforeend', renderCommentHtml(data.comment, postId));
             input.value = '';
             const card = form.closest('.social-post-card');
             if (card) {

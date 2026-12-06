@@ -946,4 +946,15 @@
     var runBtn = document.getElementById('btRunBtn');
     if (runBtn) runBtn.innerHTML = '<i class="fas fa-play me-1"></i>' + (th ? 'รันใหม่' : 'Run');
   });
+
+  window.addEventListener('themechange', function () {
+    if (!modalEl || !modalEl.classList.contains('show')) return;
+    if (currentCtx.tab === 'compare' && currentCtx.lastCompare) {
+      renderCompareResults(currentCtx.lastCompare);
+    } else if (currentCtx.tab === 'forward' && currentCtx.lastForward) {
+      renderCharts(currentCtx.lastForward);
+    } else if (currentCtx.lastBacktest) {
+      renderCharts(currentCtx.lastBacktest);
+    }
+  });
 })();

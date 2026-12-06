@@ -53,11 +53,12 @@ def sitemap_xml():
             f'  </url>'
         )
 
-    # Dynamically include public member profiles (/u/<username>)
+    # Dynamically include active, public member profiles (/u/<username>)
     try:
         public_users = (
             User.query.filter(
-                (User.is_public_profile == True) | (User.is_public_profile == None)  # noqa: E711, E712
+                (User.is_public_profile == True) | (User.is_public_profile == None),  # noqa: E711, E712
+                (User.is_active_account == True) | (User.is_active_account == None),  # noqa: E711, E712
             )
             .limit(200)
             .all()

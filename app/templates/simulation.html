@@ -286,30 +286,40 @@ function esc(s) {
 }
 
 async function simPost(url, payload) {
-    const r = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': SIM_CSRF },
-        body: JSON.stringify(payload || {})
-    });
-    const data = await r.json();
-    if (!data.ok) {
-        toast(data.error || 'เกิดข้อผิดพลาด', 'danger');
+    try {
+        const data = await window.IOSUI.apiFetch(url, {
+            method: 'POST',
+            body: payload || {}
+        });
+        if (!data || !data.ok) {
+            return null;
+        }
+        if (data.message) toast(data.message, 'success');
+        applySimState(data);
+        return data;
+    } catch (e) {
+        toast('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้', 'danger');
         return null;
     }
-    if (data.message) toast(data.message, 'success');
-    applySimState(data);
-    return data;
 }
 
 async function fetchSimState(showToast) {
     try {
         const r = await fetch('/api/sim/state');
+        if (!r.ok) {
+            if (showToast) toast('ไม่สามารถดึงข้อมูลพอร์ตจำลองได้ (' + r.status + ')', 'danger');
+            return;
+        }
         const data = await r.json();
         if (data && data.ok) {
             applySimState(data);
             if (showToast) toast('อัปเดตราคาสดจาก Bitkub แล้ว', 'info');
+        } else if (showToast) {
+            toast((data && data.error) || 'อัปเดตราคาไม่สำเร็จ', 'danger');
         }
-    } catch (e) {}
+    } catch (e) {
+        if (showToast) toast('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้', 'danger');
+    }
 }
 
 function applySimState(data) {

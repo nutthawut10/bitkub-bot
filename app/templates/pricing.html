@@ -190,12 +190,12 @@
             <table class="table table-hover align-middle mb-0 ios-table">
                 <thead>
                     <tr>
-                        <th>รหัสคำสั่งซื้อ</th>
-                        <th>แพ็กเกจ</th>
-                        <th class="text-end">ยอดเงิน</th>
-                        <th>สถานะ</th>
-                        <th class="text-end">วันที่</th>
-                        <th class="text-end">ใบเสร็จ</th>
+                        <th scope="col">รหัสคำสั่งซื้อ</th>
+                        <th scope="col">แพ็กเกจ</th>
+                        <th scope="col" class="text-end">ยอดเงิน</th>
+                        <th scope="col">สถานะ</th>
+                        <th scope="col" class="text-end">วันที่</th>
+                        <th scope="col" class="text-end">ใบเสร็จ</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -296,9 +296,9 @@
                     </div>
                 </div>
 
-                <div class="qr-box mx-auto mb-3 d-flex flex-column align-items-center justify-content-center p-3 bg-white rounded-4" style="max-width: 240px;">
+                <div class="qr-box mx-auto mb-3 d-flex flex-column align-items-center justify-content-center p-3 rounded-4" style="max-width: 240px;">
                     <div id="promptpayQrBox" class="d-flex align-items-center justify-content-center" style="min-width: 200px; min-height: 200px;"></div>
-                    <div id="qrFallbackText" class="small text-dark font-monospace mt-2 d-none" style="word-break: break-all; font-size: 0.65rem;"></div>
+                    <div id="qrFallbackText" class="small font-monospace mt-2 d-none" style="word-break: break-all; font-size: 0.65rem; color: #0F172A;"></div>
                 </div>
 
                 <div class="small text-secondary mb-3">
@@ -306,13 +306,15 @@
                     <div class="mt-1">สแกน PromptPay QR ด้วยแอปธนาคารใดก็ได้ ระบบ Auto-Payment จะเปิดแพ็กเกจให้อัตโนมัติ</div>
                 </div>
 
-                <!-- Sandbox Auto-Payment Test Button -->
+                {% if current_user.is_authenticated and current_user.is_admin %}
+                <!-- Sandbox Auto-Payment Test Button (Admin Only) -->
                 <form id="sandboxPayForm" method="POST" class="mb-3">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="ios-btn-primary w-100 py-2 fw-bold">
                         <i class="fas fa-bolt me-2"></i>ทดสอบ Auto-Payment สำเร็จ (Sandbox)
                     </button>
                 </form>
+                {% endif %}
 
                 <!-- Slip Reference Manual Submission -->
                 <form id="slipSubmitForm" method="POST" class="d-flex gap-2">
@@ -351,7 +353,8 @@
             document.getElementById('coPlanName').textContent = data.plan_name || planCode;
             document.getElementById('coAmount').textContent = '฿' + Number(data.amount_thb).toLocaleString('en-US');
             document.getElementById('coOrderRef').textContent = data.order_ref;
-            document.getElementById('sandboxPayForm').action = `/pricing/sandbox-pay/${encodeURIComponent(data.order_ref)}`;
+            const sbForm = document.getElementById('sandboxPayForm');
+            if (sbForm) sbForm.action = `/pricing/sandbox-pay/${encodeURIComponent(data.order_ref)}`;
             document.getElementById('slipSubmitForm').action = `/pricing/submit-slip/${encodeURIComponent(data.order_ref)}`;
 
             const qrBox = document.getElementById('promptpayQrBox');

@@ -692,12 +692,14 @@ def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, res
     }
 
 
-def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fee_pct=DEFAULT_FEE_PCT, client=None, candles=None, basket_candles=None):
+def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fee_pct=DEFAULT_FEE_PCT, client=None, candles=None, basket_candles=None, slippage_pct=0.0):
     """Run a realistic historical backtest for any of the 9 strategies on real Bitkub OHLC."""
     lookback_days = max(1, min(int(lookback_days or 30), 2000))
     initial_capital = max(1000.0, float(initial_capital or 100000.0))
     fee_pct = max(0.0, min(float(fee_pct if fee_pct is not None else DEFAULT_FEE_PCT), 5.0))
     fee_rate = fee_pct / 100.0
+    slippage_pct = max(0.0, min(float(slippage_pct if slippage_pct is not None else config.get('slippage_pct') or 0.0), 5.0))
+    slip_rate = slippage_pct / 100.0
 
     stype = normalize_strategy_type(config.get('strategy_type') or 'DCA')
     symbol = normalize_symbol(config.get('symbol') or 'BTC_THB')
@@ -794,11 +796,12 @@ def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fe
         rel_idx = i - start_idx
 
         if risk_exit_reason:
-            gross = qty * price
+            exec_price = price * (1.0 - slip_rate)
+            gross = qty * exec_price
             if gross >= MIN_ORDER_THB:
                 fee = gross * fee_rate
                 net = gross - fee
-                pnl = (price - avg_entry) * qty - fee
+                pnl = (exec_price - avg_entry) * qty - fee
                 cash_thb += net
                 total_fees += fee
                 closed_pnls.append(pnl)
@@ -808,13 +811,13 @@ def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fe
                     'time': _format_ts_label(ts, lookback_days),
                     'symbol': symbol,
                     'side': 'SELL',
-                    'price': round(price, 4),
+                    'price': round(exec_price, 4),
                     'amount': round(qty, 6),
                     'cost_thb': round(gross, 2),
                     'pnl_thb': round(pnl, 2),
                     'reason': risk_exit_reason,
                 })
-                sell_markers.append((rel_idx, price))
+                sell_markers.append((rel_idx, exec_price))
                 qty = 0.0
                 avg_entry = 0.0
                 highest_price = 0.0
@@ -826,12 +829,13 @@ def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fe
                 if action == 'BUY' and cash_thb >= MIN_ORDER_THB and (not is_signal_strategy or qty <= 1e-10):
                     spend = min(cash_thb, base_order_thb * max(0.1, mult))
                     if spend >= MIN_ORDER_THB:
+                        exec_price = price * (1.0 + slip_rate)
                         fee = spend * fee_rate
-                        bought = (spend - fee) / price
+                        bought = (spend - fee) / exec_price
                         if qty + bought > 0:
-                            avg_entry = (qty * avg_entry + bought * price) / (qty + bought)
+                            avg_entry = (qty * avg_entry + bought * exec_price) / (qty + bought)
                         qty += bought
-                        highest_price = max(highest_price, price)
+                        highest_price = max(highest_price, exec_price)
                         cash_thb -= spend
                         deployed_capital = max(deployed_capital, initial_capital - cash_thb)
                         total_fees += fee
@@ -842,7 +846,7 @@ def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fe
                             'time': _format_ts_label(ts, lookback_days),
                             'symbol': symbol,
                             'side': 'BUY',
-                            'price': round(price, 4),
+                            'price': round(exec_price, 4),
                             'amount': round(bought, 6),
                             'cost_thb': round(spend, 2),
                             'pnl_thb': 0.0,

@@ -196,6 +196,53 @@
         if (tabBtn) tabBtn.setAttribute('aria-expanded', 'false');
     }
 
+    // Centralized CSRF-aware fetch helper with r.ok, JSON parse, 401/429 & error toast
+    function getCsrfToken() {
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta && meta.content) return meta.content;
+        const inp = document.querySelector('input[name="csrf_token"]');
+        return inp ? inp.value : '';
+    }
+
+    async function apiFetch(url, opts) {
+        opts = opts || {};
+        const method = (opts.method || 'GET').toUpperCase();
+        const headers = Object.assign({}, opts.headers || {});
+        if (method !== 'GET' && method !== 'HEAD') {
+            if (!headers['X-CSRFToken']) {
+                const tok = getCsrfToken();
+                if (tok) headers['X-CSRFToken'] = tok;
+            }
+            if (opts.body && typeof opts.body === 'object' && !(opts.body instanceof FormData)) {
+                if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
+                opts = Object.assign({}, opts, { body: JSON.stringify(opts.body) });
+            }
+        }
+        try {
+            const res = await fetch(url, Object.assign({}, opts, { method, headers }));
+            const ct = res.headers.get('content-type') || '';
+            let data = null;
+            if (ct.includes('application/json')) {
+                try { data = await res.json(); } catch (_) { data = null; }
+            }
+            if (!res.ok) {
+                let errMsg = (data && (data.error || data.message)) || '';
+                if (!errMsg) {
+                    if (res.status === 401) errMsg = 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่';
+                    else if (res.status === 429) errMsg = 'คำขอถี่เกินไป กรุณารอสักครู่แล้วลองใหม่';
+                    else errMsg = 'เกิดข้อผิดพลาด (' + res.status + ')';
+                }
+                if (!opts.silent) showToast(errMsg, 'danger');
+                return Object.assign({ ok: false, status: res.status, error: errMsg }, data || {});
+            }
+            return data !== null ? data : { ok: true, status: res.status };
+        } catch (err) {
+            const msg = 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้';
+            if (!opts.silent) showToast(msg, 'danger');
+            return { ok: false, status: 0, error: msg };
+        }
+    }
+
     // Expose global helper for templates & modules
     window.IOSUI = {
         getTheme: () => document.documentElement.getAttribute('data-bs-theme') || getPreferredTheme(),
@@ -206,7 +253,9 @@
         toast: showToast,
         confirm: confirmModal,
         openMoreSheet,
-        closeMoreSheet
+        closeMoreSheet,
+        getCsrfToken,
+        apiFetch
     };
 
     document.addEventListener('DOMContentLoaded', function () {
@@ -271,6 +320,44 @@
                 }
             });
         }
+        // Bind Social Notification Bell dropdown (load & mark read on open)
+        const notifBtn = document.getElementById('socialNotifBtn');
+        if (notifBtn) {
+            const loadNotifs = async () => {
+                const listEl = document.getElementById('socialNotifList');
+                const badgeEl = document.getElementById('socialNotifBadge');
+                if (!listEl) return;
+                const data = await apiFetch('/api/social/notifications', { silent: true });
+                const items = (data && (data.notifications || data.items)) || [];
+                if (!items.length) {
+                    const emptyTxt = window.I18N ? window.I18N.t('notif.empty', 'ยังไม่มีการแจ้งเตือน') : 'ยังไม่มีการแจ้งเตือน';
+                    listEl.innerHTML = '<div class="p-3 text-center text-secondary small">' + emptyTxt + '</div>';
+                } else {
+                    listEl.innerHTML = '';
+                    items.slice(0, 12).forEach((n) => {
+                        const a = document.createElement('a');
+                        a.href = n.url || '/community';
+                        a.className = 'd-block px-3 py-2 text-decoration-none border-bottom';
+                        a.style.cssText = 'border-color:var(--ios-separator) !important;color:var(--ios-text);font-size:0.8rem;' + (n.is_read ? '' : 'background:rgba(var(--bs-primary-rgb),0.06);');
+                        const msgDiv = document.createElement('div');
+                        msgDiv.textContent = n.message || n.text || 'กิจกรรมใหม่ในชุมชน';
+                        const timeDiv = document.createElement('div');
+                        timeDiv.style.cssText = 'font-size:0.68rem;color:var(--ios-text-tertiary);margin-top:2px;';
+                        timeDiv.textContent = n.created_at || '';
+                        a.appendChild(msgDiv);
+                        a.appendChild(timeDiv);
+                        listEl.appendChild(a);
+                    });
+                }
+                if (badgeEl) {
+                    badgeEl.textContent = '0';
+                    badgeEl.classList.add('d-none');
+                }
+                apiFetch('/api/social/notifications/read', { method: 'POST', body: {}, silent: true });
+            };
+            notifBtn.addEventListener('shown.bs.dropdown', loadNotifs);
+        }
+
         // Bind Mobile More Bottom Sheet Drawer triggers
         document.querySelectorAll('[data-open-more-sheet]').forEach((btn) => {
             btn.addEventListener('click', (e) => {

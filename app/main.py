@@ -3,7 +3,7 @@ import math
 import traceback
 from datetime import datetime, timedelta
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify
+from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, jsonify
 from flask_login import login_required, current_user
 from sqlalchemy import text
 
@@ -20,6 +20,18 @@ from app.models import (
 from app.bitkub_client import BitkubClient
 
 bp = Blueprint('main', __name__)
+
+
+@bp.app_context_processor
+def inject_social_globals():
+    unread = 0
+    try:
+        if current_user.is_authenticated:
+            from app.models import SocialNotification
+            unread = SocialNotification.query.filter_by(user_id=current_user.id, is_read=False).count()
+    except Exception:
+        unread = 0
+    return {'social_unread_count': unread}
 
 DEFAULT_SYMBOLS = [
     'BTC_THB', 'ETH_THB', 'USDT_THB', 'KUB_THB',
@@ -905,7 +917,20 @@ def test_connection():
 @login_required
 def settings():
     if request.method == 'POST':
+        action = (request.form.get('action') or '').strip().lower()
         form_section = (request.form.get('form_section') or 'api_keys').strip().lower()
+
+        if action == 'clear_keys' or form_section == 'clear_keys':
+            current_user.bitkub_api_key = ''
+            current_user.bitkub_api_secret = ''
+            db.session.commit()
+            try:
+                from app.auth import log_audit_event
+                log_audit_event(current_user.id, 'API_KEY_CLEAR', 'Disconnected and cleared Bitkub API keys', request.remote_addr)
+            except Exception:
+                pass
+            flash('ลบและตัดการเชื่อมต่อ Bitkub API Key เรียบร้อยแล้ว', 'info')
+            return redirect(url_for('main.settings'))
 
         if form_section == 'circuit_breaker':
             max_loss = safe_float(request.form.get('daily_max_loss_pct'), 0.0, min_val=0.0, max_val=50.0)
@@ -1190,6 +1215,12 @@ def wallets_delete(wallet_id):
 @bp.route('/api/ai-analyze', methods=['POST'])
 @login_required
 def api_ai_analyze():
+    try:
+        from app.auth import check_rate_limit
+        if not check_rate_limit('ai_analyze', str(current_user.id), limit=15, window_sec=300):
+            return jsonify({'ok': False, 'error': 'เรียกใช้งาน AI ถี่เกินไป กรุณารอสักครู่แล้วลองใหม่'}), 429
+    except Exception:
+        pass
     if not getattr(current_user, 'has_active_plan', True):
         return jsonify({
             'ok': False,
@@ -1214,6 +1245,12 @@ def api_ai_analyze():
 @login_required
 def api_backtest_run():
     """Run real-data historical backtest for an existing bot or custom/preset config."""
+    try:
+        from app.auth import check_rate_limit
+        if not check_rate_limit('backtest_run', str(current_user.id), limit=20, window_sec=300):
+            return jsonify({'ok': False, 'error': 'รัน Backtest ถี่เกินไป กรุณารอสักครู่'}), 429
+    except Exception:
+        pass
     payload = request.get_json(silent=True) or request.form or {}
     lookback_days = safe_int(payload.get('lookback_days'), default=30, min_val=1, max_val=2000)
     initial_capital = safe_float(payload.get('initial_capital'), default=100000.0, min_val=1000.0, max_val=100000000.0)
@@ -1342,6 +1379,12 @@ def api_forward_test_start(strategy_id):
 @login_required
 def api_backtest_compare():
     """Compare all 9 strategies side-by-side on real Bitkub historical OHLC."""
+    try:
+        from app.auth import check_rate_limit
+        if not check_rate_limit('backtest_compare', str(current_user.id), limit=10, window_sec=300):
+            return jsonify({'ok': False, 'error': 'เปรียบเทียบกลยุทธ์ถี่เกินไป กรุณารอสักครู่'}), 429
+    except Exception:
+        pass
     payload = request.get_json(silent=True) or request.form or {}
     symbol = (payload.get('symbol') or 'BTC_THB').strip().upper()
     lookback_days = safe_int(payload.get('lookback_days'), default=30, min_val=1, max_val=2000)
@@ -1497,6 +1540,11 @@ def pricing_checkout():
 @bp.route('/pricing/sandbox-pay/<order_ref>', methods=['POST'])
 @login_required
 def pricing_sandbox_pay(order_ref):
+    allow_sandbox = bool(getattr(current_user, 'is_admin', False) or current_app.config.get('ENABLE_SANDBOX_PAY', False))
+    if not allow_sandbox:
+        flash('โหมดทดสอบ Sandbox Pay เปิดใช้งานเฉพาะผู้ดูแลระบบเท่านั้น', 'danger')
+        return redirect(url_for('main.pricing'))
+
     order = PaymentOrder.query.filter_by(order_ref=order_ref, user_id=current_user.id).first_or_404()
     try:
         from app.payments import activate_order_payment
@@ -1520,9 +1568,18 @@ def pricing_submit_slip(order_ref):
     db.session.commit()
     try:
         from app.payments import verify_slip_with_slipok
-        verified, detail = verify_slip_with_slipok(order, slip_ref)
+        res = verify_slip_with_slipok(order, slip_ref)
+        verified = False
+        detail = ''
+        if isinstance(res, dict):
+            verified = bool(res.get('ok'))
+            detail = str(res.get('message') or res.get('detail') or res.get('status') or '')
+        elif isinstance(res, tuple) and len(res) >= 1:
+            verified = bool(res[0])
+            detail = str(res[1]) if len(res) > 1 else ''
         if verified:
-            flash(f'ตรวจสอบสลิปอัตโนมัติผ่านแล้ว! เปิดใช้งานแพ็กเกจ {order.plan_code} เรียบร้อย ({detail})', 'success')
+            suffix = f' ({detail})' if detail else ''
+            flash(f'ตรวจสอบสลิปอัตโนมัติผ่านแล้ว! เปิดใช้งานแพ็กเกจ {order.plan_code} เรียบร้อย{suffix}', 'success')
             return redirect(url_for('main.pricing'))
     except Exception:
         pass
@@ -1550,6 +1607,14 @@ def pricing_receipt(order_ref):
 @bp.route('/contact', methods=['GET', 'POST'])
 def contact():
     if request.method == 'POST':
+        try:
+            from app.auth import check_rate_limit
+            ip = request.remote_addr or 'unknown'
+            if not check_rate_limit('contact_form', ip, limit=5, window_sec=600):
+                flash('ส่งข้อความถี่เกินไป กรุณารอสักครู่แล้วลองใหม่', 'warning')
+                return redirect(url_for('main.contact'))
+        except Exception:
+            pass
         name = (request.form.get('name') or '').strip()[:100]
         email = (request.form.get('email') or '').strip()[:120]
         subject = (request.form.get('subject') or '').strip()[:160]

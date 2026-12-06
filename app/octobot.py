@@ -11,6 +11,7 @@ Features inspired by OctoBot:
 from datetime import datetime
 import json
 import secrets
+import threading
 import time
 import requests
 from flask import Blueprint, jsonify, render_template, request
@@ -138,6 +139,7 @@ def send_user_notification(user: User, message: str) -> dict:
     return results
 
 
+_MATRIX_CACHE_LOCK = threading.Lock()
 _MATRIX_CACHE = {'ts': 0.0, 'key': None, 'rows': None}
 MATRIX_CACHE_TTL_SEC = 60.0
 
@@ -152,12 +154,13 @@ def compute_evaluator_matrix(symbols=None, client=None, use_cache=True):
     cache_key = tuple(syms)
     if use_cache and client is None:
         now_m = time.monotonic()
-        if (
-            _MATRIX_CACHE['rows'] is not None
-            and _MATRIX_CACHE['key'] == cache_key
-            and (now_m - _MATRIX_CACHE['ts']) < MATRIX_CACHE_TTL_SEC
-        ):
-            return list(_MATRIX_CACHE['rows'])
+        with _MATRIX_CACHE_LOCK:
+            if (
+                _MATRIX_CACHE['rows'] is not None
+                and _MATRIX_CACHE['key'] == cache_key
+                and (now_m - _MATRIX_CACHE['ts']) < MATRIX_CACHE_TTL_SEC
+            ):
+                return list(_MATRIX_CACHE['rows'])
 
     api = client or BitkubClient('', '')
     rows = []
@@ -241,9 +244,10 @@ def compute_evaluator_matrix(symbols=None, client=None, use_cache=True):
 
     rows.sort(key=lambda r: r['consensus'], reverse=True)
     if use_cache and client is None and rows:
-        _MATRIX_CACHE['ts'] = time.monotonic()
-        _MATRIX_CACHE['key'] = cache_key
-        _MATRIX_CACHE['rows'] = list(rows)
+        with _MATRIX_CACHE_LOCK:
+            _MATRIX_CACHE['ts'] = time.monotonic()
+            _MATRIX_CACHE['key'] = cache_key
+            _MATRIX_CACHE['rows'] = list(rows)
     return rows
 
 
@@ -288,11 +292,32 @@ def api_octobot_activate_profile():
     if not profile:
         return jsonify({'ok': False, 'error': 'ไม่พบโปรไฟล์ที่เลือก'}), 200
 
+    if not paper_mode and not getattr(current_user, 'has_active_plan', False):
+        return jsonify({
+            'ok': False,
+            'error': 'แพ็กเกจของคุณหมดอายุแล้ว กรุณาอัปเกรดที่ /pricing เพื่อเปิดบอทเงินจริง (โหมดจำลอง Paper ยังใช้งานได้ฟรี)',
+        }), 403
+
     from app.wallets import get_default_wallet_for_strategy
+    from app.trading import resolve_current_price
+    tickers = None
+    if any(spec.get('strategy_type') == 'GRID' for spec in profile['bots']):
+        try:
+            tickers = BitkubClient('', '').get_ticker() or {}
+        except Exception:
+            tickers = {}
+
     created = []
     try:
         for spec in profile['bots']:
             w = get_default_wallet_for_strategy(current_user.id, spec['strategy_type'])
+            grid_lower = float(spec.get('grid_lower') or 0.0)
+            grid_upper = float(spec.get('grid_upper') or 0.0)
+            if spec.get('strategy_type') == 'GRID' and (grid_lower <= 0 or grid_upper <= grid_lower):
+                live_px = resolve_current_price(None, spec['symbol'], tickers=tickers, fallback=0.0)
+                if live_px > 0:
+                    grid_lower = round(live_px * 0.90, 4)
+                    grid_upper = round(live_px * 1.10, 4)
             s = TradeSettings(
                 user_id=current_user.id,
                 symbol=spec['symbol'],
@@ -308,6 +333,8 @@ def api_octobot_activate_profile():
                 timeframe=spec.get('timeframe', '60'),
                 period_1=spec.get('period_1'),
                 buy_threshold=spec.get('buy_threshold'),
+                grid_lower=grid_lower,
+                grid_upper=grid_upper,
                 grid_levels=spec.get('grid_levels', 5),
                 stop_loss_pct=spec.get('stop_loss_pct', 0.0),
                 take_profit_pct=spec.get('take_profit_pct', 0.0),
@@ -379,6 +406,11 @@ def _process_tradingview_signal(user: User, payload: dict):
         return {'ok': bool(res.get('ok')), 'mode': 'PAPER', 'detail': detail, 'price': live_price}
 
     # Live Bitkub execution
+    if not getattr(user, 'has_active_plan', False):
+        db.session.add(WebhookLog(user_id=user.id, symbol=symbol, action=action, mode='LIVE', status='REJECTED', detail='Plan expired — upgrade required for LIVE orders', payload_json=json.dumps(payload)[:1000]))
+        db.session.commit()
+        return {'ok': False, 'error': 'Plan expired; upgrade required for live webhook orders'}
+
     if not user.bitkub_api_key or not user.bitkub_api_secret:
         db.session.add(WebhookLog(user_id=user.id, symbol=symbol, action=action, mode='LIVE', status='REJECTED', detail='Missing Bitkub API keys', payload_json=json.dumps(payload)[:1000]))
         db.session.commit()
@@ -386,6 +418,14 @@ def _process_tradingview_signal(user: User, payload: dict):
 
     if amount_thb < MIN_ORDER_THB:
         return {'ok': False, 'error': 'Minimum order is 10 THB'}
+
+    if action == 'BUY':
+        from app.trading import check_daily_circuit_breaker
+        cb_ok, cb_reason = check_daily_circuit_breaker(user.id)
+        if not cb_ok:
+            db.session.add(WebhookLog(user_id=user.id, symbol=symbol, action=action, mode='LIVE', status='REJECTED', detail=cb_reason[:250], payload_json=json.dumps(payload)[:1000]))
+            db.session.commit()
+            return {'ok': False, 'error': cb_reason}
 
     client = BitkubClient(user.bitkub_api_key, user.bitkub_api_secret)
     resp = client.place_bid(symbol, amount_thb, 0, 'market') if action == 'BUY' else client.place_ask(symbol, amount_thb / live_price, 0, 'market')
@@ -404,6 +444,11 @@ def api_tradingview_webhook(token):
     user = User.query.filter_by(webhook_token=token).first()
     if not user:
         return jsonify({'ok': False, 'error': 'Invalid webhook token'}), 401
+    if not getattr(user, 'is_active_account', True):
+        return jsonify({'ok': False, 'error': 'Account is disabled'}), 403
+    from app.auth import check_rate_limit
+    if not check_rate_limit('tv_webhook', f'user:{user.id}', limit=30, window_sec=60):
+        return jsonify({'ok': False, 'error': 'Webhook rate limit exceeded'}), 429
     payload = request.get_json(silent=True) or {}
     if not isinstance(payload, dict):
         return jsonify({'ok': False, 'error': 'JSON body required'}), 400

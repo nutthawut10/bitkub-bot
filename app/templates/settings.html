@@ -19,15 +19,13 @@
                         <h5 class="fw-bold mb-0"><i class="fas fa-key text-primary me-2"></i><span data-i18n="settings.api_section">เชื่อมต่อ Bitkub API</span></h5>
                         <small class="text-secondary">Bitkub API v3/v4 สำหรับตรวจสอบยอดและส่งคำสั่งซื้อ-ขาย</small>
                     </div>
-                    {% if has_api_keys %}
-                    <span class="ios-pill ios-badge-low" id="apiStatusPill">
+                    <span class="ios-pill {{ 'ios-badge-low' if has_api_keys else 'ios-badge-medium' }}" id="apiStatusPill">
+                        {% if has_api_keys %}
                         <i class="fas fa-check-circle me-1"></i>พร้อมใช้งาน
-                    </span>
-                    {% else %}
-                    <span class="ios-pill ios-badge-medium" id="apiStatusPill">
+                        {% else %}
                         <i class="fas fa-circle-exclamation me-1"></i>ยังไม่ตั้งค่า
+                        {% endif %}
                     </span>
-                    {% endif %}
                 </div>
 
                 {% if has_api_keys %}
@@ -48,7 +46,7 @@
                             <input type="password" class="form-control ios-input font-monospace" id="api_key" name="api_key"
                                    value="{{ current_user.bitkub_api_key or '' }}"
                                    placeholder="กรอก Bitkub API Key" autocomplete="off" required>
-                            <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_key', this)" title="แสดง/ซ่อน API Key">
+                            <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_key', this)" title="แสดง/ซ่อน API Key" aria-label="แสดงหรือซ่อน API Key">
                                 <i class="fas fa-eye"></i>
                             </button>
                         </div>
@@ -61,7 +59,7 @@
                                    value="{{ current_user.bitkub_api_secret or '' }}"
                                    placeholder="{{ 'เว้นว่างหากใช้ค่าเดิม หรือกรอกใหม่' if has_api_keys else 'กรอก Bitkub API Secret' }}"
                                    autocomplete="off" {% if not has_api_keys %}required{% endif %}>
-                            <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_secret', this)" title="แสดง/ซ่อน API Secret">
+                            <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_secret', this)" title="แสดง/ซ่อน API Secret" aria-label="แสดงหรือซ่อน API Secret">
                                 <i class="fas fa-eye"></i>
                             </button>
                         </div>
@@ -79,6 +77,17 @@
                         </button>
                     </div>
                 </form>
+
+                {% if has_api_keys %}
+                <form method="POST" action="{{ url_for('main.settings') }}" id="clearApiKeysForm" class="mt-3 pt-3 border-top" style="border-color: var(--ios-separator) !important;"
+                      onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ตัดการเชื่อมต่อ API Key', 'ต้องการลบ Bitkub API Key & Secret ออกจากบัญชีของคุณใช่หรือไม่? บอทเงินจริงจะหยุดทำงานจนกว่าจะเชื่อมต่อใหม่', function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true, confirmText: 'ลบ API Key' }); } else { f.dataset.confirmed = '1'; f.submit(); } return false;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="clear_keys">
+                    <button type="submit" class="ios-btn-danger ios-btn-sm w-100 py-2 fw-semibold">
+                        <i class="fas fa-unlink me-2"></i><span data-i18n="settings.clear_keys">ลบ / ตัดการเชื่อมต่อ API Key</span>
+                    </button>
+                </form>
+                {% endif %}
             </div>
         </div>
 

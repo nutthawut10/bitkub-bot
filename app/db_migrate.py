@@ -21,6 +21,12 @@ USER_COLUMNS = {
     'notify_telegram_chat_id': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
     'notify_discord_webhook': ("VARCHAR(512) DEFAULT ''", "VARCHAR(512) DEFAULT ''"),
     'line_user_id': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
+    'line_link_code': ("VARCHAR(20) DEFAULT ''", "VARCHAR(20) DEFAULT ''"),
+    'line_link_expires_at': ('DATETIME', 'DATETIME'),
+    'line_notify_trades': ('BOOLEAN DEFAULT 1', 'TINYINT(1) DEFAULT 1'),
+    'line_notify_morning': ('BOOLEAN DEFAULT 1', 'TINYINT(1) DEFAULT 1'),
+    'line_notify_evening': ('BOOLEAN DEFAULT 1', 'TINYINT(1) DEFAULT 1'),
+    'session_version': ('INTEGER DEFAULT 1', 'INT DEFAULT 1'),
     'created_at': ('DATETIME', 'DATETIME'),
     'display_name': ("VARCHAR(80) DEFAULT ''", "VARCHAR(80) DEFAULT ''"),
     'bio': ("VARCHAR(280) DEFAULT ''", "VARCHAR(280) DEFAULT ''"),
@@ -81,10 +87,17 @@ TRADE_HISTORY_COLUMNS = {
     'ai_reason': ("TEXT DEFAULT ''", 'TEXT'),
 }
 
+# Columns on social_post (name -> (sqlite_def, mysql_def))
+SOCIAL_POST_COLUMNS = {
+    'shared_strategy_json': ("TEXT DEFAULT ''", 'TEXT'),
+    'edited_at': ('DATETIME', 'DATETIME'),
+}
+
 # MySQL column widenings needed for encrypted keys & [PAPER] labels
 MYSQL_WIDEN_COLUMNS = [
     ('user', 'bitkub_api_key', 512, 'VARCHAR(512)'),
     ('user', 'bitkub_api_secret', 512, 'VARCHAR(512)'),
+    ('user', 'notify_telegram_token', 512, 'VARCHAR(512)'),
     ('trade_settings', 'strategy_type', 32, 'VARCHAR(32) NOT NULL'),
     ('trade_history', 'strategy_label', 64, 'VARCHAR(64)'),
 ]
@@ -123,6 +136,7 @@ def ensure_schema(app):
             _add_missing_columns(app, inspector, existing_tables, 'user', USER_COLUMNS, is_mysql)
             _add_missing_columns(app, inspector, existing_tables, 'trade_settings', TRADE_SETTINGS_COLUMNS, is_mysql)
             _add_missing_columns(app, inspector, existing_tables, 'trade_history', TRADE_HISTORY_COLUMNS, is_mysql)
+            _add_missing_columns(app, inspector, existing_tables, 'social_post', SOCIAL_POST_COLUMNS, is_mysql)
 
             if is_mysql:
                 with db.engine.begin() as conn:
@@ -190,6 +204,18 @@ def ensure_schema(app):
                     users_updated = True
                 if not getattr(u, 'referral_code', None):
                     u.referral_code = f'KB{u.id}{secrets.token_hex(3).upper()}'
+                    users_updated = True
+                if u.line_notify_trades is None:
+                    u.line_notify_trades = True
+                    users_updated = True
+                if u.line_notify_morning is None:
+                    u.line_notify_morning = True
+                    users_updated = True
+                if u.line_notify_evening is None:
+                    u.line_notify_evening = True
+                    users_updated = True
+                if not getattr(u, 'session_version', None):
+                    u.session_version = 1
                     users_updated = True
 
             # Promote user id=1 to admin + LIFETIME if no admin exists yet

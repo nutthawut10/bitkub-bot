@@ -3,9 +3,9 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 import secrets
-from flask import Flask, jsonify, render_template, request, session
+from flask import Flask, jsonify, redirect, render_template, request, session, url_for
 from flask_sqlalchemy import SQLAlchemy
-from flask_login import LoginManager
+from flask_login import LoginManager, current_user, logout_user
 from config import Config
 
 db = SQLAlchemy()
@@ -60,6 +60,7 @@ def create_app(config_class=Config):
                 fh.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s'))
                 app.logger.addHandler(fh)
                 app.logger.setLevel(logging.INFO)
+                app.logger.propagate = False
         except OSError:
             pass
 
@@ -72,6 +73,27 @@ def create_app(config_class=Config):
 
     # Expose csrf_token() globally in Jinja templates
     app.jinja_env.globals['csrf_token'] = generate_csrf_token
+
+    @app.before_request
+    def enforce_session_version():
+        if request.path.startswith('/static/') or request.path == '/health':
+            return None
+        if current_user.is_authenticated:
+            if getattr(current_user, 'is_active_account', True) is False:
+                logout_user()
+                session.clear()
+                if _is_json_request():
+                    return jsonify({'error': 'Account suspended'}), 401
+                return redirect(url_for('auth.login'))
+            user_sv = int(getattr(current_user, 'session_version', 1) or 1)
+            sess_sv = session.get('_sv')
+            if sess_sv is not None and int(sess_sv) != user_sv:
+                logout_user()
+                session.clear()
+                if _is_json_request():
+                    return jsonify({'error': 'Session expired. Please login again.'}), 401
+                return redirect(url_for('auth.login'))
+        return None
 
     @app.before_request
     def csrf_protect():

@@ -140,7 +140,7 @@
                                 <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="action" value="toggle_admin">
-                                    <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.72rem;" title="สลับสิทธิ์ Admin">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.72rem;" title="สลับสิทธิ์ Admin" aria-label="สลับสิทธิ์ Admin">
                                         <i class="fas fa-crown"></i>
                                     </button>
                                 </form>
@@ -161,13 +161,13 @@
             <table class="table table-hover align-middle mb-0 ios-table">
                 <thead>
                     <tr>
-                        <th>Ref</th>
-                        <th>ผู้ใช้</th>
-                        <th>แพ็กเกจ</th>
-                        <th class="text-end">ยอดเงิน</th>
-                        <th>สลิป / ช่องทาง</th>
-                        <th>สถานะ</th>
-                        <th class="text-end">อนุมัติ</th>
+                        <th scope="col">Ref</th>
+                        <th scope="col">ผู้ใช้</th>
+                        <th scope="col">แพ็กเกจ</th>
+                        <th scope="col" class="text-end">ยอดเงิน</th>
+                        <th scope="col">สลิป / ช่องทาง</th>
+                        <th scope="col">สถานะ</th>
+                        <th scope="col" class="text-end">อนุมัติ</th>
                     </tr>
                 </thead>
                 <tbody>
