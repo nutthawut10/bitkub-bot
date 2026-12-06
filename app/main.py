@@ -948,6 +948,78 @@ def settings():
             flash('ลบและตัดการเชื่อมต่อ Bitkub API Key เรียบร้อยแล้ว', 'info')
             return redirect(url_for('main.settings'))
 
+        if form_section == 'account':
+            display_name = (request.form.get('display_name') or '').strip()[:80]
+            email = (request.form.get('email') or '').strip()[:120]
+            is_public = request.form.get('is_public_profile') in ('1', 'on', 'true', 'yes')
+            if email and '@' not in email:
+                flash('รูปแบบอีเมลไม่ถูกต้อง', 'danger')
+                return redirect(url_for('main.settings') + '#account')
+            if hasattr(current_user, 'display_name'):
+                current_user.display_name = display_name or current_user.username
+            if hasattr(current_user, 'email'):
+                current_user.email = email
+            if hasattr(current_user, 'is_public_profile'):
+                current_user.is_public_profile = is_public
+            db.session.commit()
+            flash(f'บันทึกข้อมูลส่วนตัวของบัญชี @{current_user.username} เรียบร้อยแล้ว', 'success')
+            return redirect(url_for('main.settings') + '#account')
+
+        if form_section == 'change_password':
+            cur_pw = request.form.get('current_password') or ''
+            new_pw = request.form.get('new_password') or ''
+            confirm_pw = request.form.get('confirm_password') or ''
+            if not current_user.check_password(cur_pw):
+                flash('รหัสผ่านปัจจุบันไม่ถูกต้อง', 'danger')
+                return redirect(url_for('main.settings') + '#account')
+            if len(new_pw) < 6:
+                flash('รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร', 'danger')
+                return redirect(url_for('main.settings') + '#account')
+            if new_pw != confirm_pw:
+                flash('รหัสผ่านใหม่และการยืนยันไม่ตรงกัน', 'danger')
+                return redirect(url_for('main.settings') + '#account')
+            current_user.set_password(new_pw)
+            if hasattr(current_user, 'session_version'):
+                current_user.session_version = int(current_user.session_version or 1) + 1
+                from flask import session as flask_session
+                flask_session['_sv'] = current_user.session_version
+            db.session.commit()
+            try:
+                from app.auth import log_audit_event
+                log_audit_event(current_user.id, 'PASSWORD_CHANGE', 'User changed password from /settings', request.remote_addr)
+            except Exception:
+                pass
+            flash('เปลี่ยนรหัสผ่านเรียบร้อยแล้ว (อุปกรณ์อื่นที่ล็อกอินอยู่จะถูกออกจากระบบอัตโนมัติ)', 'success')
+            return redirect(url_for('main.settings') + '#account')
+
+        if form_section == 'line_prefs':
+            if action == 'unlink_line':
+                current_user.line_user_id = ''
+                current_user.line_link_code = ''
+                current_user.line_link_expires_at = None
+                db.session.commit()
+                flash('ยกเลิกการเชื่อมต่อ LINE OA ของบัญชีคุณเรียบร้อยแล้ว', 'info')
+                return redirect(url_for('main.settings') + '#alerts')
+            current_user.line_notify_trades = request.form.get('line_notify_trades') in ('1', 'on', 'true', 'yes')
+            current_user.line_notify_morning = request.form.get('line_notify_morning') in ('1', 'on', 'true', 'yes')
+            current_user.line_notify_evening = request.form.get('line_notify_evening') in ('1', 'on', 'true', 'yes')
+            db.session.commit()
+            flash('บันทึกการตั้งค่าแจ้งเตือน LINE ส่วนตัวเรียบร้อยแล้ว', 'success')
+            return redirect(url_for('main.settings') + '#alerts')
+
+        if form_section == 'notify_channels':
+            tg_token = (request.form.get('notify_telegram_token') or '').strip()
+            tg_chat = (request.form.get('notify_telegram_chat_id') or '').strip()[:80]
+            dc_hook = (request.form.get('notify_discord_webhook') or '').strip()
+            if tg_token != '__KEEP__':
+                current_user.notify_telegram_token = tg_token
+            current_user.notify_telegram_chat_id = tg_chat
+            if dc_hook != '__KEEP__':
+                current_user.notify_discord_webhook = dc_hook
+            db.session.commit()
+            flash('บันทึกช่องทางแจ้งเตือน Telegram / Discord ส่วนตัวเรียบร้อยแล้ว', 'success')
+            return redirect(url_for('main.settings') + '#alerts')
+
         if form_section == 'circuit_breaker':
             max_loss = safe_float(request.form.get('daily_max_loss_pct'), 0.0, min_val=0.0, max_val=50.0)
             if hasattr(current_user, 'daily_max_loss_pct'):

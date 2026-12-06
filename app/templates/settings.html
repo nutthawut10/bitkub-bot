@@ -1,280 +1,492 @@
 {% extends "base.html" %}
-{% block title %}ตั้งค่า — Bitkub Bot{% endblock %}
-{% block page_title %}<span data-i18n="settings.title">ตั้งค่า</span>{% endblock %}
+{% block title %}ตั้งค่าบัญชี — Bitkub Bot{% endblock %}
+{% block page_title %}<span data-i18n="settings.title">ตั้งค่าบัญชี</span>{% endblock %}
 
 {% block content %}
-<div class="settings-shell mx-auto" style="max-width: 960px;">
+<div class="settings-shell mx-auto" style="max-width: 1040px;">
 
-    <div class="mb-4">
-        <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em;" data-i18n="settings.title">ตั้งค่า</h2>
-        <p class="text-secondary small mb-0" data-i18n="settings.subtitle">จัดการ Bitkub API Keys ความปลอดภัยการเข้ารหัส ภาษา และธีมของระบบ</p>
-    </div>
-
-    <div class="row g-4">
-        <!-- 1. Bitkub API Configuration (iOS Grouped Settings) -->
-        <div class="col-12 col-lg-7">
-            <div class="ios-card ios-glass p-4 h-100">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <div>
-                        <h5 class="fw-bold mb-0"><i class="fas fa-key text-primary me-2"></i><span data-i18n="settings.api_section">เชื่อมต่อ Bitkub API</span></h5>
-                        <small class="text-secondary">Bitkub API v3/v4 สำหรับตรวจสอบยอดและส่งคำสั่งซื้อ-ขาย</small>
-                    </div>
-                    <span class="ios-pill {{ 'ios-badge-low' if has_api_keys else 'ios-badge-medium' }}" id="apiStatusPill">
-                        {% if has_api_keys %}
-                        <i class="fas fa-check-circle me-1"></i>พร้อมใช้งาน
-                        {% else %}
-                        <i class="fas fa-circle-exclamation me-1"></i>ยังไม่ตั้งค่า
-                        {% endif %}
-                    </span>
+    <!-- Per-User Identity & Isolation Banner -->
+    {% set s_display = current_user.display_name or current_user.username %}
+    {% set s_color = current_user.avatar_color or '#0071e3' %}
+    {% set s_initials = (s_display[:2]|upper if s_display else 'U') %}
+    {% set s_plan = (current_user.plan or 'TRIAL')|upper %}
+    <div class="ios-card ios-glass p-3 p-md-4 mb-3">
+        <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+            <div class="d-flex align-items-center gap-3 min-w-0">
+                <div class="d-flex align-items-center justify-content-center rounded-circle text-white fw-bold flex-shrink-0"
+                     style="width:52px;height:52px;font-size:1.05rem;background:{{ s_color }};box-shadow:0 4px 14px rgba(0,122,255,0.25);">
+                    {{ s_initials }}
                 </div>
-
-                {% if has_api_keys %}
-                <div class="ios-list-group mb-3">
-                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
-                        <span class="small text-secondary">API Key ที่บันทึกไว้</span>
-                        <span class="small fw-semibold font-monospace">{{ masked_key }}</span>
-                    </div>
-                </div>
-                {% endif %}
-
-                <form method="POST" action="{{ url_for('main.settings') }}" id="apiSettingsForm" class="d-flex flex-column gap-3">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" id="settingsCsrfToken">
-
-                    <div>
-                        <label for="api_key" class="form-label small fw-semibold text-secondary" data-i18n="settings.api_key">API Key</label>
-                        <div class="input-group">
-                            <input type="password" class="form-control ios-input font-monospace" id="api_key" name="api_key"
-                                   value="{{ current_user.bitkub_api_key or '' }}"
-                                   placeholder="กรอก Bitkub API Key" autocomplete="off" required>
-                            <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_key', this)" title="แสดง/ซ่อน API Key" aria-label="แสดงหรือซ่อน API Key">
-                                <i class="fas fa-eye"></i>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div>
-                        <label for="api_secret" class="form-label small fw-semibold text-secondary" data-i18n="settings.api_secret">API Secret</label>
-                        <div class="input-group">
-                            <input type="password" class="form-control ios-input font-monospace" id="api_secret" name="api_secret"
-                                   value="{{ current_user.bitkub_api_secret or '' }}"
-                                   placeholder="{{ 'เว้นว่างหากใช้ค่าเดิม หรือกรอกใหม่' if has_api_keys else 'กรอก Bitkub API Secret' }}"
-                                   autocomplete="off" {% if not has_api_keys %}required{% endif %}>
-                            <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_secret', this)" title="แสดง/ซ่อน API Secret" aria-label="แสดงหรือซ่อน API Secret">
-                                <i class="fas fa-eye"></i>
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Live Connection Test Banner -->
-                    <div id="testConnResult" class="d-none rounded-4 p-3 small fw-medium"></div>
-
-                    <div class="d-flex flex-column flex-sm-row gap-2 pt-1">
-                        <button type="submit" class="ios-btn-primary flex-grow-1 py-2 fw-bold">
-                            <i class="fas fa-floppy-disk me-2"></i><span data-i18n="settings.save_keys">บันทึก API Keys</span>
-                        </button>
-                        <button type="button" id="btnTestConn" class="ios-btn-secondary py-2 px-4 fw-semibold" onclick="testBitkubConnection()">
-                            <i class="fas fa-plug-circle-check me-2"></i><span data-i18n="settings.test_conn">ทดสอบการเชื่อมต่อ</span>
-                        </button>
-                    </div>
-                </form>
-
-                {% if has_api_keys %}
-                <form method="POST" action="{{ url_for('main.settings') }}" id="clearApiKeysForm" class="mt-3 pt-3 border-top" style="border-color: var(--ios-separator) !important;"
-                      onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ตัดการเชื่อมต่อ API Key', 'ต้องการลบ Bitkub API Key & Secret ออกจากบัญชีของคุณใช่หรือไม่? บอทเงินจริงจะหยุดทำงานจนกว่าจะเชื่อมต่อใหม่', function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true, confirmText: 'ลบ API Key' }); } else { f.dataset.confirmed = '1'; f.submit(); } return false;">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="action" value="clear_keys">
-                    <button type="submit" class="ios-btn-danger ios-btn-sm w-100 py-2 fw-semibold">
-                        <i class="fas fa-unlink me-2"></i><span data-i18n="settings.clear_keys">ลบ / ตัดการเชื่อมต่อ API Key</span>
-                    </button>
-                </form>
-                {% endif %}
-            </div>
-        </div>
-
-        <!-- 2. Security & Encryption Status + Appearance & Language -->
-        <div class="col-12 col-lg-5 d-flex flex-column gap-4">
-            <!-- Security & Encryption Status Card -->
-            <div class="ios-card p-4">
-                <div class="d-flex align-items-center gap-2 mb-3">
-                    <div class="sec-icon-badge bg-success-subtle text-success">
-                        <i class="fas fa-shield-halved"></i>
-                    </div>
-                    <div>
-                        <h6 class="fw-bold mb-0" data-i18n="settings.security_section">ความปลอดภัยและการเข้ารหัส</h6>
-                        <small class="text-secondary">สถานะการปกป้องบัญชีและ API Keys</small>
-                    </div>
-                </div>
-
-                <div class="ios-list-group">
-                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
-                        <span class="small">การเข้ารหัส API Key</span>
-                        {% if has_api_keys and current_user.api_keys_encrypted %}
-                        <span class="ios-pill ios-badge-low" style="font-size: 0.72rem;"><i class="fas fa-lock me-1"></i>Fernet เข้ารหัสแล้ว</span>
-                        {% elif has_api_keys %}
-                        <span class="ios-pill ios-badge-medium" style="font-size: 0.72rem;">กดบันทึกเพื่อเข้ารหัส</span>
-                        {% else %}
-                        <span class="ios-pill bg-body-secondary text-secondary" style="font-size: 0.72rem;">พร้อมใช้งาน</span>
+                <div class="min-w-0">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <h4 class="fw-bold mb-0 text-truncate" style="letter-spacing:-0.02em;">{{ s_display }}</h4>
+                        <span class="ios-pill bg-primary-subtle text-primary fw-bold" style="font-size:0.68rem;">{{ s_plan }}</span>
+                        {% if current_user.is_admin %}
+                        <span class="ios-pill bg-warning-subtle text-warning-emphasis fw-semibold" style="font-size:0.68rem;"><i class="fas fa-crown me-1"></i>Admin</span>
                         {% endif %}
                     </div>
-                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
-                        <span class="small">ป้องกัน CSRF</span>
-                        <span class="ios-pill ios-badge-low" style="font-size: 0.72rem;">เปิดใช้งาน</span>
+                    <div class="small text-secondary text-truncate">
+                        @{{ current_user.username }}{% if current_user.email %} • {{ current_user.email }}{% endif %}
                     </div>
-                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
-                        <span class="small">Session Cookie</span>
-                        <span class="ios-pill ios-badge-low" style="font-size: 0.72rem;">HttpOnly • Lax</span>
-                    </div>
-                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
-                        <span class="small">บัญชีผู้ใช้</span>
-                        <span class="small fw-semibold">{{ current_user.username }}</span>
+                    <div class="mt-1">
+                        <span class="ios-pill bg-success-subtle text-success fw-semibold" style="font-size:0.7rem;">
+                            <i class="fas fa-user-shield me-1"></i>การตั้งค่าส่วนตัวแยกเฉพาะบัญชี @{{ current_user.username }} (ไม่ปะปนกับผู้ใช้อื่น)
+                        </span>
                     </div>
                 </div>
             </div>
-
-            <!-- Appearance & Language Card -->
-            <div class="ios-card p-4">
-                <div class="d-flex align-items-center gap-2 mb-3">
-                    <div class="sec-icon-badge bg-primary-subtle text-primary">
-                        <i class="fas fa-sliders"></i>
-                    </div>
-                    <div>
-                        <h6 class="fw-bold mb-0" data-i18n="settings.appearance_section">การแสดงผลและภาษา</h6>
-                        <small class="text-secondary">ปรับแต่งภาษาและโหมดหน้าจอ</small>
-                    </div>
-                </div>
-
-                <div class="ios-list-group">
-                    <!-- Language Switcher Row -->
-                    <div class="ios-list-item d-flex flex-wrap justify-content-between align-items-center gap-2 py-3 px-3">
-                        <div class="me-2">
-                            <div class="small fw-semibold" data-i18n="settings.language">ภาษา / Language</div>
-                            <div class="text-secondary" style="font-size: 0.74rem;" data-i18n="settings.language_desc">เลือกภาษาที่แสดงผลทั่วทั้งระบบ</div>
-                        </div>
-                        <div class="ios-segmented flex-shrink-0" style="width: auto; min-width: 164px;">
-                            <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefLangTh" data-lang-switch="th">
-                                ไทย
-                            </button>
-                            <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefLangEn" data-lang-switch="en">
-                                English
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Theme Mode Row -->
-                    <div class="ios-list-item d-flex flex-wrap justify-content-between align-items-center gap-2 py-3 px-3">
-                        <div class="me-2">
-                            <div class="small fw-semibold" data-i18n="settings.theme_mode">โหมดหน้าจอ</div>
-                            <div class="text-secondary" style="font-size: 0.74rem;" data-i18n="settings.theme_desc">สลับระหว่างโหมดสว่างและโหมดมืด</div>
-                        </div>
-                        <div class="ios-segmented flex-shrink-0" style="width: auto; min-width: 164px;">
-                            <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefThemeLight" onclick="setAppTheme('light')">
-                                <i class="fas fa-sun me-1"></i><span data-i18n="settings.light">สว่าง</span>
-                            </button>
-                            <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefThemeDark" onclick="setAppTheme('dark')">
-                                <i class="fas fa-moon me-1"></i><span data-i18n="settings.dark">มืด</span>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
-                        <span class="small">กระดานเทรด</span>
-                        <span class="small fw-semibold text-secondary">Bitkub (THB Spot)</span>
-                    </div>
-                </div>
+            <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                <a href="/profile" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold">
+                    <i class="fas fa-user me-1"></i>โปรไฟล์ของฉัน
+                </a>
+                {% if current_user.is_admin %}
+                <a href="/admin" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold">
+                    <i class="fas fa-shield-halved text-warning me-1"></i>ตั้งค่าระบบ (Admin)
+                </a>
+                {% endif %}
             </div>
         </div>
     </div>
 
-    <!-- 3. Global Circuit Breaker & Referral Program -->
-    <div class="row g-4 mt-1">
-        <!-- Global Circuit Breaker -->
-        <div class="col-12 col-lg-6">
-            <div class="ios-card p-4 h-100">
-                <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
-                    <div class="d-flex align-items-center gap-2 min-w-0">
-                        <div class="sec-icon-badge bg-danger-subtle text-danger flex-shrink-0">
-                            <i class="fas fa-shield-virus"></i>
+    <!-- 4-Tab Per-User Settings Switcher -->
+    <div class="ios-segmented settings-tabs mb-4" id="settingsTabBar" style="width: 100%; max-width: 680px;">
+        <button type="button" class="ios-segmented-btn active" data-stab="api" onclick="switchSettingsTab('api')">
+            <i class="fas fa-key me-1"></i><span>API &amp; ความเสี่ยง</span>
+        </button>
+        <button type="button" class="ios-segmented-btn" data-stab="account" onclick="switchSettingsTab('account')">
+            <i class="fas fa-user-lock me-1"></i><span>บัญชี &amp; รหัสผ่าน</span>
+        </button>
+        <button type="button" class="ios-segmented-btn" data-stab="alerts" onclick="switchSettingsTab('alerts')">
+            <i class="fab fa-line me-1"></i><span>LINE &amp; แจ้งเตือน</span>
+        </button>
+        <button type="button" class="ios-segmented-btn" data-stab="general" onclick="switchSettingsTab('general')">
+            <i class="fas fa-sliders me-1"></i><span>ทั่วไป &amp; ชวนเพื่อน</span>
+        </button>
+    </div>
+
+    <!-- TAB 1: Bitkub API & Personal Circuit Breaker -->
+    <div id="stab_api" class="settings-tab-pane">
+        <div class="row g-3 g-md-4">
+            <div class="col-12 col-lg-7">
+                <div class="ios-card ios-glass p-3 p-md-4 h-100">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div>
+                            <h5 class="fw-bold mb-0"><i class="fas fa-key text-primary me-2"></i><span data-i18n="settings.api_section">เชื่อมต่อ Bitkub API</span></h5>
+                            <small class="text-secondary">คีย์ส่วนตัวของ @{{ current_user.username }} เข้ารหัส Fernet แยกเฉพาะบัญชีคุณ</small>
                         </div>
-                        <div class="min-w-0">
-                            <h6 class="fw-bold mb-0" data-i18n="settings.circuit_title">Global Circuit Breaker</h6>
-                            <small class="text-secondary" data-i18n="settings.circuit_desc">จำกัดขาดทุนสูงสุดรายวัน (%) สำหรับบอทเทรดจริง</small>
+                        <span class="ios-pill {{ 'ios-badge-low' if has_api_keys else 'ios-badge-medium' }}" id="apiStatusPill">
+                            {% if has_api_keys %}
+                            <i class="fas fa-check-circle me-1"></i>พร้อมใช้งาน
+                            {% else %}
+                            <i class="fas fa-circle-exclamation me-1"></i>ยังไม่ตั้งค่า
+                            {% endif %}
+                        </span>
+                    </div>
+
+                    {% if has_api_keys %}
+                    <div class="ios-list-group mb-3">
+                        <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
+                            <span class="small text-secondary">API Key ที่บันทึกไว้</span>
+                            <span class="small fw-semibold font-monospace">{{ masked_key }}</span>
                         </div>
                     </div>
-                    {% set max_loss_val = (current_user.daily_max_loss_pct if current_user.daily_max_loss_pct is defined and current_user.daily_max_loss_pct else 0.0) %}
-                    <span class="ios-pill {{ 'ios-badge-low' if max_loss_val > 0 else 'bg-body-secondary text-secondary' }} flex-shrink-0" style="font-size:0.7rem;">
-                        {{ ('เปิด ' ~ ('%.1f'|format(max_loss_val)) ~ '%') if max_loss_val > 0 else 'ปิดอยู่' }}
-                    </span>
+                    {% endif %}
+
+                    <form method="POST" action="{{ url_for('main.settings') }}" id="apiSettingsForm" class="d-flex flex-column gap-3">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" id="settingsCsrfToken">
+
+                        <div>
+                            <label for="api_key" class="form-label small fw-semibold text-secondary" data-i18n="settings.api_key">API Key</label>
+                            <div class="input-group">
+                                <input type="password" class="form-control ios-input font-monospace" id="api_key" name="api_key"
+                                       value="{{ current_user.bitkub_api_key or '' }}"
+                                       placeholder="กรอก Bitkub API Key ส่วนตัว" autocomplete="off" required>
+                                <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_key', this)" title="แสดง/ซ่อน API Key" aria-label="แสดงหรือซ่อน API Key">
+                                    <i class="fas fa-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label for="api_secret" class="form-label small fw-semibold text-secondary" data-i18n="settings.api_secret">API Secret</label>
+                            <div class="input-group">
+                                <input type="password" class="form-control ios-input font-monospace" id="api_secret" name="api_secret"
+                                       value="{{ current_user.bitkub_api_secret or '' }}"
+                                       placeholder="{{ 'เว้นว่างหากใช้ค่าเดิม หรือกรอกใหม่' if has_api_keys else 'กรอก Bitkub API Secret ส่วนตัว' }}"
+                                       autocomplete="off" {% if not has_api_keys %}required{% endif %}>
+                                <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_secret', this)" title="แสดง/ซ่อน API Secret" aria-label="แสดงหรือซ่อน API Secret">
+                                    <i class="fas fa-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="testConnResult" class="d-none rounded-4 p-3 small fw-medium"></div>
+
+                        <div class="d-flex flex-column flex-sm-row gap-2 pt-1">
+                            <button type="submit" class="ios-btn-primary flex-grow-1 py-2 fw-bold">
+                                <i class="fas fa-floppy-disk me-2"></i><span data-i18n="settings.save_keys">บันทึก API Keys</span>
+                            </button>
+                            <button type="button" id="btnTestConn" class="ios-btn-secondary py-2 px-4 fw-semibold" onclick="testBitkubConnection()">
+                                <i class="fas fa-plug-circle-check me-2"></i><span data-i18n="settings.test_conn">ทดสอบการเชื่อมต่อ</span>
+                            </button>
+                        </div>
+                    </form>
+
+                    {% if has_api_keys %}
+                    <form method="POST" action="{{ url_for('main.settings') }}" id="clearApiKeysForm" class="mt-3 pt-3 border-top" style="border-color: var(--ios-separator) !important;"
+                          onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ตัดการเชื่อมต่อ API Key', 'ต้องการลบ Bitkub API Key & Secret ออกจากบัญชี @{{ current_user.username }} ใช่หรือไม่?', function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true, confirmText: 'ลบ API Key' }); } else { f.dataset.confirmed = '1'; f.submit(); } return false;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="action" value="clear_keys">
+                        <button type="submit" class="ios-btn-danger ios-btn-sm w-100 py-2 fw-semibold">
+                            <i class="fas fa-unlink me-2"></i><span data-i18n="settings.clear_keys">ลบ / ตัดการเชื่อมต่อ API Key</span>
+                        </button>
+                    </form>
+                    {% endif %}
                 </div>
-
-                <form method="POST" action="{{ url_for('main.settings') }}" class="d-flex flex-column gap-3">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="form_section" value="circuit_breaker">
-                    <div>
-                        <label for="daily_max_loss_pct" class="form-label small fw-semibold text-secondary mb-1">
-                            หยุดคำสั่งซื้อ (BUY) อัตโนมัติเมื่อขาดทุนรายวันเกิน (%)
-                        </label>
-                        <div class="input-group">
-                            <input type="number"
-                                   id="daily_max_loss_pct"
-                                   name="daily_max_loss_pct"
-                                   class="form-control ios-input tabular-nums"
-                                   min="0" max="50" step="0.5"
-                                   value="{{ '%.1f'|format(max_loss_val) }}"
-                                   placeholder="เช่น 5.0 (ใส่ 0 เพื่อปิด)">
-                            <span class="input-group-text ios-input">%</span>
-                        </div>
-                        <div class="text-secondary mt-1" style="font-size:0.74rem;">
-                            แนะนำ 3%–10% เพื่อปกป้องพอร์ตในวันที่ตลาดผันผวนแรง (ใส่ 0 หากไม่ต้องการจำกัด)
-                        </div>
-                    </div>
-                    <button type="submit" class="ios-btn-primary py-2 fw-semibold">
-                        <i class="fas fa-shield-check me-1"></i>บันทึก Circuit Breaker
-                    </button>
-                </form>
             </div>
-        </div>
 
-        <!-- Referral / Invite Friends -->
-        <div class="col-12 col-lg-6">
-            <div class="ios-card p-4 h-100 d-flex flex-column justify-content-between gap-3">
-                <div>
+            <!-- Personal Circuit Breaker -->
+            <div class="col-12 col-lg-5">
+                <div class="ios-card p-3 p-md-4 h-100">
                     <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
                         <div class="d-flex align-items-center gap-2 min-w-0">
-                            <div class="sec-icon-badge bg-warning-subtle text-warning flex-shrink-0">
-                                <i class="fas fa-gift"></i>
+                            <div class="sec-icon-badge bg-danger-subtle text-danger flex-shrink-0">
+                                <i class="fas fa-shield-virus"></i>
                             </div>
                             <div class="min-w-0">
-                                <h6 class="fw-bold mb-0" data-i18n="settings.referral_title">ชวนเพื่อนรับฟรี +15 วัน</h6>
-                                <small class="text-secondary" data-i18n="settings.referral_desc">เพื่อนสมัครผ่านลิงก์คุณ รับวันใช้งานเพิ่ม +15 วันทั้งคู่</small>
+                                <h6 class="fw-bold mb-0" data-i18n="settings.circuit_title">Global Circuit Breaker</h6>
+                                <small class="text-secondary" data-i18n="settings.circuit_desc">จำกัดขาดทุนสูงสุดรายวัน (%) สำหรับบอทของคุณ</small>
                             </div>
                         </div>
-                        <span class="ios-pill bg-primary-subtle text-primary fw-bold flex-shrink-0" style="font-size:0.7rem;">+15 วัน</span>
+                        {% set max_loss_val = (current_user.daily_max_loss_pct if current_user.daily_max_loss_pct is defined and current_user.daily_max_loss_pct else 0.0) %}
+                        <span class="ios-pill {{ 'ios-badge-low' if max_loss_val > 0 else 'bg-body-secondary text-secondary' }} flex-shrink-0" style="font-size:0.7rem;">
+                            {{ ('เปิด ' ~ ('%.1f'|format(max_loss_val)) ~ '%') if max_loss_val > 0 else 'ปิดอยู่' }}
+                        </span>
                     </div>
 
-                    {% set ref_code = (current_user.referral_code if current_user.referral_code is defined and current_user.referral_code else current_user.username) %}
-                    {% set ref_url = 'https://dca.que-home.com/register?ref=' ~ ref_code %}
-                    <div class="mb-2">
-                        <label for="referralLinkInput" class="form-label small fw-semibold text-secondary mb-1">ลิงก์แนะนำเพื่อนส่วนตัวของคุณ</label>
-                        <div class="input-group">
-                            <input type="text"
-                                   id="referralLinkInput"
-                                   class="form-control ios-input small font-monospace"
-                                   style="min-width:0;"
-                                   value="{{ ref_url }}"
-                                   readonly>
-                            <button type="button" class="ios-btn-primary px-3 fw-semibold" onclick="copyReferralLink()">
-                                <i class="fas fa-copy me-1"></i><span data-i18n="settings.copy_link">คัดลอก</span>
+                    <form method="POST" action="{{ url_for('main.settings') }}" class="d-flex flex-column gap-3">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="form_section" value="circuit_breaker">
+                        <div>
+                            <label for="daily_max_loss_pct" class="form-label small fw-semibold text-secondary mb-1">
+                                หยุดคำสั่งซื้อ (BUY) อัตโนมัติเมื่อขาดทุนรายวันเกิน (%)
+                            </label>
+                            <div class="input-group">
+                                <input type="number" id="daily_max_loss_pct" name="daily_max_loss_pct"
+                                       class="form-control ios-input tabular-nums" min="0" max="50" step="0.5"
+                                       value="{{ '%.1f'|format(max_loss_val) }}" placeholder="เช่น 5.0 (ใส่ 0 เพื่อปิด)">
+                                <span class="input-group-text ios-input">%</span>
+                            </div>
+                            <div class="text-secondary mt-1" style="font-size:0.74rem;">
+                                แนะนำ 3%–10% เพื่อปกป้องพอร์ตส่วนตัวในวันที่ตลาดผันผวนแรง (นับตามเวลาไทย)
+                            </div>
+                        </div>
+                        <button type="submit" class="ios-btn-primary py-2 fw-semibold">
+                            <i class="fas fa-shield-check me-1"></i>บันทึก Circuit Breaker
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 2: Account, Privacy & Change Password -->
+    <div id="stab_account" class="settings-tab-pane d-none">
+        <div class="row g-3 g-md-4">
+            <div class="col-12 col-lg-6">
+                <div class="ios-card p-3 p-md-4 h-100">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <div class="sec-icon-badge bg-primary-subtle text-primary"><i class="fas fa-id-card"></i></div>
+                        <div>
+                            <h6 class="fw-bold mb-0">ข้อมูลบัญชีและความเป็นส่วนตัว</h6>
+                            <small class="text-secondary">แก้ไขชื่อที่แสดง อีเมล และการแสดงผลในชุมชนเทรด</small>
+                        </div>
+                    </div>
+
+                    <form method="POST" action="{{ url_for('main.settings') }}" class="d-flex flex-column gap-3">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="form_section" value="account">
+
+                        <div>
+                            <label class="form-label small fw-semibold text-secondary">ชื่อผู้ใช้ (Username)</label>
+                            <input type="text" class="form-control ios-input" value="@{{ current_user.username }}" readonly disabled>
+                        </div>
+                        <div>
+                            <label for="acc_display_name" class="form-label small fw-semibold text-secondary">ชื่อที่แสดง (Display Name)</label>
+                            <input type="text" id="acc_display_name" name="display_name" maxlength="80" class="form-control ios-input"
+                                   value="{{ current_user.display_name or current_user.username }}" required>
+                        </div>
+                        <div>
+                            <label for="acc_email" class="form-label small fw-semibold text-secondary">อีเมล (Email)</label>
+                            <input type="email" id="acc_email" name="email" maxlength="120" class="form-control ios-input"
+                                   value="{{ current_user.email or '' }}" placeholder="name@example.com">
+                        </div>
+                        <label class="d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded-4 border" style="cursor:pointer;border-color:var(--ios-separator) !important;">
+                            <div>
+                                <div class="small fw-semibold">เปิดโปรไฟล์สาธารณะในชุมชนเทรด</div>
+                                <div class="text-secondary" style="font-size:0.72rem;">หากปิด คนอื่นจะไม่สามารถดูโพสต์หรือโปรไฟล์ /u/{{ current_user.username }} ของคุณได้</div>
+                            </div>
+                            <input type="checkbox" class="ios-toggle flex-shrink-0" name="is_public_profile" value="1"
+                                   {% if current_user.is_public_profile is not defined or current_user.is_public_profile != False %}checked{% endif %}>
+                        </label>
+                        <button type="submit" class="ios-btn-primary py-2 fw-semibold">
+                            <i class="fas fa-save me-1"></i>บันทึกข้อมูลบัญชี
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="col-12 col-lg-6 d-flex flex-column gap-3">
+                <div class="ios-card p-3 p-md-4">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <div class="sec-icon-badge bg-warning-subtle text-warning"><i class="fas fa-lock"></i></div>
+                        <div>
+                            <h6 class="fw-bold mb-0">เปลี่ยนรหัสผ่าน</h6>
+                            <small class="text-secondary">อุปกรณ์อื่นที่ล็อกอินบัญชีนี้จะถูกออกจากระบบอัตโนมัติ</small>
+                        </div>
+                    </div>
+
+                    <form method="POST" action="{{ url_for('main.settings') }}" class="d-flex flex-column gap-2">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="form_section" value="change_password">
+                        <div>
+                            <label for="cur_pw" class="form-label small fw-semibold text-secondary mb-1">รหัสผ่านปัจจุบัน</label>
+                            <input type="password" id="cur_pw" name="current_password" class="form-control ios-input" autocomplete="current-password" required>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-12 col-sm-6">
+                                <label for="new_pw" class="form-label small fw-semibold text-secondary mb-1">รหัสผ่านใหม่ (≥ 6 ตัว)</label>
+                                <input type="password" id="new_pw" name="new_password" minlength="6" class="form-control ios-input" autocomplete="new-password" required>
+                            </div>
+                            <div class="col-12 col-sm-6">
+                                <label for="cfm_pw" class="form-label small fw-semibold text-secondary mb-1">ยืนยันรหัสผ่านใหม่</label>
+                                <input type="password" id="cfm_pw" name="confirm_password" minlength="6" class="form-control ios-input" autocomplete="new-password" required>
+                            </div>
+                        </div>
+                        <button type="submit" class="ios-btn-primary py-2 fw-semibold mt-2">
+                            <i class="fas fa-key me-1"></i>อัปเดตรหัสผ่าน
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Security Status -->
+                <div class="ios-card p-3 p-md-4">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <div class="sec-icon-badge bg-success-subtle text-success"><i class="fas fa-shield-halved"></i></div>
+                        <h6 class="fw-bold mb-0" data-i18n="settings.security_section">ความปลอดภัยและการเข้ารหัส</h6>
+                    </div>
+                    <div class="ios-list-group">
+                        <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
+                            <span class="small">การเข้ารหัส API Key &amp; Webhook</span>
+                            <span class="ios-pill ios-badge-low" style="font-size:0.7rem;"><i class="fas fa-lock me-1"></i>Fernet AES</span>
+                        </div>
+                        <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
+                            <span class="small">ป้องกัน CSRF &amp; Session</span>
+                            <span class="ios-pill ios-badge-low" style="font-size:0.7rem;">HttpOnly • Secure • Lax</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 3: Personal LINE OA & Telegram / Discord Alerts -->
+    <div id="stab_alerts" class="settings-tab-pane d-none">
+        <div class="row g-3 g-md-4">
+            <!-- Personal LINE OA Linking -->
+            <div class="col-12 col-lg-6">
+                <div class="ios-card p-3 p-md-4 h-100">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="sec-icon-badge bg-success-subtle text-success"><i class="fab fa-line fa-lg"></i></div>
+                            <div>
+                                <h6 class="fw-bold mb-0">เชื่อมต่อ LINE OA ส่วนตัว (@091icunf)</h6>
+                                <small class="text-secondary">รับแจ้งเตือนบอท สรุปพอร์ต และสั่งงานผ่านแชท LINE ของคุณเอง</small>
+                            </div>
+                        </div>
+                        {% set is_line_linked = (current_user.line_user_id or '')|length > 5 %}
+                        <span class="ios-pill {{ 'ios-badge-low' if is_line_linked else 'ios-badge-medium' }}" style="font-size:0.7rem;">
+                            {{ 'เชื่อมแล้ว' if is_line_linked else 'ยังไม่เชื่อม' }}
+                        </span>
+                    </div>
+
+                    <!-- One-Time Link Code Generator -->
+                    <div class="p-3 rounded-4 mb-3" style="background: rgba(22,163,74,0.07); border: 1px solid rgba(22,163,74,0.2);">
+                        <div class="small fw-semibold mb-1">วิธีเชื่อมบัญชีแบบปลอดภัย (10 นาที)</div>
+                        <div class="text-secondary mb-2" style="font-size:0.76rem;">
+                            1) กดสร้างรหัสยืนยันส่วนตัว &nbsp; 2) เพิ่มเพื่อน <strong>@091icunf</strong> แล้วส่งข้อความ <code>เชื่อมบัญชี LNK-XXXXXX</code>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <button type="button" id="btnGenSettingsLineCode" class="ios-btn-primary ios-btn-sm px-3 py-2 fw-semibold" onclick="generateSettingsLineCode(this)">
+                                <i class="fas fa-link me-1"></i>สร้างรหัสเชื่อม LINE (LNK)
+                            </button>
+                            {% if is_line_linked %}
+                            <button type="button" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="sendMyLineTest(this)">
+                                <i class="fas fa-paper-plane text-primary me-1"></i>ทดสอบส่งเข้า LINE ฉัน
+                            </button>
+                            {% endif %}
+                        </div>
+                        <div id="settingsLineCodeBox" class="d-none mt-2 p-2 px-3 rounded-3 bg-body d-flex align-items-center justify-content-between gap-2">
+                            <code id="settingsLineCodeText" class="fw-bold text-success"></code>
+                            <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-2" onclick="copySettingsLineCode()">
+                                <i class="fas fa-copy me-1"></i>คัดลอก
                             </button>
                         </div>
                     </div>
-                    <div class="small text-secondary">
-                        รหัสแนะนำของคุณ: <strong class="text-body font-monospace">{{ ref_code }}</strong>
+
+                    <!-- Per-User LINE Notification Toggles -->
+                    <form method="POST" action="{{ url_for('main.settings') }}" class="d-flex flex-column gap-2">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="form_section" value="line_prefs">
+                        <label class="d-flex align-items-center justify-content-between p-2 px-3 rounded-3 border" style="cursor:pointer;border-color:var(--ios-separator) !important;">
+                            <span class="small fw-semibold">แจ้งเตือนบอทซื้อ-ขาย Real-time</span>
+                            <input type="checkbox" class="ios-toggle" name="line_notify_trades" value="1" {% if current_user.line_notify_trades != False %}checked{% endif %}>
+                        </label>
+                        <label class="d-flex align-items-center justify-content-between p-2 px-3 rounded-3 border" style="cursor:pointer;border-color:var(--ios-separator) !important;">
+                            <span class="small fw-semibold">สรุปเหรียญเด่นตอนเช้า 08:00 น. (AI)</span>
+                            <input type="checkbox" class="ios-toggle" name="line_notify_morning" value="1" {% if current_user.line_notify_morning != False %}checked{% endif %}>
+                        </label>
+                        <label class="d-flex align-items-center justify-content-between p-2 px-3 rounded-3 border" style="cursor:pointer;border-color:var(--ios-separator) !important;">
+                            <span class="small fw-semibold">สรุปพอร์ตและกำไรรายวัน 21:00 น.</span>
+                            <input type="checkbox" class="ios-toggle" name="line_notify_evening" value="1" {% if current_user.line_notify_evening != False %}checked{% endif %}>
+                        </label>
+                        <div class="d-flex flex-wrap gap-2 mt-2">
+                            <button type="submit" class="ios-btn-primary flex-grow-1 py-2 fw-semibold">
+                                <i class="fas fa-save me-1"></i>บันทึกการแจ้งเตือน LINE
+                            </button>
+                            {% if is_line_linked %}
+                            <button type="submit" name="action" value="unlink_line" class="ios-btn-danger ios-btn-sm px-3 py-2 fw-semibold">
+                                <i class="fas fa-unlink me-1"></i>ยกเลิกเชื่อม
+                            </button>
+                            {% endif %}
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Personal Telegram & Discord -->
+            <div class="col-12 col-lg-6">
+                <div class="ios-card p-3 p-md-4 h-100">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <div class="sec-icon-badge bg-info-subtle text-info"><i class="fas fa-bell"></i></div>
+                        <div>
+                            <h6 class="fw-bold mb-0">แจ้งเตือน Telegram / Discord ส่วนตัว</h6>
+                            <small class="text-secondary">เข้ารหัสแยกเฉพาะบัญชี @{{ current_user.username }}</small>
+                        </div>
+                    </div>
+
+                    <form method="POST" action="{{ url_for('main.settings') }}" class="d-flex flex-column gap-3">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="form_section" value="notify_channels">
+                        <div>
+                            <label for="s_tg_token" class="form-label small fw-semibold text-secondary mb-1"><i class="fab fa-telegram text-info me-1"></i>Telegram Bot Token</label>
+                            <input type="password" id="s_tg_token" name="notify_telegram_token" class="form-control ios-input font-monospace"
+                                   value="{{ '__KEEP__' if current_user.notify_telegram_token else '' }}"
+                                   placeholder="123456:ABC-DEF... (เว้นว่างเพื่อลบ)" autocomplete="off">
+                        </div>
+                        <div>
+                            <label for="s_tg_chat" class="form-label small fw-semibold text-secondary mb-1">Telegram Chat ID</label>
+                            <input type="text" id="s_tg_chat" name="notify_telegram_chat_id" class="form-control ios-input"
+                                   value="{{ current_user.notify_telegram_chat_id or '' }}" placeholder="เช่น 987654321">
+                        </div>
+                        <div>
+                            <label for="s_dc_hook" class="form-label small fw-semibold text-secondary mb-1"><i class="fab fa-discord text-primary me-1"></i>Discord Webhook URL</label>
+                            <input type="password" id="s_dc_hook" name="notify_discord_webhook" class="form-control ios-input font-monospace"
+                                   value="{{ '__KEEP__' if current_user.notify_discord_webhook else '' }}"
+                                   placeholder="https://discord.com/api/webhooks/..." autocomplete="off">
+                        </div>
+                        <button type="submit" class="ios-btn-primary py-2 fw-semibold">
+                            <i class="fas fa-save me-1"></i>บันทึกช่องทางแจ้งเตือน
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TAB 4: Appearance, Language & Referral -->
+    <div id="stab_general" class="settings-tab-pane d-none">
+        <div class="row g-3 g-md-4">
+            <div class="col-12 col-lg-6">
+                <div class="ios-card p-3 p-md-4 h-100">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <div class="sec-icon-badge bg-primary-subtle text-primary"><i class="fas fa-sliders"></i></div>
+                        <div>
+                            <h6 class="fw-bold mb-0" data-i18n="settings.appearance_section">การแสดงผลและภาษา</h6>
+                            <small class="text-secondary">ปรับแต่งภาษาและโหมดหน้าจอ</small>
+                        </div>
+                    </div>
+
+                    <div class="ios-list-group">
+                        <div class="ios-list-item d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 py-3 px-3">
+                            <div>
+                                <div class="small fw-semibold" data-i18n="settings.language">ภาษา / Language</div>
+                                <div class="text-secondary" style="font-size: 0.74rem;" data-i18n="settings.language_desc">เลือกภาษาที่แสดงผลทั่วทั้งระบบ</div>
+                            </div>
+                            <div class="ios-segmented w-100 w-sm-auto flex-shrink-0" style="max-width: 220px;">
+                                <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefLangTh" data-lang-switch="th">ไทย</button>
+                                <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefLangEn" data-lang-switch="en">English</button>
+                            </div>
+                        </div>
+
+                        <div class="ios-list-item d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 py-3 px-3">
+                            <div>
+                                <div class="small fw-semibold" data-i18n="settings.theme_mode">โหมดหน้าจอ</div>
+                                <div class="text-secondary" style="font-size: 0.74rem;" data-i18n="settings.theme_desc">สลับระหว่างโหมดสว่างและโหมดมืด</div>
+                            </div>
+                            <div class="ios-segmented w-100 w-sm-auto flex-shrink-0" style="max-width: 220px;">
+                                <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefThemeLight" onclick="setAppTheme('light')">
+                                    <i class="fas fa-sun me-1"></i><span data-i18n="settings.light">สว่าง</span>
+                                </button>
+                                <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefThemeDark" onclick="setAppTheme('dark')">
+                                    <i class="fas fa-moon me-1"></i><span data-i18n="settings.dark">มืด</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
+                            <span class="small">กระดานเทรด</span>
+                            <span class="small fw-semibold text-secondary">Bitkub (THB Spot)</span>
+                        </div>
                     </div>
                 </div>
+            </div>
 
-                <div class="p-2 px-3 rounded-3 small text-secondary" style="background: rgba(120,120,128,0.08);">
-                    <i class="fas fa-sparkles text-primary me-1"></i>
-                    ไม่จำกัดจำนวนเพื่อน — ทุกการสมัครใหม่ผ่านลิงก์ของคุณจะบวกวันใช้งานให้อัตโนมัติทันที
+            <!-- Referral / Invite Friends -->
+            <div class="col-12 col-lg-6">
+                <div class="ios-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between gap-3">
+                    <div>
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                            <div class="d-flex align-items-center gap-2 min-w-0">
+                                <div class="sec-icon-badge bg-warning-subtle text-warning flex-shrink-0"><i class="fas fa-gift"></i></div>
+                                <div class="min-w-0">
+                                    <h6 class="fw-bold mb-0" data-i18n="settings.referral_title">ชวนเพื่อนรับฟรี +15 วัน</h6>
+                                    <small class="text-secondary" data-i18n="settings.referral_desc">เพื่อนสมัครผ่านลิงก์คุณ รับวันใช้งานเพิ่ม +15 วันทั้งคู่</small>
+                                </div>
+                            </div>
+                            <span class="ios-pill bg-primary-subtle text-primary fw-bold flex-shrink-0" style="font-size:0.7rem;">+15 วัน</span>
+                        </div>
+
+                        {% set ref_code = (current_user.referral_code if current_user.referral_code is defined and current_user.referral_code else current_user.username) %}
+                        {% set ref_url = 'https://dca.que-home.com/register?ref=' ~ ref_code %}
+                        <div class="mb-2">
+                            <label for="referralLinkInput" class="form-label small fw-semibold text-secondary mb-1">ลิงก์แนะนำเพื่อนส่วนตัวของคุณ</label>
+                            <div class="input-group">
+                                <input type="text" id="referralLinkInput" class="form-control ios-input small font-monospace" style="min-width:0;" value="{{ ref_url }}" readonly>
+                                <button type="button" class="ios-btn-primary px-3 fw-semibold" onclick="copyReferralLink()">
+                                    <i class="fas fa-copy me-1"></i><span data-i18n="settings.copy_link">คัดลอก</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="small text-secondary">
+                            รหัสแนะนำของคุณ: <strong class="text-body font-monospace">{{ ref_code }}</strong>
+                        </div>
+                    </div>
+
+                    <div class="p-2 px-3 rounded-3 small text-secondary" style="background: rgba(120,120,128,0.08);">
+                        <i class="fas fa-sparkles text-primary me-1"></i>
+                        ไม่จำกัดจำนวนเพื่อน — ทุกการสมัครใหม่ผ่านลิงก์ของคุณจะบวกวันใช้งานให้อัตโนมัติทันที
+                    </div>
                 </div>
             </div>
         </div>
@@ -289,21 +501,43 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
+        flex-shrink: 0;
+    }
+    @media (max-width: 480px) {
+        .settings-tabs .ios-segmented-btn {
+            font-size: 0.68rem;
+            padding: 6px 4px;
+            white-space: nowrap;
+        }
+        .settings-tabs .ios-segmented-btn i {
+            display: none;
+        }
     }
 </style>
 {% endblock %}
 
 {% block scripts %}
 <script>
+    function switchSettingsTab(tabName) {
+        const valid = ['api', 'account', 'alerts', 'general'];
+        const target = valid.includes(tabName) ? tabName : 'api';
+        document.querySelectorAll('.settings-tab-pane').forEach(el => el.classList.add('d-none'));
+        document.getElementById('stab_' + target)?.classList.remove('d-none');
+        document.querySelectorAll('#settingsTabBar .ios-segmented-btn').forEach(b => {
+            b.classList.toggle('active', b.dataset.stab === target);
+        });
+        if (history.replaceState) {
+            history.replaceState(null, '', '#' + target);
+        }
+    }
+
     function toggleSecretVisibility(inputId, btn) {
         const inp = document.getElementById(inputId);
         if (!inp) return;
         const isPassword = inp.type === 'password';
         inp.type = isPassword ? 'text' : 'password';
         const icon = btn.querySelector('i');
-        if (icon) {
-            icon.className = isPassword ? 'fas fa-eye-slash' : 'fas fa-eye';
-        }
+        if (icon) icon.className = isPassword ? 'fas fa-eye-slash' : 'fas fa-eye';
     }
 
     async function testBitkubConnection() {
@@ -323,18 +557,10 @@
         try {
             const res = await fetch("{{ url_for('main.test_connection') }}", {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': csrfToken
-                },
-                body: JSON.stringify({
-                    csrf_token: csrfToken,
-                    api_key: apiKey,
-                    api_secret: apiSecret
-                })
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+                body: JSON.stringify({ csrf_token: csrfToken, api_key: apiKey, api_secret: apiSecret })
             });
             const data = await res.json();
-
             if (data.ok && data.connected) {
                 box.className = 'rounded-4 p-3 small fw-medium bg-success-subtle text-success';
                 box.innerHTML = `<i class="fas fa-circle-check me-2"></i>${data.message}`;
@@ -355,6 +581,54 @@
         }
     }
 
+    async function generateSettingsLineCode(btn) {
+        btn.disabled = true;
+        try {
+            const csrf = document.getElementById('settingsCsrfToken')?.value || '';
+            const res = await fetch('/api/line/link-code', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                body: '{}'
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.ok && data.link_code) {
+                document.getElementById('settingsLineCodeText').textContent = 'เชื่อมบัญชี ' + data.link_code;
+                document.getElementById('settingsLineCodeBox').classList.remove('d-none');
+                if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast('สร้างรหัสเชื่อม LINE แล้ว (หมดอายุใน 10 นาที)', 'success');
+            } else {
+                if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast(data.error || 'ไม่สามารถสร้างรหัสได้', 'danger');
+            }
+        } catch (e) {
+            if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast('เกิดข้อผิดพลาดในการเชื่อมต่อ', 'danger');
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    function copySettingsLineCode() {
+        const txt = document.getElementById('settingsLineCodeText')?.textContent || '';
+        if (txt && navigator.clipboard) navigator.clipboard.writeText(txt);
+        if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast('คัดลอกคำสั่งเชื่อม LINE แล้ว!', 'success');
+    }
+
+    async function sendMyLineTest(btn) {
+        btn.disabled = true;
+        try {
+            const csrf = document.getElementById('settingsCsrfToken')?.value || '';
+            const res = await fetch('/api/line/send-test', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                body: '{}'
+            });
+            const data = await res.json().catch(() => ({}));
+            if (window.IOSUI && window.IOSUI.toast) {
+                window.IOSUI.toast(data.ok ? 'ส่งข้อความทดสอบเข้า LINE ของคุณแล้ว!' : (data.error || 'ส่งไม่สำเร็จ'), data.ok ? 'success' : 'danger');
+            }
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
     function syncThemeButtons() {
         const theme = document.documentElement.getAttribute('data-bs-theme') || 'light';
         document.getElementById('prefThemeLight')?.classList.toggle('active', theme === 'light');
@@ -369,12 +643,8 @@
 
     function copyReferralLink() {
         const el = document.getElementById('referralLinkInput');
-        if (el && navigator.clipboard) {
-            navigator.clipboard.writeText(el.value);
-        }
-        if (window.IOSUI && window.IOSUI.toast) {
-            window.IOSUI.toast('คัดลอกลิงก์แนะนำเพื่อนแล้ว! แชร์ให้เพื่อนรับฟรี +15 วัน', 'success');
-        }
+        if (el && navigator.clipboard) navigator.clipboard.writeText(el.value);
+        if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast('คัดลอกลิงก์แนะนำเพื่อนแล้ว! แชร์ให้เพื่อนรับฟรี +15 วัน', 'success');
     }
 
     function setAppTheme(theme) {
@@ -387,6 +657,10 @@
     document.addEventListener('DOMContentLoaded', () => {
         syncThemeButtons();
         syncLangButtons();
+        const hash = (window.location.hash || '').replace('#', '');
+        if (['api', 'account', 'alerts', 'general'].includes(hash)) {
+            switchSettingsTab(hash);
+        }
     });
     window.addEventListener('themechange', syncThemeButtons);
     window.addEventListener('langchange', syncLangButtons);
