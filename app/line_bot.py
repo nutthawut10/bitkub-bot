@@ -1781,36 +1781,49 @@ def _load_rich_menu_font(size: int, bold: bool = False):
 
 
 def generate_rich_menu_png() -> bytes:
-    """Generate a crisp 2500x1686 6-tile Rich Menu PNG in dark-slate / iOS-blue aesthetic."""
+    """Return the modern clean 2500x1686 6-tile Rich Menu PNG (uses static master artwork if present)."""
+    static_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'img', 'line-rich-menu.png')
+    if os.path.exists(static_path):
+        try:
+            with open(static_path, 'rb') as f:
+                data = f.read()
+            if data[:8] == b'\x89PNG\r\n\x1a\n' and len(data) <= 1024 * 1024:
+                return data
+        except Exception as exc:
+            logger.debug('Fallback to Pillow Rich Menu render: %s', exc)
+
     from PIL import Image, ImageDraw
 
     W, H = 2500, 1686
-    img = Image.new('RGB', (W, H), '#0B1120')
+    img = Image.new('RGB', (W, H), '#F2F5FA')
     draw = ImageDraw.Draw(img)
 
     tiles = [
-        (0, 0, 833, 843, '#0F172A', '#007AFF', 'PORTFOLIO', 'สรุปพอร์ต', 'ดูยอดเงินจริง + Sim + PnL'),
-        (833, 0, 1667, 843, '#0F172A', '#16A34A', 'BOT MONITOR', 'มอนิเตอร์บอท', 'เปิด/ปิดบอททันทีจาก LINE'),
-        (1667, 0, 2500, 843, '#0F172A', '#5856D6', 'MORNING AI', 'เหรียญเด่น AI', 'คัด 3 เหรียญเด่นประจำวัน'),
-        (0, 843, 833, 1686, '#111827', '#F59E0B', 'GROQ LLM', 'วิเคราะห์ BTC', 'สัญญาณ BUY / SELL + SL/TP'),
-        (833, 843, 1667, 1686, '#111827', '#0EA5E9', 'SIM STUDIO', 'พอร์ตจำลอง', 'เงินจำลอง ฿100,000 ราคาจริง'),
-        (1667, 843, 2500, 1686, '#007AFF', '#FFFFFF', 'WEB APP', 'เปิดเว็บพอร์ต', 'dca.que-home.com'),
+        (0, 0, 833, 843, '#FFFFFF', '#007AFF', 'Portfolio & PnL', 'สรุปพอร์ต'),
+        (833, 0, 1667, 843, '#FFFFFF', '#10B981', 'Auto Trading', 'มอนิเตอร์บอท'),
+        (1667, 0, 2500, 843, '#FFFFFF', '#6366F1', 'Morning Briefing', 'เหรียญเด่น AI'),
+        (0, 843, 833, 1686, '#FFFFFF', '#F59E0B', 'AI Signal', 'วิเคราะห์ BTC'),
+        (833, 843, 1667, 1686, '#FFFFFF', '#0EA5E9', 'Sim Studio', 'พอร์ตจำลอง'),
+        (1667, 843, 2500, 1686, '#007AFF', '#FFFFFF', 'dca.que-home.com', 'เปิดแดชบอร์ด'),
     ]
 
-    f_tag = _load_rich_menu_font(44, bold=True)
-    f_title = _load_rich_menu_font(86, bold=True)
-    f_sub = _load_rich_menu_font(46, bold=False)
+    f_title = _load_rich_menu_font(76, bold=True)
+    f_sub = _load_rich_menu_font(42, bold=False)
 
-    pad = 24
-    for x0, y0, x1, y1, bg, accent, tag, title, sub in tiles:
-        draw.rounded_rectangle([x0 + pad, y0 + pad, x1 - pad, y1 - pad], radius=44, fill=bg, outline='#1E293B', width=4)
-        # Top accent bar
-        draw.rounded_rectangle([x0 + 70, y0 + 80, x0 + 230, y0 + 98], radius=9, fill=accent)
-        tag_col = '#E0F2FE' if bg == '#007AFF' else accent
-        sub_col = '#E2E8F0' if bg == '#007AFF' else '#94A3B8'
-        draw.text((x0 + 70, y0 + 135), tag, fill=tag_col, font=f_tag)
-        draw.text((x0 + 70, y0 + 250), title, fill='#FFFFFF', font=f_title)
-        draw.text((x0 + 70, y0 + 400), sub, fill=sub_col, font=f_sub)
+    pad = 26
+    for x0, y0, x1, y1, bg, accent, sub, title in tiles:
+        is_primary = (bg == '#007AFF')
+        outline = '#0066FF' if is_primary else '#E2E8F0'
+        draw.rounded_rectangle([x0 + pad, y0 + pad, x1 - pad, y1 - pad], radius=56, fill=bg, outline=outline, width=3)
+        cx = (x0 + x1) // 2
+        cy = y0 + 290
+        badge_bg = '#2B8FFF' if is_primary else '#F1F5F9'
+        draw.rounded_rectangle([cx - 125, cy - 125, cx + 125, cy + 125], radius=64, fill=badge_bg, outline=accent, width=5)
+        draw.ellipse([cx - 38, cy - 38, cx + 38, cy + 38], fill=accent)
+        title_col = '#FFFFFF' if is_primary else '#0F172A'
+        sub_col = '#E0F2FE' if is_primary else '#64748B'
+        draw.text((cx, y0 + 510), title, fill=title_col, font=f_title, anchor='mm')
+        draw.text((cx, y0 + 600), sub, fill=sub_col, font=f_sub, anchor='mm')
 
     buf = io.BytesIO()
     img.save(buf, format='PNG', optimize=True)
