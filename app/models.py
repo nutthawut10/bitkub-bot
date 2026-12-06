@@ -592,6 +592,23 @@ class SmartTrade(db.Model):
     user = db.relationship('User', backref=db.backref('smart_trades', lazy=True))
 
 
+class ChatMessage(db.Model):
+    """Persistent per-user conversation memory for In-Web & LINE OA Agentic AI Chatbot."""
+    __table_args__ = (
+        db.Index('ix_chat_message_user_created', 'user_id', 'created_at'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    channel = db.Column(db.String(16), default='web')  # 'web' | 'line'
+    role = db.Column(db.String(16), nullable=False)    # 'user' | 'assistant'
+    content = db.Column(db.Text, nullable=False)
+    actions_json = db.Column(db.Text, default='[]')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+
+    user = db.relationship('User', backref=db.backref('chat_messages', lazy=True))
+
+
 def log_audit_event(user_id, action: str, detail: str = '', ip: str = '', commit: bool = True):
     """Record a security/activity audit event without disrupting caller flow."""
     try:

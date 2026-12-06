@@ -2183,5 +2183,130 @@ class TestSocialMediaUploadsPinMentionAndModeration(unittest.TestCase):
             self.assertNotEqual(db.session.get(ContentReport, rep_id).status, 'OPEN')
 
 
+class TestAgenticAIChatbotAndLineIntegration(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            u1 = User(username='chat_alice', password_hash='x', paper_thb=100000.0, line_user_id='U_ALICE_CHAT')
+            u2 = User(username='chat_bob', password_hash='x', paper_thb=100000.0)
+            db.session.add_all([u1, u2])
+            db.session.commit()
+            self.u1_id = u1.id
+            self.u2_id = u2.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _login(self, uid):
+        c = self.app.test_client()
+        with c.session_transaction() as sess:
+            sess['_user_id'] = str(uid)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'chat-csrf'
+        return c, {'X-CSRFToken': 'chat-csrf'}
+
+    def test_web_chat_history_send_clear_and_user_isolation(self):
+        c1, h1 = self._login(self.u1_id)
+        c2, h2 = self._login(self.u2_id)
+
+        fake_llm = {
+            'reply_th': 'สวัสดีครับ พอร์ตจำลองของคุณมี ฿100,000 พร้อมใช้งาน',
+            'tool_calls': [{'name': 'get_portfolio_summary', 'args': {}}],
+            'suggested_links': [{'label': 'แดชบอร์ด', 'url': '/dashboard'}],
+        }
+        with patch('app.agent_chat._call_groq_agent', return_value=fake_llm), \
+             patch('app.agent_chat.BitkubClient.get_ticker', return_value={'THB_BTC': {'last': 2000000.0}}):
+            r_send = c1.post('/api/chat/send', json={'message': 'ดูพอร์ตให้หน่อย'}, headers=h1)
+
+        self.assertEqual(r_send.status_code, 200)
+        d = r_send.get_json()
+        self.assertTrue(d['ok'])
+        self.assertIn('100,000', d['reply'])
+        self.assertEqual(len(d['actions']), 1)
+
+        # Alice sees 2 messages (user + assistant); Bob sees 0 (strict isolation)
+        r_h1 = c1.get('/api/chat/history')
+        self.assertEqual(r_h1.status_code, 200)
+        self.assertEqual(len(r_h1.get_json()['messages']), 2)
+
+        r_h2 = c2.get('/api/chat/history')
+        self.assertEqual(r_h2.status_code, 200)
+        self.assertEqual(len(r_h2.get_json()['messages']), 0)
+
+        # Clear Alice's history
+        r_clr = c1.delete('/api/chat/history', headers=h1)
+        self.assertEqual(r_clr.status_code, 200)
+        self.assertEqual(len(c1.get('/api/chat/history').get_json()['messages']), 0)
+
+    def test_agentic_tools_alert_bot_toggle_and_smart_trade(self):
+        from app.models import PriceAlert, SmartTrade
+        from app.agent_chat import run_agentic_chat
+
+        with self.app.app_context():
+            u1 = db.session.get(User, self.u1_id)
+            bob_bot = TradeSettings(user_id=self.u2_id, symbol='ETH_THB', strategy_type='DCA', is_active=True, paper_mode=True)
+            db.session.add(bob_bot)
+            db.session.commit()
+            bob_bot_id = bob_bot.id
+
+            fake_llm_1 = {
+                'reply_th': 'สร้างแจ้งเตือนราคา บอทจำลอง และ SmartTrade เรียบร้อยครับ',
+                'tool_calls': [
+                    {'name': 'create_price_alert', 'args': {'symbol': 'BTC_THB', 'target_price': 2500000}},
+                    {'name': 'create_paper_bot', 'args': {'symbol': 'BTC_THB', 'strategy_type': 'DCA', 'amount_thb': 1000}},
+                    {'name': 'open_paper_smart_trade', 'args': {'symbol': 'BTC_THB', 'amount_thb': 5000, 'sl_pct': 3.0, 'tp1_pct': 5.0}},
+                ],
+                'suggested_links': [{'label': 'SmartTrade', 'url': '/smart-trade'}],
+            }
+            tickers = {'THB_BTC': {'last': 2000000.0}, 'THB_ETH': {'last': 50000.0}}
+            with patch('app.agent_chat._call_groq_agent', return_value=fake_llm_1), \
+                 patch('app.agent_chat.BitkubClient.get_ticker', return_value=tickers), \
+                 patch('app.smart_trade.BitkubClient.get_ticker', return_value=tickers):
+                res = run_agentic_chat(u1, 'ตั้งเตือน BTC 2.5M สร้างบอท DCA 1000 เปิด SmartTrade 5000', channel='web')
+
+            self.assertTrue(res['ok'])
+            self.assertEqual(PriceAlert.query.filter_by(user_id=self.u1_id).count(), 1)
+            alice_bot = TradeSettings.query.filter_by(user_id=self.u1_id).first()
+            self.assertIsNotNone(alice_bot)
+            self.assertEqual(SmartTrade.query.filter_by(user_id=self.u1_id).count(), 1)
+
+            # Owner-only toggle: Alice toggles her own bot OFF, cannot toggle Bob's bot
+            fake_llm_2 = {
+                'reply_th': 'ดำเนินการสลับสถานะบอทแล้ว',
+                'tool_calls': [
+                    {'name': 'toggle_bot', 'args': {'bot_id': alice_bot.id, 'active': False}},
+                    {'name': 'toggle_bot', 'args': {'bot_id': bob_bot_id, 'active': False}},
+                ],
+                'suggested_links': [],
+            }
+            with patch('app.agent_chat._call_groq_agent', return_value=fake_llm_2), \
+                 patch('app.agent_chat.BitkubClient.get_ticker', return_value=tickers):
+                res2 = run_agentic_chat(u1, 'ปิดบอท', channel='web')
+            self.assertTrue(res2['ok'])
+            self.assertFalse(db.session.get(TradeSettings, alice_bot.id).is_active)
+            self.assertTrue(db.session.get(TradeSettings, bob_bot_id).is_active)
+
+    def test_line_free_text_routes_to_run_agentic_chat(self):
+        from app.line_bot import process_line_command
+
+        fake_agent_res = {
+            'ok': True,
+            'reply': 'ตั้งแจ้งเตือนราคา BTC ที่ ฿2,500,000 ให้แล้วครับ',
+            'actions': [{'tool': 'create_price_alert', 'ok': True, 'summary': 'ตั้งเตือน BTC_THB ที่ ฿2,500,000'}],
+            'links': [],
+            'created_at': '06:20',
+        }
+        with self.app.app_context():
+            with patch('app.agent_chat.run_agentic_chat', return_value=fake_agent_res) as mock_agent:
+                msgs = process_line_command(text='ช่วยตั้งเตือน BTC 2.5 ล้านให้หน่อย', source_user_id='U_ALICE_CHAT')
+            self.assertTrue(mock_agent.called)
+            self.assertEqual(msgs[0]['type'], 'text')
+            self.assertIn('2,500,000', msgs[0]['text'])
+
+
 if __name__ == '__main__':
     unittest.main()

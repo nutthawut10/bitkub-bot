@@ -1360,7 +1360,21 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
         return [build_ai_signal_flex(sym, analysis)]
 
     if not user:
-        return [_text_msg(f'ยังไม่พบบัญชีที่เชื่อมไว้ กรุณาสร้างรหัสเชื่อมบัญชี (LNK-XXXXXX) ที่ {WEB_BASE_URL}/octobot แล้วพิมพ์: เชื่อมบัญชี LNK-XXXXXX')]
+        account_cmds = (
+            'พอร์ต', 'port', 'portfolio', 'สรุป', 'สรุปพอร์ต',
+            'บอท', 'bot', 'bots', 'monitor', 'มอนิเตอร์บอท',
+            'จำลอง', 'sim', 'simulation', 'พอร์ตจำลอง',
+            'รายการเตือน', 'alerts', 'ดูเตือน', 'แจ้งเตือนราคา',
+        )
+        is_account_cmd = (
+            low in account_cmds
+            or bool(re.match(r'^(?:เปิดบอท|ปิดบอท|เตือน|alert)\b', raw, re.IGNORECASE))
+        )
+        if is_account_cmd:
+            return [_text_msg(f'ยังไม่พบบัญชีที่เชื่อมไว้ กรุณาสร้างรหัสเชื่อมบัญชี (LNK-XXXXXX) ที่ {WEB_BASE_URL}/octobot แล้วพิมพ์: เชื่อมบัญชี LNK-XXXXXX')]
+        # Unlinked users stay safely in read-only Q&A mode (no account actions)
+        answer = _ask_groq_chat_assistant(raw)
+        return [_text_msg(answer)]
 
     # Portfolio
     if low in ('พอร์ต', 'port', 'portfolio', 'สรุป', 'สรุปพอร์ต'):
@@ -1424,7 +1438,37 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
         )
         return [build_price_alerts_list_flex(active_alerts)]
 
-    # Natural language fallback via Groq LLM
+    # Natural language Agentic AI Chat with persistent memory & user-scoped actions
+    try:
+        from app.agent_chat import run_agentic_chat
+        res = run_agentic_chat(user, raw, channel='line')
+        if isinstance(res, dict) and res.get('ok') and res.get('reply'):
+            parts = [str(res['reply']).strip()]
+            actions = res.get('actions') or []
+            if actions:
+                action_lines = [
+                    f"- {a.get('summary') or a.get('tool')}"
+                    for a in actions
+                    if isinstance(a, dict) and (a.get('summary') or a.get('tool'))
+                ]
+                if action_lines:
+                    parts.append('ดำเนินการแล้ว:\n' + '\n'.join(action_lines))
+            links = res.get('links') or []
+            if links:
+                link_lines = []
+                for lk in links[:2]:
+                    if isinstance(lk, dict) and lk.get('url'):
+                        u = str(lk['url'])
+                        full_u = u if u.startswith('http') else f'{WEB_BASE_URL}{u if u.startswith("/") else "/" + u}'
+                        lbl = str(lk.get('label') or 'เปิดดูบนเว็บ')
+                        link_lines.append(f'- {lbl}: {full_u}')
+                if link_lines:
+                    parts.append('\n'.join(link_lines))
+            return [_text_msg('\n\n'.join(parts)[:4500])]
+    except Exception:
+        pass
+
+    # Graceful fallback via stateless Groq Q&A
     answer = _ask_groq_chat_assistant(raw)
     return [_text_msg(answer)]
 

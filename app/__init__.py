@@ -188,6 +188,9 @@ def create_app(config_class=Config):
     from app.smart_trade import bp as smart_trade_bp
     app.register_blueprint(smart_trade_bp)
 
+    from app.agent_chat import bp as agent_chat_bp
+    app.register_blueprint(agent_chat_bp)
+
     try:
         from app.admin import bp as admin_bp
         app.register_blueprint(admin_bp)
