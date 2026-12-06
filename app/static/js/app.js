@@ -320,42 +320,45 @@
                 }
             });
         }
-        // Bind Social Notification Bell dropdown (load & mark read on open)
-        const notifBtn = document.getElementById('socialNotifBtn');
-        if (notifBtn) {
+        // Bind Social Notification Bell dropdowns (desktop + mobile synced)
+        const notifTriggers = document.querySelectorAll('[data-social-notif-trigger]');
+        if (notifTriggers.length) {
             const loadNotifs = async () => {
-                const listEl = document.getElementById('socialNotifList');
-                const badgeEl = document.getElementById('socialNotifBadge');
-                if (!listEl) return;
+                const listEls = document.querySelectorAll('[data-social-notif-list]');
+                const badgeEls = document.querySelectorAll('[data-social-notif-badge]');
                 const data = await apiFetch('/api/social/notifications', { silent: true });
                 const items = (data && (data.notifications || data.items)) || [];
-                if (!items.length) {
-                    const emptyTxt = window.I18N ? window.I18N.t('notif.empty', 'ยังไม่มีการแจ้งเตือน') : 'ยังไม่มีการแจ้งเตือน';
-                    listEl.innerHTML = '<div class="p-3 text-center text-secondary small">' + emptyTxt + '</div>';
-                } else {
-                    listEl.innerHTML = '';
-                    items.slice(0, 12).forEach((n) => {
-                        const a = document.createElement('a');
-                        a.href = n.url || '/community';
-                        a.className = 'd-block px-3 py-2 text-decoration-none border-bottom';
-                        a.style.cssText = 'border-color:var(--ios-separator) !important;color:var(--ios-text);font-size:0.8rem;' + (n.is_read ? '' : 'background:rgba(var(--bs-primary-rgb),0.06);');
-                        const msgDiv = document.createElement('div');
-                        msgDiv.textContent = n.message || n.text || 'กิจกรรมใหม่ในชุมชน';
-                        const timeDiv = document.createElement('div');
-                        timeDiv.style.cssText = 'font-size:0.68rem;color:var(--ios-text-tertiary);margin-top:2px;';
-                        timeDiv.textContent = n.created_at || '';
-                        a.appendChild(msgDiv);
-                        a.appendChild(timeDiv);
-                        listEl.appendChild(a);
-                    });
-                }
-                if (badgeEl) {
+                const emptyTxt = window.I18N ? window.I18N.t('notif.empty', 'ยังไม่มีการแจ้งเตือน') : 'ยังไม่มีการแจ้งเตือน';
+                listEls.forEach((listEl) => {
+                    if (!items.length) {
+                        listEl.innerHTML = '<div class="p-3 text-center text-secondary small">' + emptyTxt + '</div>';
+                    } else {
+                        listEl.innerHTML = '';
+                        items.slice(0, 12).forEach((n) => {
+                            const a = document.createElement('a');
+                            a.href = n.url || '/community';
+                            a.className = 'd-block px-3 py-2 text-decoration-none border-bottom';
+                            a.style.cssText = 'border-color:var(--ios-separator) !important;color:var(--ios-text);font-size:0.8rem;' + (n.is_read ? '' : 'background:rgba(var(--bs-primary-rgb),0.06);');
+                            const msgDiv = document.createElement('div');
+                            msgDiv.textContent = n.message || n.text || 'กิจกรรมใหม่ในชุมชน';
+                            const timeDiv = document.createElement('div');
+                            timeDiv.style.cssText = 'font-size:0.68rem;color:var(--ios-text-tertiary);margin-top:2px;';
+                            timeDiv.textContent = n.created_at || '';
+                            a.appendChild(msgDiv);
+                            a.appendChild(timeDiv);
+                            listEl.appendChild(a);
+                        });
+                    }
+                });
+                badgeEls.forEach((badgeEl) => {
                     badgeEl.textContent = '0';
                     badgeEl.classList.add('d-none');
-                }
+                });
                 apiFetch('/api/social/notifications/read', { method: 'POST', body: {}, silent: true });
             };
-            notifBtn.addEventListener('shown.bs.dropdown', loadNotifs);
+            notifTriggers.forEach((btn) => {
+                btn.addEventListener('shown.bs.dropdown', loadNotifs);
+            });
         }
 
         // Bind Mobile More Bottom Sheet Drawer triggers

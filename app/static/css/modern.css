@@ -2607,9 +2607,9 @@ html, body {
 }
 
 .ios-mobile-header {
-    gap: 0.45rem;
+    gap: 0.5rem;
     max-width: 100vw;
-    overflow: hidden;
+    overflow: visible;
 }
 
 .ios-mobile-title {
@@ -3310,6 +3310,143 @@ html, body {
 .ios-btn-primary:focus-visible,
 .ios-btn-secondary:focus-visible,
 .ios-more-tile:focus-visible {
+    outline: 2px solid var(--ios-blue);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(var(--bs-primary-rgb), 0.18);
+}
+
+/* ==========================================================================
+   iOS 26 Liquid Glass Small-Screen Navbar, Responsive Notif Dropdown & Dock
+   ========================================================================== */
+
+.ios-mob-glass-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 1px solid var(--ios-glass-border);
+    background: var(--ios-pill-bg);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    color: var(--ios-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+    transition: transform 0.14s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+.ios-mob-glass-btn:hover {
+    background: rgba(var(--bs-primary-rgb), 0.12);
+    color: var(--ios-blue);
+}
+
+.ios-mob-glass-btn:active {
+    transform: scale(0.93);
+}
+
+.ios-mob-avatar-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    color: #ffffff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border: 2px solid var(--ios-glass-bg);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+    transition: transform 0.14s ease;
+}
+
+.ios-mob-avatar-btn:active {
+    transform: scale(0.93);
+}
+
+/* Hide secondary TH/EN & Theme controls from top header on < 480px (344px Fold 7) — moved to #iosMoreSheet */
+@media (max-width: 479.98px) {
+    .ios-mob-secondary-ctrl {
+        display: none !important;
+    }
+}
+
+/* Responsive Notification Dropdown — never clips on 344px or 390px */
+.ios-notif-dropdown {
+    width: 320px;
+    max-width: calc(100vw - 24px);
+    border-radius: 18px !important;
+    border: 1px solid var(--ios-glass-border) !important;
+    background: var(--ios-glass-bg-strong) !important;
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    box-shadow: 0 16px 40px -8px rgba(15, 23, 42, 0.24) !important;
+    overflow: hidden;
+    z-index: 1070;
+}
+
+@media (max-width: 767.98px) {
+    .ios-notif-dropdown-mobile.show {
+        position: fixed !important;
+        left: 12px !important;
+        right: 12px !important;
+        top: calc(var(--mobile-header-height) + env(safe-area-inset-top, 0px) + 8px) !important;
+        bottom: auto !important;
+        transform: none !important;
+        width: auto !important;
+        max-width: 380px !important;
+        margin: 0 auto !important;
+    }
+
+    /* Upgraded Floating Liquid Glass Bottom Tab Bar */
+    .ios-tab-bar {
+        left: 10px !important;
+        right: 10px !important;
+        bottom: max(10px, env(safe-area-inset-bottom, 10px)) !important;
+        height: 62px !important;
+        padding: 5px !important;
+        border-radius: 26px !important;
+        background: var(--ios-glass-bg-strong) !important;
+        backdrop-filter: blur(24px) saturate(180%) !important;
+        -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+        border: 1px solid var(--ios-glass-border) !important;
+        box-shadow: 0 12px 32px -6px rgba(15, 23, 42, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+    }
+
+    .ios-tab-item {
+        border-radius: 20px !important;
+    }
+
+    .ios-tab-item.active {
+        background: rgba(var(--bs-primary-rgb), 0.13) !important;
+        color: var(--ios-blue) !important;
+        box-shadow: inset 0 0 0 1px rgba(var(--bs-primary-rgb), 0.18);
+    }
+
+    .main-content-wrapper {
+        padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px) + 2.75rem) !important;
+    }
+}
+
+/* iOS Control Strip inside #iosMoreSheet */
+.ios-more-control-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: 14px;
+    background: var(--ios-glass-bg);
+    border: 1px solid var(--ios-separator);
+}
+
+/* Focus-visible for mobile glass controls */
+.ios-mob-glass-btn:focus-visible,
+.ios-mob-avatar-btn:focus-visible {
     outline: 2px solid var(--ios-blue);
     outline-offset: 2px;
     box-shadow: 0 0 0 4px rgba(var(--bs-primary-rgb), 0.18);

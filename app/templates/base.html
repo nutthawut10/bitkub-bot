@@ -184,22 +184,22 @@
                 </button>
 
                 {% if current_user.is_authenticated %}
-                    <!-- Social Notifications Bell Dropdown -->
+                    <!-- Social Notifications Bell Dropdown (Desktop) -->
                     {% set unread_notifs = social_unread_count if social_unread_count is defined else 0 %}
                     <div class="dropdown">
-                        <button type="button" class="nav-icon-btn position-relative" id="socialNotifBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="Notifications" title="การแจ้งเตือน">
+                        <button type="button" class="nav-icon-btn position-relative" id="socialNotifBtn" data-social-notif-trigger data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="Notifications" title="การแจ้งเตือน">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
                                 <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
                             </svg>
-                            <span id="socialNotifBadge" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger {% if unread_notifs <= 0 %}d-none{% endif %}" style="font-size:0.6rem;padding:0.2em 0.45em;">{{ unread_notifs }}</span>
+                            <span id="socialNotifBadge" data-social-notif-badge class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger {% if unread_notifs <= 0 %}d-none{% endif %}" style="font-size:0.6rem;padding:0.2em 0.45em;">{{ unread_notifs }}</span>
                         </button>
-                        <div class="dropdown-menu dropdown-menu-end shadow-lg p-0" style="width:310px;max-width:90vw;border-radius:16px;border:1px solid var(--ios-glass-border);background:var(--ios-glass-bg);" aria-labelledby="socialNotifBtn">
+                        <div class="dropdown-menu dropdown-menu-end ios-notif-dropdown p-0" aria-labelledby="socialNotifBtn">
                             <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom" style="border-color:var(--ios-separator) !important;">
                                 <span class="fw-bold small" data-i18n="notif.title">การแจ้งเตือน</span>
                                 <a href="/community" class="text-decoration-none" style="font-size:0.74rem;color:var(--ios-blue);" data-i18n="nav.community_short">ชุมชน</a>
                             </div>
-                            <div id="socialNotifList" style="max-height:300px;overflow-y:auto;">
+                            <div id="socialNotifList" data-social-notif-list style="max-height:300px;overflow-y:auto;">
                                 <div class="p-3 text-center text-secondary small" data-i18n="notif.loading">กำลังโหลด...</div>
                             </div>
                         </div>
@@ -227,33 +227,71 @@
         </div>
     </header>
 
-    <!-- Native iOS Mobile Sticky Header (< 768px, Fold 7 safe) -->
+    <!-- Native iOS 26 Liquid Glass Mobile Sticky Header (< 768px, 344px Fold 7 clean) -->
     <header class="ios-mobile-header">
         <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1 overflow-hidden" style="min-width:0;flex:1;">
             <a href="{{ url_for('main.dashboard') if current_user.is_authenticated else url_for('auth.login') }}" aria-label="Bitkub Bot Home" style="text-decoration:none;flex-shrink:0;">
-                {{ brand_logo(28, 'mob') }}
+                {{ brand_logo(30, 'mob') }}
             </a>
             <h1 class="ios-mobile-title text-truncate mb-0" {% if default_page_i18n %}data-i18n="{{ default_page_i18n }}"{% endif %}>{% block page_title %}{{ default_page_title }}{% endblock %}</h1>
         </div>
 
-        <div class="d-flex align-items-center gap-1 flex-shrink-0">
-            <div class="ios-lang-switch" role="group" aria-label="Language Switcher">
-                <button type="button" data-lang-switch="th" class="active">TH</button>
-                <button type="button" data-lang-switch="en">EN</button>
-            </div>
-
-            <button type="button" class="theme-toggle-btn" style="width:32px;height:32px;border-radius:10px;" data-theme-toggle data-i18n-title="nav.toggle_theme" title="สลับโหมดสว่าง/มืด" aria-label="Toggle Appearance">
-                <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
-                    <circle cx="12" cy="12" r="4"></circle>
-                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
-                </svg>
-                <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-                </svg>
-            </button>
-
+        <div class="d-flex align-items-center gap-2 flex-shrink-0">
             {% if current_user.is_authenticated %}
-                <a href="/profile" class="user-avatar-dot text-decoration-none" style="width:28px;height:28px;font-size:0.68rem;background: {{ user_avatar_color }};" data-i18n-title="nav.my_profile" title="โปรไฟล์ของฉัน" aria-label="Profile">{{ user_initials }}</a>
+                <!-- Secondary TH/EN & Theme controls visible on >= 480px; tucked into #iosMoreSheet on < 480px (344px Fold 7) -->
+                <div class="ios-lang-switch ios-mob-secondary-ctrl" role="group" aria-label="Language Switcher">
+                    <button type="button" data-lang-switch="th" class="active">TH</button>
+                    <button type="button" data-lang-switch="en">EN</button>
+                </div>
+
+                <button type="button" class="ios-mob-glass-btn ios-mob-secondary-ctrl" data-theme-toggle data-i18n-title="nav.toggle_theme" title="สลับโหมดสว่าง/มืด" aria-label="Toggle Appearance">
+                    <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                        <circle cx="12" cy="12" r="4"></circle>
+                        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+                    </svg>
+                    <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                    </svg>
+                </button>
+
+                <!-- Circular Glass Notification Bell (Mobile) -->
+                {% set unread_notifs_mob = social_unread_count if social_unread_count is defined else 0 %}
+                <div class="dropdown position-static">
+                    <button type="button" class="ios-mob-glass-btn position-relative" id="socialNotifBtnMob" data-social-notif-trigger data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="Notifications" title="การแจ้งเตือน">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+                        </svg>
+                        <span data-social-notif-badge class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger {% if unread_notifs_mob <= 0 %}d-none{% endif %}" style="font-size:0.58rem;padding:0.2em 0.42em;">{{ unread_notifs_mob }}</span>
+                    </button>
+                    <div class="dropdown-menu ios-notif-dropdown ios-notif-dropdown-mobile p-0" aria-labelledby="socialNotifBtnMob">
+                        <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom" style="border-color:var(--ios-separator) !important;">
+                            <span class="fw-bold small" data-i18n="notif.title">การแจ้งเตือน</span>
+                            <a href="/community" class="text-decoration-none" style="font-size:0.74rem;color:var(--ios-blue);" data-i18n="nav.community_short">ชุมชน</a>
+                        </div>
+                        <div data-social-notif-list style="max-height:300px;overflow-y:auto;">
+                            <div class="p-3 text-center text-secondary small" data-i18n="notif.loading">กำลังโหลด...</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Circular Glass Profile Avatar (36x36) -->
+                <a href="/profile" class="ios-mob-avatar-btn" style="background: {{ user_avatar_color }};" data-i18n-title="nav.my_profile" title="โปรไฟล์ของฉัน" aria-label="Profile">{{ user_initials }}</a>
+            {% else %}
+                <div class="ios-lang-switch" role="group" aria-label="Language Switcher">
+                    <button type="button" data-lang-switch="th" class="active">TH</button>
+                    <button type="button" data-lang-switch="en">EN</button>
+                </div>
+
+                <button type="button" class="ios-mob-glass-btn" data-theme-toggle data-i18n-title="nav.toggle_theme" title="สลับโหมดสว่าง/มืด" aria-label="Toggle Appearance">
+                    <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                        <circle cx="12" cy="12" r="4"></circle>
+                        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+                    </svg>
+                    <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                    </svg>
+                </button>
             {% endif %}
         </div>
     </header>
@@ -484,6 +522,27 @@
                     <line x1="18" y1="6" x2="6" y2="18"></line>
                     <line x1="6" y1="6" x2="18" y2="18"></line>
                 </svg>
+            </button>
+        </div>
+
+        <!-- iOS Quick Control Strip (Language TH|EN + Theme Toggle) -->
+        <div class="ios-more-control-strip mb-3">
+            <div class="d-flex align-items-center gap-2">
+                <span class="small fw-semibold text-secondary" style="font-size:0.76rem;">ภาษา / Lang</span>
+                <div class="ios-lang-switch" role="group" aria-label="Sheet Language Switcher">
+                    <button type="button" data-lang-switch="th" class="active">TH</button>
+                    <button type="button" data-lang-switch="en">EN</button>
+                </div>
+            </div>
+            <button type="button" class="ios-pill fw-semibold" style="font-size:0.76rem;padding:0.34rem 0.72rem;" data-theme-toggle aria-label="Toggle Theme">
+                <svg class="icon-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+                </svg>
+                <svg class="icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                </svg>
+                <span data-i18n="nav.toggle_theme">สลับธีม</span>
             </button>
         </div>
 
