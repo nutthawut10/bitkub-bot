@@ -1,4 +1,7 @@
 import hmac
+import logging
+from logging.handlers import RotatingFileHandler
+import os
 import secrets
 from flask import Flask, jsonify, render_template, request, session
 from flask_sqlalchemy import SQLAlchemy
@@ -44,6 +47,21 @@ def _is_json_request():
 def create_app(config_class=Config):
     app = Flask(__name__)
     app.config.from_object(config_class)
+
+    # Persistent RotatingFileHandler (5MB x 5 backups) for production observability
+    if not app.config.get('TESTING', False):
+        try:
+            log_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'logs')
+            os.makedirs(log_dir, exist_ok=True)
+            log_path = os.path.join(log_dir, 'bitkub_bot.log')
+            if not any(isinstance(h, RotatingFileHandler) for h in app.logger.handlers):
+                fh = RotatingFileHandler(log_path, maxBytes=5 * 1024 * 1024, backupCount=5, encoding='utf-8')
+                fh.setLevel(logging.INFO)
+                fh.setFormatter(logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s'))
+                app.logger.addHandler(fh)
+                app.logger.setLevel(logging.INFO)
+        except OSError:
+            pass
 
     # Respect X-Forwarded-For / X-Forwarded-Proto / X-Forwarded-Host behind Nginx HTTPS proxy
     from werkzeug.middleware.proxy_fix import ProxyFix
@@ -103,6 +121,8 @@ def create_app(config_class=Config):
             'geolocation=(), microphone=(), camera=(), payment=(), usb=()'
         )
         response.headers.setdefault('Content-Security-Policy', _CSP_POLICY)
+        if request.is_secure:
+            response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
 
         if request.path.startswith('/static/'):
             response.headers.setdefault('Cache-Control', 'public, max-age=604800')

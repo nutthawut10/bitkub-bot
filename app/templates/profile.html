@@ -248,7 +248,7 @@
                             class="ios-btn-primary ios-btn-sm px-3 fw-semibold"
                             data-bs-toggle="modal"
                             data-bs-target="#editProfileModal">
-                        <i class="fas fa-pen me-1"></i>แก้ไขโปรไฟล์
+                        <i class="fas fa-pen me-1"></i><span data-i18n="profile.edit_btn">แก้ไขโปรไฟล์</span>
                     </button>
                     <a href="{{ url_for('social.community') }}" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold text-decoration-none">
                         <i class="fas fa-comments me-1"></i>ฟีดชุมชน
@@ -287,19 +287,19 @@
             <div class="fb-stats-strip">
                 <div class="fb-stat-item">
                     <span class="fb-stat-value" id="profile-followers-count">{{ stats.followers }}</span>
-                    <span class="fb-stat-label">ผู้ติดตาม</span>
+                    <span class="fb-stat-label" data-i18n="profile.followers">ผู้ติดตาม</span>
                 </div>
                 <div class="fb-stat-item">
                     <span class="fb-stat-value">{{ stats.following }}</span>
-                    <span class="fb-stat-label">กำลังติดตาม</span>
+                    <span class="fb-stat-label" data-i18n="profile.following">กำลังติดตาม</span>
                 </div>
                 <div class="fb-stat-item">
                     <span class="fb-stat-value" id="profile-posts-count">{{ stats.posts }}</span>
-                    <span class="fb-stat-label">โพสต์</span>
+                    <span class="fb-stat-label" data-i18n="profile.posts">โพสต์</span>
                 </div>
                 <div class="fb-stat-item">
                     <span class="fb-stat-value">{{ stats.active_bots }}</span>
-                    <span class="fb-stat-label">บอทที่เปิด</span>
+                    <span class="fb-stat-label" data-i18n="profile.active_bots">บอทที่เปิด</span>
                 </div>
             </div>
         </div>
@@ -637,7 +637,7 @@
                 <div class="modal-footer border-0 pt-1">
                     <button type="button" class="ios-btn-secondary ios-btn-sm px-3" data-bs-dismiss="modal">ยกเลิก</button>
                     <button type="submit" id="btn-save-profile" class="ios-btn-primary ios-btn-sm px-4 fw-semibold">
-                        <i class="fas fa-check me-1"></i>บันทึกโปรไฟล์
+                        <i class="fas fa-check me-1"></i><span data-i18n="profile.save_btn">บันทึกโปรไฟล์</span>
                     </button>
                 </div>
             </form>
@@ -1093,7 +1093,10 @@
         const delPostBtn = e.target.closest('.js-delete-post');
         if (delPostBtn) {
             const postId = delPostBtn.dataset.postId;
-            if (!window.confirm('ต้องการลบโพสต์นี้ใช่หรือไม่?')) return;
+            const ok = (window.IOSUI && typeof window.IOSUI.confirm === 'function')
+                ? await window.IOSUI.confirm('ลบโพสต์', 'ต้องการลบโพสต์นี้ใช่หรือไม่?', null, { danger: true })
+                : true;
+            if (!ok) return;
             try {
                 await apiPost(`/api/social/posts/${postId}/delete`, {});
                 const card = delPostBtn.closest('.social-post-card');

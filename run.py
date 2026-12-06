@@ -74,7 +74,7 @@ def run_server(port):
     if os.environ.get('OPEN_BROWSER', '1') != '0':
         webbrowser.open(f'{url}/login')
 
-    run_scheduler()
+    run_scheduler(app)
 
     # Prefer waitress (stable, no reloader bugs). Fallback to Flask dev server.
     try:

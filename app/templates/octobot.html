@@ -13,8 +13,8 @@
                         <i class="fas fa-diagram-project me-1"></i>OCTOBOT AUTOMATION SUITE
                     </span>
                 </div>
-                <h4 class="fw-bold mb-1">OctoBot Hub • ศูนย์ควบคุมสัญญาณ &amp; โปรไฟล์อัตโนมัติ</h4>
-                <small class="text-secondary">TradingView Webhook • Evaluator Matrix (RSI/EMA/MACD/BB) • โปรไฟล์สำเร็จรูป 1 คลิก • แจ้งเตือน Telegram/Discord</small>
+                <h4 class="fw-bold mb-1" data-i18n="octobot.title">OctoBot Hub • ศูนย์ควบคุมสัญญาณ &amp; โปรไฟล์อัตโนมัติ</h4>
+                <small class="text-secondary" data-i18n="octobot.subtitle">TradingView Webhook • Evaluator Matrix (RSI/EMA/MACD/BB) • โปรไฟล์สำเร็จรูป 1 คลิก • แจ้งเตือน Telegram/Discord</small>
             </div>
             <div class="d-flex gap-2 flex-wrap">
                 <a href="{{ url_for('main.bot_control') }}" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold text-decoration-none">
@@ -40,7 +40,7 @@
                     </span>
                     <span id="lineLastMorningBadge" class="text-secondary d-none" style="font-size:0.72rem;"></span>
                 </div>
-                <h6 class="fw-bold mb-0">LINE OA Chatbot &amp; วิเคราะห์เหรียญเด่นตอนเช้า (LLM)</h6>
+                <h6 class="fw-bold mb-0" data-i18n="octobot.line_title">LINE OA Chatbot &amp; วิเคราะห์เหรียญเด่นตอนเช้า (LLM)</h6>
                 <small class="text-secondary">สั่งเปิด/ปิดบอท ดูพอร์ต ถาม AI ผ่าน LINE พร้อมส่ง Flex Card เหรียญเด่นทุกเช้าอัตโนมัติ</small>
             </div>
         </div>
@@ -116,13 +116,16 @@
         <!-- Action Buttons -->
         <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
             <button type="button" id="btnSaveLineConfig" class="ios-btn-primary ios-btn-sm px-3 py-2 fw-semibold" onclick="saveLineConfig(this)">
-                <i class="fas fa-save me-1"></i>บันทึกการตั้งค่า LINE
+                <i class="fas fa-save me-1"></i><span data-i18n="octobot.line_save">บันทึกการตั้งค่า LINE</span>
             </button>
             <button type="button" id="btnTestLineFlex" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="sendLineTestFlex(this)">
-                <i class="fas fa-paper-plane text-primary me-1"></i>ทดสอบส่ง Flex Menu เข้า LINE
+                <i class="fas fa-paper-plane text-primary me-1"></i><span data-i18n="octobot.line_test">ทดสอบส่ง Flex Menu เข้า LINE</span>
             </button>
             <button type="button" id="btnSendLineMorning" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="sendLineMorningNow(this)">
-                <i class="fas fa-sun text-warning me-1"></i>ส่งวิเคราะห์เหรียญเด่นเช้านี้ (LLM) ทันที
+                <i class="fas fa-sun text-warning me-1"></i><span data-i18n="octobot.line_morning">ส่งวิเคราะห์เหรียญเด่นเช้านี้ (LLM) ทันที</span>
+            </button>
+            <button type="button" id="btnInstallRichMenu" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="installLineRichMenu(this)">
+                <i class="fas fa-th-large text-success me-1"></i><span data-i18n="octobot.line_rich_menu">ติดตั้ง LINE Rich Menu 6 ปุ่ม</span>
             </button>
         </div>
 
@@ -137,6 +140,8 @@
             <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">วิเคราะห์ BTC</span>
             <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">เด่น</span>
             <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">จำลอง</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">เตือน BTC 2000000</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">รายการเตือน</span>
             <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">เชื่อมบัญชี</span>
         </div>
     </section>
@@ -145,7 +150,7 @@
     <section class="ios-card p-3 p-md-4 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
-                <h6 class="fw-bold mb-0"><i class="fas fa-table-cells text-primary me-2"></i>Multi-Evaluator Signal Matrix (คะแนนสัญญาณรวมสด)</h6>
+                <h6 class="fw-bold mb-0"><i class="fas fa-table-cells text-primary me-2"></i><span data-i18n="octobot.evaluator">Multi-Evaluator Signal Matrix (คะแนนสัญญาณรวมสด)</span></h6>
                 <small class="text-secondary" id="matrixUpdated">กำลังคำนวณ RSI + EMA20/50 + MACD + Bollinger จากราคาจริง Bitkub...</small>
             </div>
             <button type="button" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold" onclick="loadEvaluatorMatrix()">
@@ -226,7 +231,7 @@
             <div class="ios-card p-3 p-md-4 h-100">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
-                        <h6 class="fw-bold mb-0"><i class="fas fa-satellite-dish text-primary me-2"></i>TradingView Webhook Automation</h6>
+                        <h6 class="fw-bold mb-0"><i class="fas fa-satellite-dish text-primary me-2"></i><span data-i18n="octobot.webhooks">TradingView Webhook Automation</span></h6>
                         <small class="text-secondary">เชื่อม TradingView Pine Script Alert ยิงคำสั่งซื้อ-ขายอัตโนมัติเข้า Bitkub Bot</small>
                     </div>
                     <button type="button" class="ios-btn-secondary ios-btn-sm px-2" onclick="rotateWebhookToken()">
@@ -386,16 +391,27 @@ function copySampleJson() {
 }
 
 async function rotateWebhookToken() {
-    if (!confirm('เปลี่ยน Webhook Token ใหม่? (URL เดิมใน TradingView จะใช้ไม่ได้)')) return;
-    const r = await fetch('/api/octobot/webhook/rotate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': OCTO_CSRF },
-        body: '{}'
-    });
-    const data = await r.json();
-    if (data.ok) {
-        document.getElementById('tvWebhookUrl').value = data.webhook_url;
-        octoToast('สร้าง Webhook Token ใหม่เรียบร้อยแล้ว', 'success');
+    const doRotate = async () => {
+        const r = await fetch('/api/octobot/webhook/rotate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': OCTO_CSRF },
+            body: '{}'
+        });
+        const data = await r.json();
+        if (data.ok) {
+            document.getElementById('tvWebhookUrl').value = data.webhook_url;
+            octoToast('สร้าง Webhook Token ใหม่เรียบร้อยแล้ว', 'success');
+        }
+    };
+    if (window.IOSUI && typeof window.IOSUI.confirm === 'function') {
+        window.IOSUI.confirm(
+            'เปลี่ยน Webhook Token ใหม่',
+            'URL เดิมใน TradingView จะไม่สามารถใช้งานได้อีก ต้องการสร้าง Token ใหม่หรือไม่?',
+            doRotate,
+            { danger: true, confirmText: 'เปลี่ยน Token', cancelText: 'ยกเลิก' }
+        );
+    } else {
+        await doRotate();
     }
 }
 
@@ -583,6 +599,28 @@ async function sendLineMorningNow(btn) {
         }
     } catch (e) {
         octoToast('เกิดข้อผิดพลาดระหว่างสร้าง/ส่ง Morning Briefing', 'danger');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function installLineRichMenu(btn) {
+    if (btn) btn.disabled = true;
+    try {
+        const r = await fetch('/api/line/rich-menu/install', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': OCTO_CSRF },
+            body: '{}'
+        });
+        const data = await r.json().catch(() => ({}));
+        if (r.ok && data.ok) {
+            octoToast('ติดตั้ง LINE Rich Menu 6 ปุ่มเรียบร้อยแล้ว!', 'success');
+        } else {
+            octoToast(data.error || 'ติดตั้ง Rich Menu ไม่สำเร็จ กรุณาตรวจสอบ Channel Access Token', 'warning');
+        }
+    } catch (e) {
+        octoToast('เกิดข้อผิดพลาดระหว่างติดตั้ง LINE Rich Menu', 'danger');
     } finally {
         if (btn) btn.disabled = false;
     }

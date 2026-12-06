@@ -4,7 +4,7 @@ import threading
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app import create_app, db
-from app.models import TradeSettings
+from app.models import TradeSettings, User
 from app.trading import dispatch_strategy, execute_smart_rebalance
 
 logger = logging.getLogger(__name__)
@@ -32,9 +32,24 @@ def run_strategy_cycle(app):
                 return False
 
             rebalance_strategies = []
+            plan_cache = {}
 
             for strat in strategies:
                 try:
+                    # Enforce SaaS plan expiry on LIVE bots (paper_mode=True continues free)
+                    if not bool(getattr(strat, 'paper_mode', False)):
+                        uid = strat.user_id
+                        if uid not in plan_cache:
+                            u_obj = db.session.get(User, uid)
+                            plan_cache[uid] = bool(u_obj.has_active_plan) if u_obj is not None else False
+                        if not plan_cache[uid]:
+                            logger.info(
+                                "Skipping live strategy id=%s (user_id=%s): plan expired",
+                                getattr(strat, 'id', None),
+                                uid,
+                            )
+                            continue
+
                     stype = str(getattr(strat, 'strategy_type', '') or '').strip().upper()
                     if stype == 'REBALANCE':
                         rebalance_strategies.append(strat)
@@ -91,13 +106,37 @@ def run_scheduler(app=None):
         replace_existing=True,
     )
 
-    from app.line_bot import run_morning_briefing_if_due
+    from app.line_bot import (
+        check_price_alerts_cycle,
+        run_evening_pnl_if_due,
+        run_morning_briefing_if_due,
+    )
     scheduler.add_job(
         func=run_morning_briefing_if_due,
         args=[flask_app],
         trigger='interval',
         minutes=1,
         id='line_morning_briefing',
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        func=run_evening_pnl_if_due,
+        args=[flask_app],
+        trigger='interval',
+        minutes=1,
+        id='line_evening_pnl',
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        func=check_price_alerts_cycle,
+        args=[flask_app],
+        trigger='interval',
+        minutes=1,
+        id='line_price_alerts',
         max_instances=1,
         coalesce=True,
         replace_existing=True,

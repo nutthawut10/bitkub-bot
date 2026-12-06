@@ -175,6 +175,101 @@
             </div>
         </div>
     </div>
+
+    <!-- 3. Global Circuit Breaker & Referral Program -->
+    <div class="row g-4 mt-1">
+        <!-- Global Circuit Breaker -->
+        <div class="col-12 col-lg-6">
+            <div class="ios-card p-4 h-100">
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <div class="sec-icon-badge bg-danger-subtle text-danger flex-shrink-0">
+                            <i class="fas fa-shield-virus"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <h6 class="fw-bold mb-0" data-i18n="settings.circuit_title">Global Circuit Breaker</h6>
+                            <small class="text-secondary" data-i18n="settings.circuit_desc">จำกัดขาดทุนสูงสุดรายวัน (%) สำหรับบอทเทรดจริง</small>
+                        </div>
+                    </div>
+                    {% set max_loss_val = (current_user.daily_max_loss_pct if current_user.daily_max_loss_pct is defined and current_user.daily_max_loss_pct else 0.0) %}
+                    <span class="ios-pill {{ 'ios-badge-low' if max_loss_val > 0 else 'bg-body-secondary text-secondary' }} flex-shrink-0" style="font-size:0.7rem;">
+                        {{ ('เปิด ' ~ ('%.1f'|format(max_loss_val)) ~ '%') if max_loss_val > 0 else 'ปิดอยู่' }}
+                    </span>
+                </div>
+
+                <form method="POST" action="{{ url_for('main.settings') }}" class="d-flex flex-column gap-3">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="form_section" value="circuit_breaker">
+                    <div>
+                        <label for="daily_max_loss_pct" class="form-label small fw-semibold text-secondary mb-1">
+                            หยุดคำสั่งซื้อ (BUY) อัตโนมัติเมื่อขาดทุนรายวันเกิน (%)
+                        </label>
+                        <div class="input-group">
+                            <input type="number"
+                                   id="daily_max_loss_pct"
+                                   name="daily_max_loss_pct"
+                                   class="form-control ios-input tabular-nums"
+                                   min="0" max="50" step="0.5"
+                                   value="{{ '%.1f'|format(max_loss_val) }}"
+                                   placeholder="เช่น 5.0 (ใส่ 0 เพื่อปิด)">
+                            <span class="input-group-text ios-input">%</span>
+                        </div>
+                        <div class="text-secondary mt-1" style="font-size:0.74rem;">
+                            แนะนำ 3%–10% เพื่อปกป้องพอร์ตในวันที่ตลาดผันผวนแรง (ใส่ 0 หากไม่ต้องการจำกัด)
+                        </div>
+                    </div>
+                    <button type="submit" class="ios-btn-primary py-2 fw-semibold">
+                        <i class="fas fa-shield-check me-1"></i>บันทึก Circuit Breaker
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Referral / Invite Friends -->
+        <div class="col-12 col-lg-6">
+            <div class="ios-card p-4 h-100 d-flex flex-column justify-content-between gap-3">
+                <div>
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                        <div class="d-flex align-items-center gap-2 min-w-0">
+                            <div class="sec-icon-badge bg-warning-subtle text-warning flex-shrink-0">
+                                <i class="fas fa-gift"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <h6 class="fw-bold mb-0" data-i18n="settings.referral_title">ชวนเพื่อนรับฟรี +15 วัน</h6>
+                                <small class="text-secondary" data-i18n="settings.referral_desc">เพื่อนสมัครผ่านลิงก์คุณ รับวันใช้งานเพิ่ม +15 วันทั้งคู่</small>
+                            </div>
+                        </div>
+                        <span class="ios-pill bg-primary-subtle text-primary fw-bold flex-shrink-0" style="font-size:0.7rem;">+15 วัน</span>
+                    </div>
+
+                    {% set ref_code = (current_user.referral_code if current_user.referral_code is defined and current_user.referral_code else current_user.username) %}
+                    {% set ref_url = 'https://dca.que-home.com/register?ref=' ~ ref_code %}
+                    <div class="mb-2">
+                        <label for="referralLinkInput" class="form-label small fw-semibold text-secondary mb-1">ลิงก์แนะนำเพื่อนส่วนตัวของคุณ</label>
+                        <div class="input-group">
+                            <input type="text"
+                                   id="referralLinkInput"
+                                   class="form-control ios-input small font-monospace"
+                                   style="min-width:0;"
+                                   value="{{ ref_url }}"
+                                   readonly>
+                            <button type="button" class="ios-btn-primary px-3 fw-semibold" onclick="copyReferralLink()">
+                                <i class="fas fa-copy me-1"></i><span data-i18n="settings.copy_link">คัดลอก</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="small text-secondary">
+                        รหัสแนะนำของคุณ: <strong class="text-body font-monospace">{{ ref_code }}</strong>
+                    </div>
+                </div>
+
+                <div class="p-2 px-3 rounded-3 small text-secondary" style="background: rgba(120,120,128,0.08);">
+                    <i class="fas fa-sparkles text-primary me-1"></i>
+                    ไม่จำกัดจำนวนเพื่อน — ทุกการสมัครใหม่ผ่านลิงก์ของคุณจะบวกวันใช้งานให้อัตโนมัติทันที
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 
 <style>
@@ -261,6 +356,16 @@
         const lang = (window.I18N && window.I18N.getLang) ? window.I18N.getLang() : 'th';
         document.getElementById('prefLangTh')?.classList.toggle('active', lang === 'th');
         document.getElementById('prefLangEn')?.classList.toggle('active', lang === 'en');
+    }
+
+    function copyReferralLink() {
+        const el = document.getElementById('referralLinkInput');
+        if (el && navigator.clipboard) {
+            navigator.clipboard.writeText(el.value);
+        }
+        if (window.IOSUI && window.IOSUI.toast) {
+            window.IOSUI.toast('คัดลอกลิงก์แนะนำเพื่อนแล้ว! แชร์ให้เพื่อนรับฟรี +15 วัน', 'success');
+        }
     }
 
     function setAppTheme(theme) {

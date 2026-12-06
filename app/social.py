@@ -19,8 +19,10 @@ from datetime import datetime
 import re
 from flask import Blueprint, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy.orm import joinedload, selectinload
 
 from app import db
+from app.auth import check_rate_limit
 from app.models import PostComment, PostReaction, SocialPost, TradeSettings, User, UserFollow
 
 bp = Blueprint('social', __name__)
@@ -216,7 +218,11 @@ def community():
         row[0] for row in db.session.query(UserFollow.following_id).filter_by(follower_id=current_user.id).all()
     }
 
-    q = SocialPost.query
+    q = SocialPost.query.options(
+        joinedload(SocialPost.user),
+        selectinload(SocialPost.reactions),
+        selectinload(SocialPost.comments).joinedload(PostComment.user),
+    )
     if active_symbol:
         q = q.filter(SocialPost.symbol_tag == active_symbol)
     if active_filter == 'following':
@@ -300,7 +306,12 @@ def member_profile(username):
         posts = []
     else:
         raw_posts = (
-            SocialPost.query.filter_by(user_id=profile_user.id)
+            SocialPost.query.options(
+                joinedload(SocialPost.user),
+                selectinload(SocialPost.reactions),
+                selectinload(SocialPost.comments).joinedload(PostComment.user),
+            )
+            .filter_by(user_id=profile_user.id)
             .order_by(SocialPost.is_pinned.desc(), SocialPost.created_at.desc())
             .limit(60)
             .all()
@@ -343,6 +354,8 @@ def member_profile(username):
 @bp.route('/api/social/posts', methods=['POST'])
 @login_required
 def api_create_post():
+    if not check_rate_limit('social_post', str(current_user.id), limit=20, window_sec=300):
+        return jsonify({'ok': False, 'error': 'Posting too fast. Please wait a moment.'}), 429
     data = _get_payload()
     content = str(data.get('content') or '').strip()
     if not content:
@@ -430,6 +443,8 @@ def api_react_post(post_id):
 @bp.route('/api/social/posts/<int:post_id>/comment', methods=['POST'])
 @login_required
 def api_comment_post(post_id):
+    if not check_rate_limit('social_comment', str(current_user.id), limit=40, window_sec=300):
+        return jsonify({'ok': False, 'error': 'Commenting too fast. Please wait a moment.'}), 429
     post = db.session.get(SocialPost, post_id)
     if post is None:
         return jsonify({'ok': False, 'error': 'Post not found'}), 404

@@ -29,6 +29,9 @@ USER_COLUMNS = {
     'trading_style': ("VARCHAR(48) DEFAULT 'Smart DCA'", "VARCHAR(48) DEFAULT 'Smart DCA'"),
     'location': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
     'is_public_profile': ('BOOLEAN DEFAULT 1', 'TINYINT(1) DEFAULT 1'),
+    'daily_max_loss_pct': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'referral_code': ("VARCHAR(16) DEFAULT ''", "VARCHAR(16) DEFAULT ''"),
+    'referred_by_id': ('INTEGER', 'INT'),
 }
 
 # Columns on trade_settings (name -> (sqlite_def, mysql_def))
@@ -181,6 +184,12 @@ def ensure_schema(app):
                     users_updated = True
                 if u.is_public_profile is None:
                     u.is_public_profile = True
+                    users_updated = True
+                if u.daily_max_loss_pct is None:
+                    u.daily_max_loss_pct = 0.0
+                    users_updated = True
+                if not getattr(u, 'referral_code', None):
+                    u.referral_code = f'KB{u.id}{secrets.token_hex(3).upper()}'
                     users_updated = True
 
             # Promote user id=1 to admin + LIFETIME if no admin exists yet

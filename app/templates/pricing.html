@@ -122,9 +122,69 @@
         </div>
     </section>
 
+    <!-- Feature Comparison Table (Trial vs Pro vs Lifetime) -->
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="fas fa-table-list text-primary me-2"></i><span data-i18n="pricing.compare_title">เปรียบเทียบสิทธิ์แต่ละแพ็กเกจ</span></h6>
+                <small class="text-secondary">ทดลองใช้งานครบทุกฟีเจอร์ฟรี 2 เดือน หรืออัปเกรดเมื่อพร้อมเทรดจริง</small>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 ios-table small">
+                <thead>
+                    <tr class="text-secondary">
+                        <th>ฟีเจอร์</th>
+                        <th class="text-center">Free Trial (60 วัน)</th>
+                        <th class="text-center text-primary">Pro (฿500/เดือน)</th>
+                        <th class="text-center text-warning">Lifetime (฿5,000)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td class="fw-medium">พอร์ตจำลอง ฿100,000 + Backtest 5 ปี</td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i> ฟรีตลอดไป</td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                    </tr>
+                    <tr>
+                        <td class="fw-medium">บอทเทรดเงินจริงบน Bitkub (9 กลยุทธ์)</td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i> 60 วัน</td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i> ไม่จำกัดบอท</td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i> ไม่จำกัดตลอดชีพ</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-medium">Groq LLM AI วิเคราะห์กราฟสด &amp; เทรดอัตโนมัติ</td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i> 60 วัน</td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                    </tr>
+                    <tr>
+                        <td class="fw-medium">LINE OA Chatbot + Morning Briefing + Price Alert</td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                    </tr>
+                    <tr>
+                        <td class="fw-medium">Global Circuit Breaker &amp; Multi-Wallet Vaults</td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                    </tr>
+                    <tr>
+                        <td class="fw-medium">สิทธิ์อัปเดตฟีเจอร์ใหม่ในอนาคต</td>
+                        <td class="text-center text-secondary">ช่วงทดลอง</td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i> ตลอดอายุสมาชิก</td>
+                        <td class="text-center fw-bold text-warning"><i class="fas fa-crown me-1"></i>ตลอดชีพ</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
     <!-- User Payment History -->
     {% if current_user.is_authenticated and user_orders %}
-    <section class="ios-card p-4 mb-4">
+    <section class="ios-card p-3 p-md-4 mb-4">
         <h6 class="fw-bold mb-3"><i class="fas fa-receipt text-primary me-2"></i>ประวัติการชำระเงินของคุณ</h6>
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0 ios-table">
@@ -135,6 +195,7 @@
                         <th class="text-end">ยอดเงิน</th>
                         <th>สถานะ</th>
                         <th class="text-end">วันที่</th>
+                        <th class="text-end">ใบเสร็จ</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -149,6 +210,18 @@
                             </span>
                         </td>
                         <td class="text-end small text-secondary tabular-nums">{{ o.created_at.strftime('%d %b %Y %H:%M') }}</td>
+                        <td class="text-end">
+                            {% if o.status == 'PAID' %}
+                            <a href="{{ url_for('main.pricing_receipt', order_ref=o.order_ref) }}"
+                               target="_blank"
+                               class="ios-pill bg-primary-subtle text-primary text-decoration-none fw-semibold"
+                               style="font-size:0.72rem;">
+                                <i class="fas fa-print me-1"></i><span data-i18n="pricing.receipt_btn">พิมพ์ใบเสร็จ</span>
+                            </a>
+                            {% else %}
+                            <span class="text-secondary small">-</span>
+                            {% endif %}
+                        </td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -156,6 +229,49 @@
         </div>
     </section>
     {% endif %}
+
+    <!-- FAQ Accordion -->
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <h6 class="fw-bold mb-3"><i class="fas fa-circle-question text-primary me-2"></i><span data-i18n="pricing.faq_title">คำถามที่พบบ่อย (FAQ)</span></h6>
+        <div class="accordion accordion-flush" id="pricingFaqAccordion">
+            <div class="accordion-item bg-transparent border-bottom">
+                <h2 class="accordion-header">
+                    <button class="accordion-button collapsed bg-transparent fw-semibold small px-1" type="button" data-bs-toggle="collapse" data-bs-target="#faqApiSafe">
+                        Bitkub API Key ปลอดภัยไหม? ระบบถอนเงินออกจากบัญชีได้หรือไม่?
+                    </button>
+                </h2>
+                <div id="faqApiSafe" class="accordion-collapse collapse" data-bs-parent="#pricingFaqAccordion">
+                    <div class="accordion-body small text-secondary px-1 pt-0">
+                        ระบบต้องการเฉพาะสิทธิ์ <strong>ดูยอดคงเหลือ (Read)</strong> และ <strong>ส่งคำสั่งซื้อ-ขาย (Trade)</strong> เท่านั้น ห้ามเปิดสิทธิ์ถอนเงิน (Withdraw) เด็ดขาด และ API Key/Secret ถูกเข้ารหัสแบบ Fernet AES-128 ในฐานข้อมูล
+                    </div>
+                </div>
+            </div>
+            <div class="accordion-item bg-transparent border-bottom">
+                <h2 class="accordion-header">
+                    <button class="accordion-button collapsed bg-transparent fw-semibold small px-1" type="button" data-bs-toggle="collapse" data-bs-target="#faqExpire">
+                        หากแพ็กเกจหมดอายุ บอทและพอร์ตจำลองจะเป็นอย่างไร?
+                    </button>
+                </h2>
+                <div id="faqExpire" class="accordion-collapse collapse" data-bs-parent="#pricingFaqAccordion">
+                    <div class="accordion-body small text-secondary px-1 pt-0">
+                        บอทเทรดเงินจริง (Live) จะหยุดส่งคำสั่งซื้อ-ขายชั่วคราวโดยไม่ขายเหรียญที่มีอยู่ในพอร์ต ส่วนพอร์ตจำลอง ฿100,000, Backtest 5 ปี และชุมชนนักเทรดยังคงใช้งานได้ฟรีต่อทันที
+                    </div>
+                </div>
+            </div>
+            <div class="accordion-item bg-transparent">
+                <h2 class="accordion-header">
+                    <button class="accordion-button collapsed bg-transparent fw-semibold small px-1" type="button" data-bs-toggle="collapse" data-bs-target="#faqPromptPay">
+                        ชำระผ่าน PromptPay QR แล้วเปิดใช้งานทันทีไหม? มีใบเสร็จหรือไม่?
+                    </button>
+                </h2>
+                <div id="faqPromptPay" class="accordion-collapse collapse" data-bs-parent="#pricingFaqAccordion">
+                    <div class="accordion-body small text-secondary px-1 pt-0">
+                        เมื่อสแกน PromptPay QR และยืนยันสลิปผ่านระบบ Auto-Payment / SlipOK แพ็กเกจจะถูกเปิดใช้งานทันที พร้อมปุ่ม <strong>"พิมพ์ใบเสร็จ"</strong> ในตารางประวัติการชำระเงินด้านบน
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
 
     <input type="hidden" id="pricingCsrfToken" value="{{ csrf_token() }}">
 </div>
@@ -226,7 +342,9 @@
             });
             const data = await res.json();
             if (!data.ok) {
-                alert(data.error || 'ไม่สามารถสร้างคำสั่งชำระเงินได้');
+                if (window.IOSUI && window.IOSUI.toast) {
+                    window.IOSUI.toast(data.error || 'ไม่สามารถสร้างคำสั่งชำระเงินได้', 'danger');
+                }
                 return;
             }
 
@@ -256,7 +374,9 @@
 
             bootstrap.Modal.getOrCreateInstance(document.getElementById('checkoutModal')).show();
         } catch (err) {
-            alert('Network error: ' + err.message);
+            if (window.IOSUI && window.IOSUI.toast) {
+                window.IOSUI.toast('เกิดข้อผิดพลาดการเชื่อมต่อ: ' + err.message, 'danger');
+            }
         }
     }
 </script>

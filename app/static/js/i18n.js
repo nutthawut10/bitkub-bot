@@ -258,7 +258,101 @@
             'admin.users': 'จัดการผู้ใช้',
             'admin.payments': 'รายการชำระเงิน',
             'admin.inbox': 'กล่องข้อความติดต่อ',
-            'admin.settings': 'ตั้งค่าแพลตฟอร์ม & API'
+            'admin.settings': 'ตั้งค่าแพลตฟอร์ม & API',
+
+            // Sidebar Groups, Mobile Tabs & More Sheet
+            'nav.group_overview': 'ภาพรวม',
+            'nav.group_trading': 'การเทรด',
+            'nav.group_account': 'บัญชี',
+            'nav.home': 'หน้าหลัก',
+            'nav.community': 'ชุมชนเทรด',
+            'nav.community_short': 'ชุมชน',
+            'nav.simulation': 'พอร์ตจำลอง',
+            'nav.octobot': 'OctoBot Hub',
+            'nav.wallets': 'กระเป๋าเงิน',
+            'nav.wallets_short': 'กระเป๋า',
+            'nav.my_profile': 'โปรไฟล์ของฉัน',
+            'nav.profile': 'โปรไฟล์',
+            'nav.more': 'เมนู',
+            'nav.more_title': 'เมนูทั้งหมด',
+            'nav.octobot_line': 'OctoBot & LINE OA',
+
+            // Wallets
+            'wallets.title': 'กระเป๋าเงินจัดสรรทุน (Vaults)',
+            'wallets.subtitle': 'แยกเงินทุนตามกลยุทธ์ ป้องกันบอทใช้เงินเกินงบ',
+            'wallets.create_btn': 'สร้างกระเป๋าใหม่',
+            'wallets.transfer_btn': 'โอนเงินระหว่างกระเป๋า',
+            'wallets.total_allocated': 'ยอดจัดสรรรวม',
+
+            // Simulation Studio
+            'sim.studio_title': 'พอร์ตจำลอง (Simulation Studio)',
+            'sim.studio_sub': 'ฝึกเทรดและรันบอทด้วยเงินจำลอง ฿100,000 ราคาจริงจาก Bitkub',
+            'sim.quick_trade': 'เทรดจำลองด่วน',
+            'sim.holdings': 'เหรียญที่ถือครอง',
+            'sim.history': 'ประวัติการเทรดจำลอง',
+            'sim.reset_confirm': 'รีเซ็ตพอร์ตจำลองกลับเป็น ฿100,000 ใช่หรือไม่?',
+
+            // OctoBot & LINE OA
+            'octobot.title': 'OctoBot Hub & LINE OA',
+            'octobot.subtitle': 'ตัวชี้วัดตลาด, TradingView Webhook และ LINE OA Chatbot',
+            'octobot.evaluator': 'ตัวชี้วัดสัญญาณ (Evaluator Matrix)',
+            'octobot.webhooks': 'TradingView Webhooks',
+            'octobot.line_title': 'LINE OA Chatbot & วิเคราะห์เหรียญเด่นตอนเช้า (LLM)',
+            'octobot.line_save': 'บันทึกการตั้งค่า LINE',
+            'octobot.line_test': 'ทดสอบส่ง Flex Menu เข้า LINE',
+            'octobot.line_morning': 'ส่งวิเคราะห์เหรียญเด่นเช้านี้ (LLM)',
+            'octobot.line_rich_menu': 'ติดตั้ง LINE Rich Menu 6 ปุ่ม',
+            'octobot.line_configured': 'ตั้งค่าแล้ว',
+            'octobot.line_pending': 'รอตั้งค่า',
+
+            // Community & Profile
+            'community.title': 'ชุมชนเทรด (Community)',
+            'community.subtitle': 'แชร์ไอเดียเทรด กลยุทธ์ และมุมมองตลาดร่วมกับสมาชิก',
+            'community.composer_ph': 'แชร์ไอเดียเทรด กลยุทธ์ หรือมุมมองตลาด...',
+            'community.post_btn': 'โพสต์',
+            'community.filter_all': 'ทั้งหมด',
+            'community.filter_following': 'กำลังติดตาม',
+            'community.filter_bullish': 'ขาขึ้น 🚀',
+            'community.filter_top': 'ยอดนิยม 🔥',
+            'community.top_traders': 'นักเทรดแอคทีฟ',
+            'community.trending_coins': 'เหรียญที่ถูกพูดถึง',
+            'profile.edit_btn': 'แก้ไขโปรไฟล์',
+            'profile.follow': 'ติดตาม',
+            'profile.following': 'กำลังติดตาม',
+            'profile.followers': 'ผู้ติดตาม',
+            'profile.posts': 'โพสต์',
+            'profile.active_bots': 'บอทที่เปิด',
+            'profile.save_btn': 'บันทึกโปรไฟล์',
+
+            // Onboarding Checklist
+            'onboarding.title': 'เริ่มต้นใช้งานใน 3 ขั้นตอน',
+            'onboarding.subtitle': 'ตั้งค่าครบพร้อมเทรดอัตโนมัติในไม่กี่นาที',
+            'onboarding.step1': 'ทดลองพอร์ตจำลอง ฿100,000',
+            'onboarding.step2': 'เชื่อม Bitkub API หรือ LINE OA',
+            'onboarding.step3': 'แนะนำตัวในชุมชนเทรด',
+            'onboarding.dismiss': 'ซ่อนไว้ก่อน',
+
+            // Referral, Circuit Breaker, Auth & Pricing Extras
+            'settings.circuit_title': 'Global Circuit Breaker (จำกัดขาดทุนรายวัน)',
+            'settings.circuit_desc': 'หยุดคำสั่งซื้ออัตโนมัติเมื่อขาดทุนรวมรายวันเกินเปอร์เซ็นต์ที่กำหนด',
+            'settings.referral_title': 'ชวนเพื่อนรับฟรี +15 วัน',
+            'settings.referral_desc': 'แชร์ลิงก์ให้เพื่อนสมัครสมาชิก รับวันใช้งานฟรีทั้งคู่ทันที',
+            'settings.copy_link': 'คัดลอกลิงก์',
+            'auth.forgot_password': 'ลืมรหัสผ่าน?',
+            'auth.forgot_title': 'รีเซ็ตรหัสผ่าน',
+            'auth.reset_title': 'ตั้งรหัสผ่านใหม่',
+            'auth.referral_code': 'รหัสแนะนำเพื่อน (ไม่บังคับ)',
+            'auth.referral_ph': 'เช่น REF12345 รับฟรี +15 วัน',
+            'auth.preview_disclaimer': 'ตัวอย่างพอร์ตจำลอง',
+            'pricing.compare_title': 'เปรียบเทียบฟีเจอร์แต่ละแพ็กเกจ',
+            'pricing.faq_title': 'คำถามที่พบบ่อย (FAQ)',
+            'pricing.receipt_btn': 'พิมพ์ใบเสร็จ',
+
+            // Common Confirm / Actions
+            'common.confirm': 'ยืนยัน',
+            'common.cancel': 'ยกเลิก',
+            'common.ok': 'ตกลง',
+            'common.delete': 'ลบรายการ'
         },
 
         en: {
@@ -511,7 +605,101 @@
             'admin.users': 'Users',
             'admin.payments': 'Payments',
             'admin.inbox': 'Contact Inbox',
-            'admin.settings': 'Platform Settings'
+            'admin.settings': 'Platform Settings',
+
+            // Sidebar Groups, Mobile Tabs & More Sheet
+            'nav.group_overview': 'Overview',
+            'nav.group_trading': 'Trading',
+            'nav.group_account': 'Account',
+            'nav.home': 'Home',
+            'nav.community': 'Community',
+            'nav.community_short': 'Social',
+            'nav.simulation': 'Sim Studio',
+            'nav.octobot': 'OctoBot Hub',
+            'nav.wallets': 'Wallets',
+            'nav.wallets_short': 'Wallets',
+            'nav.my_profile': 'My Profile',
+            'nav.profile': 'Profile',
+            'nav.more': 'More',
+            'nav.more_title': 'All Menus',
+            'nav.octobot_line': 'OctoBot & LINE OA',
+
+            // Wallets
+            'wallets.title': 'Multi-Wallet Vaults',
+            'wallets.subtitle': 'Allocate capital per strategy and cap bot spending',
+            'wallets.create_btn': 'New Vault',
+            'wallets.transfer_btn': 'Transfer Funds',
+            'wallets.total_allocated': 'Total Allocated',
+
+            // Simulation Studio
+            'sim.studio_title': 'Simulation Studio',
+            'sim.studio_sub': 'Practice trading & run bots with virtual ฿100,000 on live Bitkub prices',
+            'sim.quick_trade': 'Quick Sim Trade',
+            'sim.holdings': 'Sim Holdings',
+            'sim.history': 'Sim Trade History',
+            'sim.reset_confirm': 'Reset simulation wallet back to ฿100,000?',
+
+            // OctoBot & LINE OA
+            'octobot.title': 'OctoBot Hub & LINE OA',
+            'octobot.subtitle': 'Signal evaluators, TradingView Webhooks & LINE OA Chatbot',
+            'octobot.evaluator': 'Evaluator Matrix',
+            'octobot.webhooks': 'TradingView Webhooks',
+            'octobot.line_title': 'LINE OA Chatbot & Morning AI Briefing',
+            'octobot.line_save': 'Save LINE Settings',
+            'octobot.line_test': 'Send Test Flex Menu',
+            'octobot.line_morning': 'Send Morning Briefing Now',
+            'octobot.line_rich_menu': 'Install 6-Tile LINE Rich Menu',
+            'octobot.line_configured': 'Configured',
+            'octobot.line_pending': 'Not Set',
+
+            // Community & Profile
+            'community.title': 'Trading Community',
+            'community.subtitle': 'Share trade ideas, strategies, and market views with members',
+            'community.composer_ph': 'Share a trade idea, strategy, or market view...',
+            'community.post_btn': 'Post',
+            'community.filter_all': 'All',
+            'community.filter_following': 'Following',
+            'community.filter_bullish': 'Bullish 🚀',
+            'community.filter_top': 'Top 🔥',
+            'community.top_traders': 'Top Active Traders',
+            'community.trending_coins': 'Trending Coins',
+            'profile.edit_btn': 'Edit Profile',
+            'profile.follow': 'Follow',
+            'profile.following': 'Following',
+            'profile.followers': 'Followers',
+            'profile.posts': 'Posts',
+            'profile.active_bots': 'Active Bots',
+            'profile.save_btn': 'Save Profile',
+
+            // Onboarding Checklist
+            'onboarding.title': 'Get Started in 3 Steps',
+            'onboarding.subtitle': 'Complete setup for automated trading in minutes',
+            'onboarding.step1': 'Try ฿100,000 Simulation Studio',
+            'onboarding.step2': 'Connect Bitkub API or LINE OA',
+            'onboarding.step3': 'Say hello in the Community',
+            'onboarding.dismiss': 'Dismiss',
+
+            // Referral, Circuit Breaker, Auth & Pricing Extras
+            'settings.circuit_title': 'Global Circuit Breaker (Daily Max Loss)',
+            'settings.circuit_desc': 'Automatically pause live BUY orders if daily realized loss exceeds limit',
+            'settings.referral_title': 'Invite Friends, Get +15 Free Days',
+            'settings.referral_desc': 'Share your invite link — both you and your friend receive +15 bonus days',
+            'settings.copy_link': 'Copy Link',
+            'auth.forgot_password': 'Forgot password?',
+            'auth.forgot_title': 'Reset Password',
+            'auth.reset_title': 'Set New Password',
+            'auth.referral_code': 'Referral Code (Optional)',
+            'auth.referral_ph': 'e.g. REF12345 for +15 free days',
+            'auth.preview_disclaimer': 'Simulated Preview',
+            'pricing.compare_title': 'Compare Plans',
+            'pricing.faq_title': 'Frequently Asked Questions',
+            'pricing.receipt_btn': 'Print Receipt',
+
+            // Common Confirm / Actions
+            'common.confirm': 'Confirm',
+            'common.cancel': 'Cancel',
+            'common.ok': 'OK',
+            'common.delete': 'Delete'
         }
     };
 

@@ -1515,6 +1515,163 @@ class TestLineBotAndMorningBriefing(unittest.TestCase):
             self.assertFalse(run_morning_briefing_if_due(self.app, now_bkk=datetime(2026, 12, 6, 8, 15, tzinfo=bkk)))
             self.assertEqual(m_push.call_count, 1)
 
+    def test_line_safe_fetch_tickers_and_rich_menu_builder(self):
+        from app.line_bot import _safe_fetch_tickers, build_rich_menu_payload, generate_rich_menu_png
+
+        with patch('app.line_bot.BitkubClient.get_ticker', return_value={'THB_BTC': {'last': 2500000.0}}) as m_tk:
+            tk = _safe_fetch_tickers()
+            self.assertTrue(m_tk.called)
+            self.assertEqual(tk['THB_BTC']['last'], 2500000.0)
+
+        rm = build_rich_menu_payload()
+        self.assertEqual(rm['size'], {'width': 2500, 'height': 1686})
+        self.assertEqual(len(rm['areas']), 6)
+        for area in rm['areas']:
+            self.assertLessEqual(len(area['action']['label']), 20)
+
+        png_bytes = generate_rich_menu_png()
+        self.assertTrue(png_bytes.startswith(b'\x89PNG'))
+        self.assertGreater(len(png_bytes), 5000)
+
+    def test_price_alerts_command_and_trigger_cycle(self):
+        from app.line_bot import check_price_alerts_cycle, process_line_command
+        from app.models import PriceAlert, set_platform_setting
+
+        with self.app.app_context():
+            u = db.session.get(User, self.user_id)
+            u.line_user_id = 'U_ALERT_1'
+            db.session.commit()
+            set_platform_setting('line_channel_access_token', 'tok_alert_test', is_secret=True, commit=True)
+
+            with patch('app.line_bot._safe_fetch_tickers', return_value={'THB_BTC': {'last': 2500000.0}}):
+                msgs = process_line_command(text='เตือน BTC 2600000', source_user_id='U_ALERT_1')
+                self.assertEqual(msgs[0]['type'], 'flex')
+
+            alert = PriceAlert.query.filter_by(user_id=self.user_id).first()
+            self.assertIsNotNone(alert)
+            self.assertEqual(alert.symbol, 'BTC_THB')
+            self.assertEqual(alert.direction, 'ABOVE')
+            self.assertFalse(alert.is_triggered)
+
+        with patch('app.line_bot.push_line_messages', return_value={'ok': True, 'status_code': 200}) as m_push:
+            # Below target -> 0 triggered
+            self.assertEqual(check_price_alerts_cycle(self.app, tickers={'THB_BTC': {'last': 2550000.0}}), 0)
+            self.assertEqual(m_push.call_count, 0)
+
+            # Crosses target -> 1 triggered + LINE pushed
+            self.assertEqual(check_price_alerts_cycle(self.app, tickers={'THB_BTC': {'last': 2610000.0}}), 1)
+            self.assertEqual(m_push.call_count, 1)
+
+        with self.app.app_context():
+            self.assertTrue(PriceAlert.query.filter_by(user_id=self.user_id).first().is_triggered)
+
+
+class TestGoalPhaseSecurityRiskAndSaaS(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def test_scheduler_skips_expired_live_bot_but_runs_paper_bot(self):
+        with self.app.app_context():
+            expired_user = User(
+                username='expired_u',
+                plan='TRIAL',
+                plan_expires_at=datetime.utcnow() - timedelta(days=2),
+                is_admin=False,
+            )
+            expired_user.set_password('StrongPass123!')
+            db.session.add(expired_user)
+            db.session.commit()
+
+            live_bot = TradeSettings(user_id=expired_user.id, symbol='BTC_THB', strategy_type='DCA', dca_amount=500.0, is_active=True, paper_mode=False)
+            paper_bot = TradeSettings(user_id=expired_user.id, symbol='ETH_THB', strategy_type='DCA', dca_amount=500.0, is_active=True, paper_mode=True)
+            db.session.add_all([live_bot, paper_bot])
+            db.session.commit()
+            paper_id = paper_bot.id
+
+        called = []
+        with patch('app.scheduler.dispatch_strategy', side_effect=lambda s: called.append(s.id) or True):
+            self.assertTrue(run_strategy_cycle(self.app))
+        self.assertEqual(called, [paper_id])
+
+    def test_global_daily_circuit_breaker_and_real_fill_parsing(self):
+        from app.trading import check_daily_circuit_breaker
+
+        with self.app.app_context():
+            u = User(username='cb_user', daily_max_loss_pct=5.0)
+            u.set_password('StrongPass123!')
+            db.session.add(u)
+            db.session.commit()
+
+            strat = TradeSettings(user_id=u.id, symbol='BTC_THB', strategy_type='DCA', dca_amount=1000.0, is_active=True, paper_mode=False)
+            db.session.add(strat)
+            db.session.commit()
+
+            # Real fill parsing on live BUY before breaker triggers
+            mock_client = MagicMock()
+            mock_client.place_bid.return_value = {'error': 0, 'result': {'amt': 1000.0, 'rec': 0.00099, 'rat': 1010101.0, 'fee': 2.5}}
+            self.assertTrue(execute_order(mock_client, strat, 'BUY', 1000.0, 1000000.0, label='DCA'))
+            t = TradeHistory.query.filter_by(user_id=u.id).first()
+            self.assertAlmostEqual(t.fee, 2.5)
+            self.assertAlmostEqual(t.amount, 0.00099)
+            self.assertAlmostEqual(t.price, 1010101.0)
+
+            # Record a -10% realized live loss today (BUY 10000 -> SELL 9000)
+            db.session.add_all([
+                TradeHistory(user_id=u.id, symbol='ETH_THB', side='BUY', price=1000.0, amount=10.0, cost=10000.0, is_paper=False, strategy_label='RSI', timestamp=datetime.utcnow()),
+                TradeHistory(user_id=u.id, symbol='ETH_THB', side='SELL', price=900.0, amount=10.0, cost=9000.0, is_paper=False, strategy_label='RSI', timestamp=datetime.utcnow()),
+            ])
+            db.session.commit()
+
+            allowed, reason = check_daily_circuit_breaker(u.id)
+            self.assertFalse(allowed)
+            self.assertIn('circuit breaker', reason.lower())
+
+            # Next live BUY must be blocked!
+            mock_client.place_bid.reset_mock()
+            self.assertFalse(execute_order(mock_client, strat, 'BUY', 1000.0, 1000000.0, label='DCA'))
+            self.assertEqual(mock_client.place_bid.call_count, 0)
+
+    def test_referral_signup_grants_15_bonus_days_to_both(self):
+        with self.app.app_context():
+            base_exp = datetime.utcnow() + timedelta(days=30)
+            ref_user = User(username='referrer1', plan='TRIAL', plan_expires_at=base_exp, referral_code='KBREF777')
+            ref_user.set_password('StrongPass123!')
+            db.session.add(ref_user)
+            db.session.commit()
+            ref_id = ref_user.id
+
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_csrf_token'] = 'ref-csrf-123'
+
+        resp = client.post(
+            '/register',
+            data={
+                'csrf_token': 'ref-csrf-123',
+                'username': 'newfriend1',
+                'password': 'StrongPass123!',
+                'confirm_password': 'StrongPass123!',
+                'referral_code': 'KBREF777',
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(resp.status_code, 302)
+
+        with self.app.app_context():
+            new_u = User.query.filter_by(username='newfriend1').first()
+            ref_u = db.session.get(User, ref_id)
+            self.assertIsNotNone(new_u)
+            self.assertEqual(new_u.referred_by_id, ref_id)
+            self.assertGreaterEqual(new_u.plan_days_left, 74)  # 60 + 15 bonus
+            self.assertGreaterEqual((ref_u.plan_expires_at - base_exp).days, 14)  # +15 bonus
+
 
 if __name__ == '__main__':
     unittest.main()

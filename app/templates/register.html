@@ -26,7 +26,10 @@
         <div class="landing-preview-card">
             <div class="landing-preview-header">
                 <div class="min-w-0">
-                    <div style="font-size:0.74rem;font-weight:600;color:var(--ios-text-secondary);letter-spacing:0.02em;">โบนัสเริ่มต้น · SIM STUDIO</div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span style="font-size:0.74rem;font-weight:600;color:var(--ios-text-secondary);letter-spacing:0.02em;">โบนัสเริ่มต้น · SIM STUDIO</span>
+                        <span class="ios-pill" style="font-size:0.64rem;padding:0.1rem 0.48rem;" data-i18n="auth.preview_disclaimer">ตัวอย่างพอร์ตจำลอง</span>
+                    </div>
                     <div class="landing-preview-balance mt-1">฿100,000.00</div>
                 </div>
                 <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
@@ -139,6 +142,16 @@
                         </button>
                     </div>
                     <div class="form-text mt-1" style="font-size:0.74rem;color:var(--ios-text-tertiary);" data-i18n="auth.password_hint">ใช้รหัสผ่านอย่างน้อย 8 ตัวอักษรเพื่อความปลอดภัยสูงสุด</div>
+                </div>
+
+                <div class="mb-4">
+                    <label for="referral_code" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.referral_code">รหัสแนะนำเพื่อน (ไม่บังคับ)</label>
+                    <div class="ios-input-group">
+                        <span class="ios-input-icon" aria-hidden="true">
+                            <i class="fas fa-gift"></i>
+                        </span>
+                        <input type="text" class="ios-input" id="referral_code" name="referral_code" value="{{ request.args.get('ref', '') }}" data-i18n-placeholder="auth.referral_ph" placeholder="เช่น REF12345 รับฟรี +15 วัน" maxlength="24">
+                    </div>
                 </div>
 
                 <button type="submit" class="ios-btn-primary w-100 py-2">

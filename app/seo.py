@@ -10,6 +10,7 @@ PUBLIC_PATHS = [
     ('/register', 'weekly', '0.9'),
     ('/pricing', 'weekly', '0.9'),
     ('/contact', 'monthly', '0.7'),
+    ('/community', 'daily', '0.8'),
 ]
 
 
@@ -22,6 +23,8 @@ def robots_txt():
         'Allow: /register',
         'Allow: /pricing',
         'Allow: /contact',
+        'Allow: /community',
+        'Allow: /u/',
         'Disallow: /admin',
         'Disallow: /api/',
         'Disallow: /dashboard',
@@ -35,6 +38,8 @@ def robots_txt():
 
 @bp.route('/sitemap.xml')
 def sitemap_xml():
+    from app.models import User
+
     base_url = request.url_root.rstrip('/')
     today = datetime.utcnow().strftime('%Y-%m-%d')
     url_entries = []
@@ -47,6 +52,28 @@ def sitemap_xml():
             f'    <priority>{priority}</priority>\n'
             f'  </url>'
         )
+
+    # Dynamically include public member profiles (/u/<username>)
+    try:
+        public_users = (
+            User.query.filter(
+                (User.is_public_profile == True) | (User.is_public_profile == None)  # noqa: E711, E712
+            )
+            .limit(200)
+            .all()
+        )
+        for u in public_users:
+            url_entries.append(
+                f'  <url>\n'
+                f'    <loc>{base_url}/u/{u.username}</loc>\n'
+                f'    <lastmod>{today}</lastmod>\n'
+                f'    <changefreq>weekly</changefreq>\n'
+                f'    <priority>0.6</priority>\n'
+                f'  </url>'
+            )
+    except Exception:
+        pass
+
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'

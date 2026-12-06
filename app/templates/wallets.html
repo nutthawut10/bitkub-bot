@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}กระเป๋าเงิน &amp; จัดสรรวงเงิน — Bitkub Bot{% endblock %}
-{% block page_title %}กระเป๋าเงิน (Vaults){% endblock %}
+{% block page_title %}<span data-i18n="wallets.title">กระเป๋าเงิน (Vaults)</span>{% endblock %}
 
 {% block content %}
 <div class="container-fluid px-0">
@@ -12,7 +12,7 @@
                     <span class="ios-pill bg-primary-subtle text-primary fw-bold" style="font-size:0.7rem;">
                         <i class="fas fa-shield-halved me-1"></i>FUND ISOLATION
                     </span>
-                    <span class="text-secondary small">แยกเงินกระเป๋าหลักออกจากบอทเทรด</span>
+                    <span class="text-secondary small" data-i18n="wallets.subtitle">แยกเงินกระเป๋าหลักออกจากบอทเทรด</span>
                 </div>
                 <div class="fw-bold tabular-nums" style="font-size: clamp(1.7rem, 4vw, 2.4rem); line-height:1.15;">
                     ฿{{ "{:,.2f}".format(summary.total_vault_thb) }}
@@ -127,10 +127,11 @@
                             <i class="fas fa-arrow-right-arrow-left text-primary me-1"></i>โอนย้าย
                         </button>
                         {% if w.wallet_type == 'CUSTOM' %}
-                        <form method="POST" action="{{ url_for('main.wallets_delete', wallet_id=w.id) }}" class="m-0"
-                              onsubmit="return confirm('ลบกระเป๋า {{ w.name }} และโอนเงินคงเหลือกลับกระเป๋าหลัก?');">
+                        <form method="POST" action="{{ url_for('main.wallets_delete', wallet_id=w.id) }}" class="m-0 js-delete-wallet-form"
+                              data-wallet-name="{{ w.name|e }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-2 py-1" title="ลบกระเป๋า">
+                            <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-2 py-1" title="ลบกระเป๋า"
+                                    onclick="confirmDeleteWallet(this)">
                                 <i class="fas fa-trash-alt"></i>
                             </button>
                         </form>
@@ -147,7 +148,7 @@
         <!-- Internal Transfer -->
         <div class="col-12 col-lg-5">
             <div class="ios-card p-3 p-md-4 h-100" id="transferCard">
-                <h6 class="fw-bold mb-1"><i class="fas fa-arrow-right-arrow-left text-primary me-2"></i>โอนย้ายเงินระหว่างกระเป๋า</h6>
+                <h6 class="fw-bold mb-1"><i class="fas fa-arrow-right-arrow-left text-primary me-2"></i><span data-i18n="wallets.transfer_btn">โอนย้ายเงินระหว่างกระเป๋า</span></h6>
                 <small class="text-secondary d-block mb-3">แบ่งเงินจากกระเป๋าหลักไปกระเป๋าเทรด เก็บออม หรือล็อกกำไร</small>
                 <form method="POST" action="{{ url_for('main.wallets_transfer') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -356,6 +357,21 @@
 
 {% block scripts %}
 <script>
+function confirmDeleteWallet(btn) {
+    const form = btn.closest('form');
+    if (!form) return;
+    const wName = form.dataset.walletName || '';
+    if (window.IOSUI && typeof window.IOSUI.confirm === 'function') {
+        window.IOSUI.confirm(
+            'ลบกระเป๋าเงิน',
+            `ต้องการลบกระเป๋า "${wName}" และโอนเงินคงเหลือกลับกระเป๋าหลักใช่หรือไม่?`,
+            () => form.submit(),
+            { danger: true }
+        );
+    } else {
+        form.submit();
+    }
+}
 function prefillDeposit(walletId, name) {
     const sel = document.getElementById('depWallet');
     if (sel) sel.value = String(walletId);

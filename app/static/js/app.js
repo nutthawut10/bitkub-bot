@@ -25,7 +25,7 @@
         // Update theme-color meta tag for iOS status bar
         const metaTheme = document.querySelector('meta[name="theme-color"]');
         if (metaTheme) {
-            metaTheme.setAttribute('content', theme === 'dark' ? '#070b14' : '#f2f4f8');
+            metaTheme.setAttribute('content', theme === 'dark' ? '#0B0D12' : '#F5F6F8');
         }
 
         // Update all theme toggle buttons (desktop + mobile)
@@ -112,14 +112,101 @@
         }, duration);
     }
 
-    // Expose global helper for @app-views scripts
+    // Reusable iOS Confirm Modal (supports callback AND Promise)
+    function confirmModal(title, message, onConfirm, opts) {
+        opts = opts || {};
+        const isDanger = Boolean(opts.danger);
+        const confirmText = opts.confirmText || (window.I18N ? window.I18N.t(isDanger ? 'common.delete' : 'common.confirm') : 'ยืนยัน');
+        const cancelText = opts.cancelText || (window.I18N ? window.I18N.t('common.cancel') : 'ยกเลิก');
+
+        return new Promise((resolve) => {
+            const modalEl = document.getElementById('iosConfirmModal');
+            if (!modalEl || !window.bootstrap || !window.bootstrap.Modal) {
+                const ok = window.confirm(message || title);
+                if (ok && typeof onConfirm === 'function') onConfirm();
+                resolve(ok);
+                return;
+            }
+
+            const titleEl = modalEl.querySelector('#iosConfirmTitle');
+            const bodyEl = modalEl.querySelector('#iosConfirmBody');
+            const okBtn = modalEl.querySelector('#iosConfirmOkBtn');
+            const cancelBtn = modalEl.querySelector('#iosConfirmCancelBtn');
+
+            if (titleEl) titleEl.textContent = title || 'ยืนยันการทำรายการ';
+            if (bodyEl) bodyEl.textContent = message || '';
+            if (okBtn) {
+                okBtn.textContent = confirmText;
+                okBtn.className = isDanger ? 'ios-btn-danger ios-btn-sm px-3' : 'ios-btn-primary ios-btn-sm px-3';
+            }
+            if (cancelBtn) cancelBtn.textContent = cancelText;
+
+            const instance = window.bootstrap.Modal.getOrCreateInstance(modalEl);
+            let settled = false;
+
+            const cleanup = () => {
+                if (okBtn) okBtn.removeEventListener('click', handleOk);
+                modalEl.removeEventListener('hidden.bs.modal', handleHide);
+            };
+
+            const handleOk = () => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                instance.hide();
+                if (typeof onConfirm === 'function') onConfirm();
+                resolve(true);
+            };
+
+            const handleHide = () => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                resolve(false);
+            };
+
+            if (okBtn) okBtn.addEventListener('click', handleOk);
+            modalEl.addEventListener('hidden.bs.modal', handleHide);
+            instance.show();
+        });
+    }
+
+    // Mobile iOS More Bottom Sheet Drawer (#iosMoreSheet)
+    function openMoreSheet() {
+        const sheet = document.getElementById('iosMoreSheet');
+        const backdrop = document.getElementById('iosMoreBackdrop');
+        if (!sheet || !backdrop) return;
+        backdrop.classList.add('open');
+        sheet.classList.add('open');
+        sheet.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+        const tabBtn = document.querySelector('[data-tab="more"]');
+        if (tabBtn) tabBtn.setAttribute('aria-expanded', 'true');
+    }
+
+    function closeMoreSheet() {
+        const sheet = document.getElementById('iosMoreSheet');
+        const backdrop = document.getElementById('iosMoreBackdrop');
+        if (!sheet || !backdrop) return;
+        backdrop.classList.remove('open');
+        sheet.classList.remove('open');
+        sheet.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = '';
+        const tabBtn = document.querySelector('[data-tab="more"]');
+        if (tabBtn) tabBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    // Expose global helper for templates & modules
     window.IOSUI = {
         getTheme: () => document.documentElement.getAttribute('data-bs-theme') || getPreferredTheme(),
         setTheme: applyTheme,
         toggleTheme,
         getChartPalette,
         formatTHB,
-        toast: showToast
+        toast: showToast,
+        confirm: confirmModal,
+        openMoreSheet,
+        closeMoreSheet
     };
 
     document.addEventListener('DOMContentLoaded', function () {
@@ -184,6 +271,25 @@
                 }
             });
         }
+        // Bind Mobile More Bottom Sheet Drawer triggers
+        document.querySelectorAll('[data-open-more-sheet]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                const sheet = document.getElementById('iosMoreSheet');
+                if (sheet && sheet.classList.contains('open')) {
+                    closeMoreSheet();
+                } else {
+                    openMoreSheet();
+                }
+            });
+        });
+        document.querySelectorAll('[data-close-more-sheet]').forEach((btn) => {
+            btn.addEventListener('click', closeMoreSheet);
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeMoreSheet();
+        });
+
         // Native App Zoom Lock (prevent pinch-to-zoom, Ctrl+wheel zoom, and double-tap zoom)
         document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
         document.addEventListener('gesturechange', function (e) { e.preventDefault(); }, { passive: false });

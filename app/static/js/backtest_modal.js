@@ -933,4 +933,17 @@
       runBacktest();
     },
   };
+
+  window.addEventListener('langchange', function () {
+    if (!modalEl) return;
+    var th = isTH();
+    var sub = document.getElementById('btSubtitle');
+    if (sub) {
+      sub.textContent = currentCtx.strategyId
+        ? (th ? 'วิเคราะห์ Backtest ย้อนหลัง • Forward Test ตลาดสด • เทียบ 9 กลยุทธ์' : 'Historical Backtest • Live Forward Test • 9-Strategy Comparison')
+        : (th ? 'จำลองผลกำไรขาดทุนจากราคาจริงย้อนหลังบน Bitkub เพื่อช่วยตัดสินใจ' : 'Simulate PnL on real Bitkub history before creating the bot');
+    }
+    var runBtn = document.getElementById('btRunBtn');
+    if (runBtn) runBtn.innerHTML = '<i class="fas fa-play me-1"></i>' + (th ? 'รันใหม่' : 'Run');
+  });
 })();

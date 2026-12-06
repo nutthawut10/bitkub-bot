@@ -14,19 +14,23 @@ import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import io
 import json
 import logging
+import os
 import re
+import threading
 from urllib.parse import parse_qs
 
 import requests
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_login import current_user, login_required
 
 from app import db
 from app.bitkub_client import BitkubClient
 from app.llm_trader import DEFAULT_GROQ_MODEL, FALLBACK_GROQ_MODELS, GROQ_API_URL, _resolve_groq_api_key
 from app.models import (
+    PriceAlert,
     TradeSettings,
     User,
     get_platform_setting,
@@ -49,6 +53,9 @@ bp = Blueprint('line_bot', __name__)
 
 LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply'
 LINE_PUSH_URL = 'https://api.line.me/v2/bot/message/push'
+LINE_RICHMENU_URL = 'https://api.line.me/v2/bot/richmenu'
+LINE_RICHMENU_DATA_URL = 'https://api-data.line.me/v2/bot/richmenu'
+LINE_RICHMENU_DEFAULT_URL = 'https://api.line.me/v2/bot/user/all/richmenu'
 LINE_API_TIMEOUT = 12
 WEB_BASE_URL = 'https://dca.que-home.com'
 WEBHOOK_PUBLIC_URL = f'{WEB_BASE_URL}/api/line/webhook'
@@ -295,10 +302,25 @@ def _wrap_flex(alt_text: str, contents: dict, with_quick_reply: bool = True) -> 
 
 def _safe_fetch_tickers() -> dict:
     try:
-        data = BitkubClient.get_ticker()
+        data = BitkubClient('', '').get_ticker()
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
+
+
+def _resolve_ticker_price_local(tickers: dict, symbol: str) -> float:
+    if not isinstance(tickers, dict) or 'error' in tickers:
+        return 0.0
+    sym = to_order_symbol(symbol)
+    base = sym.split('_')[0] if '_' in sym else sym
+    for key in (sym, f'THB_{base}', f'{base}_THB'):
+        item = tickers.get(key)
+        if isinstance(item, dict):
+            try:
+                return float(item.get('last', 0) or 0)
+            except (TypeError, ValueError):
+                return 0.0
+    return 0.0
 
 
 # ==========================================
@@ -1348,14 +1370,262 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
         note = f'{"เปิดใช้งาน" if bot.is_active else "หยุดทำงาน"}บอท #{bot.id} แล้ว'
         return [build_bot_status_flex(bot, action_note=note)]
 
+    # Price Alert command: "เตือน BTC 2000000" or "alert ETH 95000"
+    m_alert = re.match(r'^(?:เตือน|alert)\s+([A-Za-z0-9_]{2,16})\s+([0-9][0-9,\.]*)$', raw, re.IGNORECASE)
+    if m_alert:
+        coin = m_alert.group(1).strip().upper()
+        sym = to_order_symbol(coin if '_' in coin else f'{coin}_THB')
+        try:
+            target_px = float(m_alert.group(2).replace(',', ''))
+        except ValueError:
+            return [_text_msg('รูปแบบราคาไม่ถูกต้อง ตัวอย่าง: เตือน BTC 2000000')]
+        if target_px <= 0:
+            return [_text_msg('ราคาเป้าหมายต้องมากกว่า 0 บาท')]
+
+        tk = _safe_fetch_tickers()
+        live_px = _resolve_ticker_price_local(tk, sym)
+        direction = 'ABOVE' if (live_px <= 0 or target_px >= live_px) else 'BELOW'
+
+        alert = PriceAlert(
+            user_id=user.id,
+            symbol=sym,
+            target_price=target_px,
+            direction=direction,
+            is_triggered=False,
+            created_at=datetime.utcnow(),
+        )
+        db.session.add(alert)
+        db.session.commit()
+        return [build_price_alert_confirm_flex(alert, live_px)]
+
+    # List active Price Alerts
+    if low in ('รายการเตือน', 'alerts', 'ดูเตือน', 'แจ้งเตือนราคา'):
+        active_alerts = (
+            PriceAlert.query.filter_by(user_id=user.id, is_triggered=False)
+            .order_by(PriceAlert.created_at.desc())
+            .limit(10)
+            .all()
+        )
+        return [build_price_alerts_list_flex(active_alerts)]
+
     # Natural language fallback via Groq LLM
     answer = _ask_groq_chat_assistant(raw)
     return [_text_msg(answer)]
 
 
+def build_price_alert_confirm_flex(alert: PriceAlert, live_price: float = 0.0) -> dict:
+    dir_txt = 'ราคาทะลุขึ้น ≥' if alert.direction == 'ABOVE' else 'ราคาหลุดลง ≤'
+    accent = '#16A34A' if alert.direction == 'ABOVE' else '#DC2626'
+    bubble = {
+        'type': 'bubble',
+        'body': {
+            'type': 'box',
+            'layout': 'vertical',
+            'paddingAll': '16px',
+            'spacing': 'sm',
+            'contents': [
+                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': accent, 'cornerRadius': '4px', 'contents': []},
+                {'type': 'text', 'text': f'ตั้งเตือนราคา #{alert.id} สำเร็จ', 'weight': 'bold', 'size': 'md', 'color': '#0F172A', 'margin': 'md'},
+                _sep('sm'),
+                _kv_row('เหรียญ', alert.symbol, '#0F172A'),
+                _kv_row('เงื่อนไข', f'{dir_txt} {_fmt_thb(alert.target_price)}', accent),
+                _kv_row('ราคาปัจจุบัน', _fmt_thb(live_price) if live_price > 0 else '-', '#64748B', bold=False),
+            ],
+        },
+        'footer': {
+            'type': 'box',
+            'layout': 'vertical',
+            'paddingAll': '12px',
+            'contents': [
+                {
+                    'type': 'button',
+                    'style': 'secondary',
+                    'height': 'sm',
+                    'action': {'type': 'message', 'label': 'ดูรายการเตือนทั้งหมด', 'text': 'รายการเตือน'},
+                }
+            ],
+        },
+    }
+    return _wrap_flex(f'ตั้งเตือน {alert.symbol} {dir_txt} {_fmt_thb(alert.target_price)}', bubble)
+
+
+def build_price_alerts_list_flex(alerts: list) -> dict:
+    if not alerts:
+        return _text_msg('ยังไม่มีรายการเตือนราคาที่เปิดอยู่\nพิมพ์ตัวอย่าง: เตือน BTC 2000000')
+    rows = []
+    for a in alerts[:8]:
+        arrow = '↑ ≥' if a.direction == 'ABOVE' else '↓ ≤'
+        col = '#16A34A' if a.direction == 'ABOVE' else '#DC2626'
+        rows.append(_kv_row(f'#{a.id} {a.symbol}', f'{arrow} {_fmt_thb(a.target_price)}', col))
+    bubble = {
+        'type': 'bubble',
+        'body': {
+            'type': 'box',
+            'layout': 'vertical',
+            'paddingAll': '16px',
+            'spacing': 'sm',
+            'contents': [
+                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': '#007AFF', 'cornerRadius': '4px', 'contents': []},
+                {'type': 'text', 'text': f'รายการเตือนราคา ({len(alerts)})', 'weight': 'bold', 'size': 'md', 'color': '#0F172A', 'margin': 'md'},
+                _sep('sm'),
+                *rows,
+            ],
+        },
+    }
+    return _wrap_flex(f'รายการเตือนราคา ({len(alerts)} รายการ)', bubble)
+
+
+def build_price_alert_triggered_flex(alert: PriceAlert, current_price: float) -> dict:
+    dir_txt = 'ทะลุเป้าหมายขึ้น' if alert.direction == 'ABOVE' else 'หลุดเป้าหมายลง'
+    accent = '#16A34A' if alert.direction == 'ABOVE' else '#DC2626'
+    bubble = {
+        'type': 'bubble',
+        'body': {
+            'type': 'box',
+            'layout': 'vertical',
+            'paddingAll': '16px',
+            'spacing': 'sm',
+            'contents': [
+                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': accent, 'cornerRadius': '4px', 'contents': []},
+                {'type': 'text', 'text': f'แจ้งเตือนราคา: {alert.symbol}', 'weight': 'bold', 'size': 'lg', 'color': '#0F172A', 'margin': 'md'},
+                {'type': 'text', 'text': f'ราคา{dir_txt}ที่คุณตั้งไว้แล้ว!', 'size': 'xs', 'color': '#64748B'},
+                _sep('sm'),
+                _kv_row('ราคาเป้าหมาย', _fmt_thb(alert.target_price), '#0F172A', bold=False),
+                _kv_row('ราคาล่าสุด', _fmt_thb(current_price), accent),
+            ],
+        },
+        'footer': {
+            'type': 'box',
+            'layout': 'horizontal',
+            'spacing': 'sm',
+            'paddingAll': '12px',
+            'contents': [
+                {
+                    'type': 'button',
+                    'style': 'primary',
+                    'color': '#5856D6',
+                    'height': 'sm',
+                    'action': {'type': 'postback', 'label': 'วิเคราะห์ AI', 'data': f'action=ai&symbol={alert.symbol}', 'displayText': f'วิเคราะห์ {alert.symbol.split("_")[0]}'},
+                },
+                {
+                    'type': 'button',
+                    'style': 'secondary',
+                    'height': 'sm',
+                    'action': {'type': 'uri', 'label': 'เปิดเว็บ', 'uri': f'{WEB_BASE_URL}/bot'},
+                },
+            ],
+        },
+    }
+    return _wrap_flex(f'แจ้งเตือนราคา {alert.symbol}: {_fmt_thb(current_price)}', bubble)
+
+
+def build_trade_receipt_flex(symbol: str, side: str, price: float, amount: float, cost: float, is_paper: bool, label: str) -> dict:
+    side_u = str(side or 'BUY').upper()
+    accent = '#16A34A' if side_u == 'BUY' else '#DC2626'
+    mode_txt = 'SIM (พอร์ตจำลอง)' if is_paper else 'LIVE (Bitkub จริง)'
+    now_str = datetime.now(BKK_TZ).strftime('%d/%m %H:%M น.')
+    bubble = {
+        'type': 'bubble',
+        'body': {
+            'type': 'box',
+            'layout': 'vertical',
+            'paddingAll': '16px',
+            'spacing': 'xs',
+            'contents': [
+                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': accent, 'cornerRadius': '4px', 'contents': []},
+                {
+                    'type': 'box',
+                    'layout': 'horizontal',
+                    'margin': 'md',
+                    'alignItems': 'center',
+                    'contents': [
+                        {'type': 'text', 'text': f'{side_u} {symbol}', 'weight': 'bold', 'size': 'lg', 'color': '#0F172A', 'flex': 1},
+                        _pill('SIM' if is_paper else 'LIVE', bg='#EEF2FF' if is_paper else '#FEF2F2', fg='#4F46E5' if is_paper else '#DC2626'),
+                    ],
+                },
+                {'type': 'text', 'text': f'{label} • {now_str}', 'size': 'xxs', 'color': '#64748B'},
+                _sep('sm'),
+                _kv_row('ราคาที่จับคู่', _fmt_thb(price), '#0F172A'),
+                _kv_row('จำนวนเหรียญ', f'{float(amount or 0):.6f}', '#0F172A', bold=False),
+                _kv_row('มูลค่ารวม', _fmt_thb(cost), accent),
+                _kv_row('โหมด', mode_txt, '#64748B', bold=False),
+            ],
+        },
+    }
+    return _wrap_flex(f'[{ "SIM" if is_paper else "LIVE" }] {side_u} {symbol} {_fmt_thb(cost)} @ {_fmt_thb(price)}', bubble)
+
+
+def notify_trade_execution(user_id, symbol: str, side: str, price: float, amount: float, cost: float, is_paper: bool, label: str):
+    """Asynchronously push a real-time trade receipt Flex Card to the user's LINE OA."""
+    try:
+        if current_app.config.get('TESTING', False):
+            return False
+        user = db.session.get(User, user_id) if user_id else None
+        target_uid = (getattr(user, 'line_user_id', '') or '').strip() if user else ''
+        if not target_uid:
+            return False
+        token = get_platform_setting('line_channel_access_token', '').strip()
+        if not token:
+            return False
+        flex_msg = build_trade_receipt_flex(symbol, side, price, amount, cost, is_paper, label)
+
+        def _send():
+            push_line_messages(target_uid, [flex_msg], access_token=token)
+
+        threading.Thread(target=_send, daemon=True).start()
+        return True
+    except Exception:
+        return False
+
+
 # ==========================================
 # WEBHOOK ENDPOINT (CSRF-EXEMPT, HMAC-VERIFIED)
 # ==========================================
+
+def _dispatch_line_events(app_obj, events: list):
+    with app_obj.app_context():
+        for ev in events:
+            if not isinstance(ev, dict):
+                continue
+            ev_type = ev.get('type')
+            reply_token = ev.get('replyToken', '')
+            source = ev.get('source') or {}
+            source_uid = str(source.get('userId') or '').strip()
+
+            if source_uid and not get_platform_setting('line_default_user_id', ''):
+                try:
+                    set_platform_setting('line_default_user_id', source_uid, is_secret=False, commit=True)
+                except Exception:
+                    pass
+
+            try:
+                messages = []
+                if ev_type == 'message':
+                    msg_obj = ev.get('message') or {}
+                    if msg_obj.get('type') == 'text':
+                        messages = process_line_command(
+                            text=msg_obj.get('text', ''),
+                            source_user_id=source_uid,
+                        )
+                elif ev_type == 'postback':
+                    pb = ev.get('postback') or {}
+                    messages = process_line_command(
+                        postback_data=pb.get('data', ''),
+                        source_user_id=source_uid,
+                    )
+                elif ev_type == 'follow':
+                    user = _resolve_user_for_line(source_uid)
+                    messages = [build_menu_flex(user)]
+
+                if messages and reply_token:
+                    reply_line_messages(reply_token, messages)
+            except Exception as exc:
+                logger.error('Error handling LINE event %s: %s', ev_type, exc)
+                try:
+                    db.session.rollback()
+                except Exception:
+                    pass
+
 
 @bp.route('/api/line/webhook', methods=['POST'])
 def line_webhook():
@@ -1373,48 +1643,12 @@ def line_webhook():
     if not events:
         return jsonify({'ok': True}), 200
 
-    for ev in events:
-        if not isinstance(ev, dict):
-            continue
-        ev_type = ev.get('type')
-        reply_token = ev.get('replyToken', '')
-        source = ev.get('source') or {}
-        source_uid = str(source.get('userId') or '').strip()
-
-        # Auto-capture default LINE user ID if not set yet
-        if source_uid and not get_platform_setting('line_default_user_id', ''):
-            try:
-                set_platform_setting('line_default_user_id', source_uid, is_secret=False, commit=True)
-            except Exception:
-                pass
-
-        try:
-            messages = []
-            if ev_type == 'message':
-                msg_obj = ev.get('message') or {}
-                if msg_obj.get('type') == 'text':
-                    messages = process_line_command(
-                        text=msg_obj.get('text', ''),
-                        source_user_id=source_uid,
-                    )
-            elif ev_type == 'postback':
-                pb = ev.get('postback') or {}
-                messages = process_line_command(
-                    postback_data=pb.get('data', ''),
-                    source_user_id=source_uid,
-                )
-            elif ev_type == 'follow':
-                user = _resolve_user_for_line(source_uid)
-                messages = [build_menu_flex(user)]
-
-            if messages and reply_token:
-                reply_line_messages(reply_token, messages)
-        except Exception as exc:
-            logger.error('Error handling LINE event %s: %s', ev_type, exc)
-            try:
-                db.session.rollback()
-            except Exception:
-                pass
+    app_obj = current_app._get_current_object()
+    if app_obj.config.get('TESTING', False):
+        _dispatch_line_events(app_obj, events)
+    else:
+        # Return 200 OK immediately so LINE never times out during Groq LLM / Bitkub calls
+        threading.Thread(target=_dispatch_line_events, args=(app_obj, events), daemon=True).start()
 
     return jsonify({'ok': True}), 200
 
@@ -1484,6 +1718,256 @@ def api_line_send_morning():
     res = push_line_messages(target, [msg])
     res['target_user_id'] = target
     return jsonify(res), 200 if res.get('ok') else 400
+
+
+# ==========================================
+# LINE RICH MENU BUILDER & INSTALLER (2500x1686)
+# ==========================================
+
+def build_rich_menu_payload() -> dict:
+    """Build 6-tile (3x2) 2500x1686 LINE Rich Menu JSON payload."""
+    w1, w2, w3 = 833, 834, 833
+    h1, h2 = 843, 843
+    return {
+        'size': {'width': 2500, 'height': 1686},
+        'selected': True,
+        'name': 'Bitkub Bot Flagship Menu',
+        'chatBarText': 'เมนู Bitkub Bot',
+        'areas': [
+            {
+                'bounds': {'x': 0, 'y': 0, 'width': w1, 'height': h1},
+                'action': {'type': 'postback', 'label': 'สรุปพอร์ต', 'data': 'action=portfolio', 'displayText': 'พอร์ต'},
+            },
+            {
+                'bounds': {'x': w1, 'y': 0, 'width': w2, 'height': h1},
+                'action': {'type': 'postback', 'label': 'มอนิเตอร์บอท', 'data': 'action=bots', 'displayText': 'บอท'},
+            },
+            {
+                'bounds': {'x': w1 + w2, 'y': 0, 'width': w3, 'height': h1},
+                'action': {'type': 'postback', 'label': 'เหรียญเด่น AI', 'data': 'action=morning', 'displayText': 'เด่น'},
+            },
+            {
+                'bounds': {'x': 0, 'y': h1, 'width': w1, 'height': h2},
+                'action': {'type': 'postback', 'label': 'วิเคราะห์ BTC', 'data': 'action=ai&symbol=BTC_THB', 'displayText': 'วิเคราะห์ BTC'},
+            },
+            {
+                'bounds': {'x': w1, 'y': h1, 'width': w2, 'height': h2},
+                'action': {'type': 'postback', 'label': 'พอร์ตจำลอง', 'data': 'action=sim', 'displayText': 'จำลอง'},
+            },
+            {
+                'bounds': {'x': w1 + w2, 'y': h1, 'width': w3, 'height': h2},
+                'action': {'type': 'uri', 'label': 'เปิดแดชบอร์ด', 'uri': f'{WEB_BASE_URL}/dashboard'},
+            },
+        ],
+    }
+
+
+def _load_rich_menu_font(size: int, bold: bool = False):
+    from PIL import ImageFont
+    candidates = [
+        'C:/Windows/Fonts/LeelawUI.ttf',
+        'C:/Windows/Fonts/leelawdb.ttf' if bold else 'C:/Windows/Fonts/leelawui.ttf',
+        'C:/Windows/Fonts/tahomabd.ttf' if bold else 'C:/Windows/Fonts/tahoma.ttf',
+        'C:/Windows/Fonts/segoeuib.ttf' if bold else 'C:/Windows/Fonts/segoeui.ttf',
+        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size=size)
+            except Exception:
+                continue
+    return ImageFont.load_default()
+
+
+def generate_rich_menu_png() -> bytes:
+    """Generate a crisp 2500x1686 6-tile Rich Menu PNG in dark-slate / iOS-blue aesthetic."""
+    from PIL import Image, ImageDraw
+
+    W, H = 2500, 1686
+    img = Image.new('RGB', (W, H), '#0B1120')
+    draw = ImageDraw.Draw(img)
+
+    tiles = [
+        (0, 0, 833, 843, '#0F172A', '#007AFF', 'PORTFOLIO', 'สรุปพอร์ต', 'ดูยอดเงินจริง + Sim + PnL'),
+        (833, 0, 1667, 843, '#0F172A', '#16A34A', 'BOT MONITOR', 'มอนิเตอร์บอท', 'เปิด/ปิดบอททันทีจาก LINE'),
+        (1667, 0, 2500, 843, '#0F172A', '#5856D6', 'MORNING AI', 'เหรียญเด่น AI', 'คัด 3 เหรียญเด่นประจำวัน'),
+        (0, 843, 833, 1686, '#111827', '#F59E0B', 'GROQ LLM', 'วิเคราะห์ BTC', 'สัญญาณ BUY / SELL + SL/TP'),
+        (833, 843, 1667, 1686, '#111827', '#0EA5E9', 'SIM STUDIO', 'พอร์ตจำลอง', 'เงินจำลอง ฿100,000 ราคาจริง'),
+        (1667, 843, 2500, 1686, '#007AFF', '#FFFFFF', 'WEB APP', 'เปิดเว็บพอร์ต', 'dca.que-home.com'),
+    ]
+
+    f_tag = _load_rich_menu_font(44, bold=True)
+    f_title = _load_rich_menu_font(86, bold=True)
+    f_sub = _load_rich_menu_font(46, bold=False)
+
+    pad = 24
+    for x0, y0, x1, y1, bg, accent, tag, title, sub in tiles:
+        draw.rounded_rectangle([x0 + pad, y0 + pad, x1 - pad, y1 - pad], radius=44, fill=bg, outline='#1E293B', width=4)
+        # Top accent bar
+        draw.rounded_rectangle([x0 + 70, y0 + 80, x0 + 230, y0 + 98], radius=9, fill=accent)
+        tag_col = '#E0F2FE' if bg == '#007AFF' else accent
+        sub_col = '#E2E8F0' if bg == '#007AFF' else '#94A3B8'
+        draw.text((x0 + 70, y0 + 135), tag, fill=tag_col, font=f_tag)
+        draw.text((x0 + 70, y0 + 250), title, fill='#FFFFFF', font=f_title)
+        draw.text((x0 + 70, y0 + 400), sub, fill=sub_col, font=f_sub)
+
+    buf = io.BytesIO()
+    img.save(buf, format='PNG', optimize=True)
+    return buf.getvalue()
+
+
+def install_line_rich_menu(access_token: str = None) -> dict:
+    """Create, upload PNG image, and set the 6-tile Rich Menu as default for all LINE OA users."""
+    token = (access_token or get_platform_setting('line_channel_access_token', '')).strip()
+    if not token:
+        return {'ok': False, 'error': 'ยังไม่ได้ตั้งค่า LINE Channel Access Token'}
+
+    headers_json = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+    try:
+        # 1. Create Rich Menu metadata
+        r1 = requests.post(LINE_RICHMENU_URL, headers=headers_json, json=build_rich_menu_payload(), timeout=15)
+        if r1.status_code != 200:
+            return {'ok': False, 'step': 'create', 'status_code': r1.status_code, 'error': r1.text[:240]}
+        rich_menu_id = (r1.json() or {}).get('richMenuId', '')
+        if not rich_menu_id:
+            return {'ok': False, 'step': 'create', 'error': 'Missing richMenuId in LINE response'}
+
+        # 2. Upload 2500x1686 PNG
+        png_bytes = generate_rich_menu_png()
+        r2 = requests.post(
+            f'{LINE_RICHMENU_DATA_URL}/{rich_menu_id}/content',
+            headers={'Authorization': f'Bearer {token}', 'Content-Type': 'image/png'},
+            data=png_bytes,
+            timeout=20,
+        )
+        if r2.status_code != 200:
+            return {'ok': False, 'step': 'upload_image', 'status_code': r2.status_code, 'error': r2.text[:240]}
+
+        # 3. Set as default Rich Menu for all users
+        r3 = requests.post(
+            f'{LINE_RICHMENU_DEFAULT_URL}/{rich_menu_id}',
+            headers={'Authorization': f'Bearer {token}'},
+            timeout=15,
+        )
+        if r3.status_code != 200:
+            return {'ok': False, 'step': 'set_default', 'status_code': r3.status_code, 'error': r3.text[:240]}
+
+        set_platform_setting('line_rich_menu_id', rich_menu_id, is_secret=False, commit=True)
+        return {'ok': True, 'rich_menu_id': rich_menu_id}
+    except Exception as exc:
+        logger.warning('LINE Rich Menu install failed: %s', exc)
+        return {'ok': False, 'error': str(exc)}
+
+
+@bp.route('/api/line/rich-menu/install', methods=['POST'])
+@login_required
+def api_line_install_rich_menu():
+    res = install_line_rich_menu()
+    return jsonify(res), 200 if res.get('ok') else 400
+
+
+# ==========================================
+# DAILY EVENING PNL SUMMARY & PRICE ALERTS SCHEDULER JOBS
+# ==========================================
+
+def run_evening_pnl_if_due(app, now_bkk: datetime = None) -> bool:
+    """Push Daily Evening PnL Summary at 21:00 Asia/Bangkok (once per day)."""
+    with app.app_context():
+        try:
+            if not _parse_bool(get_platform_setting('line_morning_enabled', '1'), default=True):
+                return False
+            token = get_platform_setting('line_channel_access_token', '').strip()
+            if not token:
+                return False
+
+            now_local = now_bkk if now_bkk is not None else datetime.now(BKK_TZ)
+            today_str = now_local.strftime('%Y-%m-%d')
+            if get_platform_setting('line_last_evening_date', '') == today_str:
+                return False
+            if now_local.strftime('%H:%M') < '21:00':
+                return False
+
+            tk = _safe_fetch_tickers()
+            users = User.query.filter(User.line_user_id != '').all()
+            sent_any = False
+            sent_ids = set()
+            for u in users:
+                uid = (u.line_user_id or '').strip()
+                if not uid or uid in sent_ids:
+                    continue
+                msg = build_portfolio_flex(u, tickers=tk)
+                r = push_line_messages(uid, [msg], access_token=token)
+                if r.get('ok'):
+                    sent_any = True
+                    sent_ids.add(uid)
+
+            default_uid = get_platform_setting('line_default_user_id', '').strip()
+            if default_uid and default_uid not in sent_ids:
+                owner = User.query.filter_by(is_admin=True).first() or db.session.get(User, 1)
+                if owner:
+                    msg = build_portfolio_flex(owner, tickers=tk)
+                    r = push_line_messages(default_uid, [msg], access_token=token)
+                    if r.get('ok'):
+                        sent_any = True
+
+            if sent_any:
+                set_platform_setting('line_last_evening_date', today_str, is_secret=False, commit=True)
+            return sent_any
+        except Exception as exc:
+            logger.error('Evening LINE PnL scheduler error: %s', exc)
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+            return False
+
+
+def check_price_alerts_cycle(app, tickers: dict = None) -> int:
+    """Check active PriceAlert rows against live Bitkub prices and push LINE alerts when crossed."""
+    with app.app_context():
+        try:
+            active = PriceAlert.query.filter_by(is_triggered=False).all()
+            if not active:
+                return 0
+            tk = tickers if isinstance(tickers, dict) else _safe_fetch_tickers()
+            if not tk or 'error' in tk:
+                return 0
+
+            token = get_platform_setting('line_channel_access_token', '').strip()
+            default_uid = get_platform_setting('line_default_user_id', '').strip()
+            triggered_count = 0
+
+            for alert in active:
+                px = _resolve_ticker_price_local(tk, alert.symbol)
+                if px <= 0:
+                    continue
+                hit = (
+                    (alert.direction == 'ABOVE' and px >= alert.target_price)
+                    or (alert.direction == 'BELOW' and px <= alert.target_price)
+                )
+                if not hit:
+                    continue
+
+                alert.is_triggered = True
+                alert.triggered_at = datetime.utcnow()
+                triggered_count += 1
+
+                user = db.session.get(User, alert.user_id)
+                target_uid = ((getattr(user, 'line_user_id', '') or '').strip() if user else '') or default_uid
+                if token and target_uid:
+                    push_line_messages(target_uid, [build_price_alert_triggered_flex(alert, px)], access_token=token)
+
+            if triggered_count > 0:
+                db.session.commit()
+            return triggered_count
+        except Exception as exc:
+            logger.error('PriceAlert scheduler error: %s', exc)
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+            return 0
 
 
 # ==========================================

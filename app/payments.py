@@ -8,9 +8,10 @@ import secrets
 from datetime import datetime, timedelta
 
 from flask import Blueprint, jsonify, request
+import requests
 
 from app import db
-from app.models import PaymentOrder, get_platform_setting
+from app.models import PaymentOrder, get_platform_setting, log_audit_event
 
 bp = Blueprint('payments', __name__)
 
@@ -156,7 +157,48 @@ def activate_order_payment(order: PaymentOrder, raw_payload: str = '', slip_ref:
         user.plan_expires_at = base_dt + timedelta(days=days)
 
     db.session.commit()
+    log_audit_event(user.id, 'PLAN_UPGRADE', f'plan={code} order={order.order_ref}', '')
     return True
+
+
+def verify_slip_with_slipok(order: PaymentOrder, slip_ref: str) -> dict:
+    """
+    Verify a Thai PromptPay transfer slip via SlipOK API (when configured in PlatformSetting).
+    Auto-activates the order on verified amount match.
+    """
+    if order is None:
+        return {'ok': False, 'error': 'Order not found'}
+    if order.status == 'PAID':
+        return {'ok': True, 'already_paid': True}
+
+    api_key = get_platform_setting('slipok_api_key', '').strip()
+    branch_id = get_platform_setting('slipok_branch_id', '').strip()
+    if not api_key or not branch_id:
+        return {'ok': False, 'configured': False, 'error': 'SlipOK API is not configured'}
+
+    clean_ref = str(slip_ref or '').strip()
+    if not clean_ref:
+        return {'ok': False, 'error': 'slip_ref / QR data is required'}
+
+    try:
+        resp = requests.post(
+            f'https://api.slipok.com/api/line/apikey/{branch_id}',
+            headers={'x-authorization': api_key, 'Content-Type': 'application/json'},
+            json={'data': clean_ref, 'amount': float(order.amount_thb), 'log': True},
+            timeout=12,
+        )
+        body = resp.json() if resp.headers.get('content-type', '').startswith('application/json') else {}
+        if resp.status_code == 200 and body.get('success') is True:
+            slip_data = body.get('data') or {}
+            verified_amt = float(slip_data.get('amount', 0) or 0)
+            if verified_amt + 0.01 >= float(order.amount_thb):
+                trans_ref = str(slip_data.get('transRef') or clean_ref)[:128]
+                activate_order_payment(order, raw_payload=json.dumps(body, ensure_ascii=False), slip_ref=trans_ref)
+                return {'ok': True, 'verified_amount': verified_amt, 'trans_ref': trans_ref}
+            return {'ok': False, 'error': f'Amount mismatch: got {verified_amt}, expected {order.amount_thb}'}
+        return {'ok': False, 'error': body.get('message') or f'SlipOK HTTP {resp.status_code}'}
+    except Exception as exc:
+        return {'ok': False, 'error': str(exc)}
 
 
 @bp.route('/api/payments/webhook', methods=['POST'])

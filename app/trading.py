@@ -577,7 +577,7 @@ def get_available_balances(client, symbol):
     return thb_avail, asset_avail
 
 
-def log_trade(strategy, side, price, amount, cost, label=None, symbol_override=None, ai_reason=''):
+def log_trade(strategy, side, price, amount, cost, label=None, symbol_override=None, ai_reason='', fee=0.0):
     """Persist a trade record safely; rolls back session on error."""
     try:
         price_f = _safe_float(price, 0.0)
@@ -602,6 +602,7 @@ def log_trade(strategy, side, price, amount, cost, label=None, symbol_override=N
             price=price_f,
             amount=final_amount,
             cost=cost_f,
+            fee=_safe_float(fee, 0.0),
             strategy_label=safe_label,
             timestamp=datetime.utcnow(),
         )
@@ -918,6 +919,77 @@ def check_risk_management(strategy, current_price):
     return None, None
 
 
+def check_daily_circuit_breaker(user_id):
+    """
+    Global Daily Max Loss Circuit Breaker.
+    If user.daily_max_loss_pct > 0 and today's realized live trading loss exceeds that %,
+    blocks new live BUY orders for the remainder of the UTC day.
+    Returns (allowed: bool, reason: str).
+    """
+    try:
+        user = db.session.get(User, user_id) if user_id else None
+        max_loss_pct = _safe_float(getattr(user, 'daily_max_loss_pct', 0.0), 0.0) if user else 0.0
+        if max_loss_pct <= 0:
+            return True, ''
+
+        day_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+        today_trades = (
+            TradeHistory.query.filter(
+                TradeHistory.user_id == user_id,
+                TradeHistory.timestamp >= day_start,
+            )
+            .order_by(TradeHistory.timestamp.asc())
+            .all()
+        )
+        live_today = [t for t in today_trades if not bool(getattr(t, 'is_paper', False)) and not str(t.strategy_label or '').startswith('[PAPER]')]
+        if not live_today:
+            return True, ''
+
+        # Track per-symbol cost basis and realized PnL for today
+        buy_qty = {}
+        buy_cost = {}
+        realized_pnl = 0.0
+        deployed_basis = 0.0
+
+        for t in live_today:
+            sym = to_order_symbol(t.symbol)
+            side_t = str(t.side or '').upper()
+            qty = _safe_float(t.amount, 0.0)
+            cost = _safe_float(t.cost, 0.0)
+            if side_t == 'BUY' and qty > 0 and cost > 0:
+                buy_qty[sym] = buy_qty.get(sym, 0.0) + qty
+                buy_cost[sym] = buy_cost.get(sym, 0.0) + cost
+                deployed_basis += cost
+            elif side_t == 'SELL' and qty > 0:
+                avg_px = (buy_cost.get(sym, 0.0) / buy_qty.get(sym, 0.0)) if buy_qty.get(sym, 0.0) > 0 else 0.0
+                if avg_px <= 0:
+                    # Fallback to last prior live BUY for this symbol
+                    prev_buy = (
+                        TradeHistory.query.filter(
+                            TradeHistory.user_id == user_id,
+                            TradeHistory.symbol == t.symbol,
+                            TradeHistory.side == 'BUY',
+                            TradeHistory.timestamp < day_start,
+                        )
+                        .order_by(TradeHistory.timestamp.desc())
+                        .first()
+                    )
+                    if prev_buy and _safe_float(prev_buy.price, 0.0) > 0:
+                        avg_px = _safe_float(prev_buy.price, 0.0)
+                        deployed_basis += avg_px * qty
+                if avg_px > 0:
+                    realized_pnl += (cost - avg_px * qty)
+
+        if realized_pnl < 0 and deployed_basis > 0:
+            loss_pct = abs(realized_pnl) / deployed_basis * 100.0
+            if loss_pct >= max_loss_pct:
+                return False, f'Daily circuit breaker active: realized loss {loss_pct:.2f}% >= {max_loss_pct:.1f}% limit'
+        return True, ''
+    except Exception as exc:
+        logger.debug("Circuit breaker check skipped: %s", exc)
+        return True, ''
+
+
 def execute_order(client, strategy, side, amount, current_price, label=None, reset_entry_on_sell=True, symbol_override=None, ai_reason=''):
     """
     Unified order execution supporting both Live Bitkub orders and Paper Trading.
@@ -959,6 +1031,12 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
 
     paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
     base_label = label or getattr(strategy, 'strategy_type', 'BOT')
+
+    if not paper_mode and side_u == 'BUY':
+        cb_ok, cb_reason = check_daily_circuit_breaker(getattr(strategy, 'user_id', None))
+        if not cb_ok:
+            logger.warning("LIVE BUY blocked (%s): %s", target_symbol, cb_reason)
+            return False
 
     if paper_mode:
         # Update user's virtual Paper Wallet when available; keep strategy state in sync
@@ -1020,6 +1098,11 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             except Exception:
                 db.session.rollback()
         logger.info("[PAPER] %s %s qty=%.6f cost=%.2f @ %.2f", side_u, target_symbol, asset_qty, cost_thb, price)
+        try:
+            from app.line_bot import notify_trade_execution
+            notify_trade_execution(strategy.user_id, target_symbol, side_u, price, asset_qty, cost_thb, True, base_label)
+        except Exception:
+            pass
         return True
 
     # Live Bitkub order
@@ -1034,6 +1117,32 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
         return False
 
     if isinstance(resp, dict) and resp.get('error') == 0:
+        # Parse real fill price/qty/fee from Bitkub response when available
+        res_obj = resp.get('result') if isinstance(resp.get('result'), dict) else {}
+        fill_fee = _safe_float(res_obj.get('fee'), 0.0)
+        fill_rat = _safe_float(res_obj.get('rat'), 0.0)
+        fill_rec = _safe_float(res_obj.get('rec'), 0.0)
+        fill_amt = _safe_float(res_obj.get('amt'), 0.0)
+
+        if side_u == 'BUY':
+            if fill_rec > 0:
+                asset_qty = fill_rec
+            if fill_amt > 0:
+                cost_thb = fill_amt
+            if fill_rat > 0:
+                price = fill_rat
+            elif asset_qty > 0 and cost_thb > 0:
+                price = cost_thb / asset_qty
+        else:
+            if fill_amt > 0:
+                asset_qty = fill_amt
+            if fill_rec > 0:
+                cost_thb = fill_rec
+            if fill_rat > 0:
+                price = fill_rat
+            elif asset_qty > 0 and cost_thb > 0:
+                price = cost_thb / asset_qty
+
         if not symbol_override:
             if side_u == 'BUY':
                 _set_attr_if_exists(strategy, 'last_entry_price', price)
@@ -1057,8 +1166,14 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             label=base_label,
             symbol_override=order_sym,
             ai_reason=ai_reason,
+            fee=fill_fee,
         )
-        logger.info("LIVE %s %s qty=%.6f cost=%.2f @ %.2f", side_u, order_sym, asset_qty, cost_thb, price)
+        logger.info("LIVE %s %s qty=%.6f cost=%.2f @ %.2f (fee=%.4f)", side_u, order_sym, asset_qty, cost_thb, price, fill_fee)
+        try:
+            from app.line_bot import notify_trade_execution
+            notify_trade_execution(strategy.user_id, order_sym, side_u, price, asset_qty, cost_thb, False, base_label)
+        except Exception:
+            pass
         return True
 
     logger.warning("Order rejected (%s %s): %s", side_u, order_sym, resp)

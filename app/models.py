@@ -141,6 +141,11 @@ class User(UserMixin, db.Model):
     location = db.Column(db.String(64), default='')
     is_public_profile = db.Column(db.Boolean, default=True)
 
+    # Risk Circuit Breaker & Referral fields
+    daily_max_loss_pct = db.Column(db.Float, default=0.0)  # 0 = disabled
+    referral_code = db.Column(db.String(16), default='', index=True)
+    referred_by_id = db.Column(db.Integer, nullable=True, index=True)
+
     @property
     def public_name(self) -> str:
         name = (self.display_name or '').strip()
@@ -452,6 +457,52 @@ class UserFollow(db.Model):
 
     follower = db.relationship('User', foreign_keys=[follower_id], backref=db.backref('following_links', lazy=True))
     following = db.relationship('User', foreign_keys=[following_id], backref=db.backref('follower_links', lazy=True))
+
+
+class AuditLog(db.Model):
+    """Security and account activity audit trail."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True, index=True)
+    action = db.Column(db.String(48), nullable=False, index=True)
+    detail = db.Column(db.String(255), default='')
+    ip_address = db.Column(db.String(64), default='')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+
+
+class PriceAlert(db.Model):
+    """User-configured crypto price target alert (pushed via LINE when crossed)."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    symbol = db.Column(db.String(20), nullable=False)
+    target_price = db.Column(db.Float, nullable=False)
+    direction = db.Column(db.String(10), default='ABOVE')  # ABOVE | BELOW
+    is_triggered = db.Column(db.Boolean, default=False, index=True)
+    triggered_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user = db.relationship('User', backref=db.backref('price_alerts', lazy=True))
+
+
+def log_audit_event(user_id, action: str, detail: str = '', ip: str = '', commit: bool = True):
+    """Record a security/activity audit event without disrupting caller flow."""
+    try:
+        row = AuditLog(
+            user_id=user_id,
+            action=str(action or 'UNKNOWN')[:48],
+            detail=str(detail or '')[:255],
+            ip_address=str(ip or '')[:64],
+            created_at=datetime.utcnow(),
+        )
+        db.session.add(row)
+        if commit:
+            db.session.commit()
+        return row
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        return None
 
 
 def get_platform_setting(key: str, default: str = '') -> str:

@@ -12,6 +12,8 @@ venv/
 .env.*
 .secret_key
 .server-url
+backups/
+logs/
 *.db
 *.sqlite
 *.sqlite3

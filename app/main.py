@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify
 from flask_login import login_required, current_user
+from sqlalchemy import text
 
 from app import db
 from app.models import (
@@ -441,7 +442,11 @@ def _apply_strategy_fields(strat, form, is_new=False):
 
 @bp.route('/health')
 def health():
-    return {'status': 'ok', 'app': 'Bitkub Bot'}, 200
+    try:
+        db.session.execute(text('SELECT 1'))
+        return {'status': 'ok', 'app': 'Bitkub Bot', 'db': 'ok'}, 200
+    except Exception:
+        return {'status': 'error', 'app': 'Bitkub Bot', 'db': 'error'}, 503
 
 
 @bp.route('/')
@@ -683,6 +688,24 @@ def dashboard():
     except Exception:
         pass
 
+    has_post = False
+    try:
+        from app.models import SocialPost
+        has_post = SocialPost.query.filter_by(user_id=current_user.id).first() is not None
+    except Exception:
+        has_post = False
+    has_sim_or_bot = bool(len(settings_list) > 0 or len(history) > 0)
+    has_api_or_line = bool(
+        (current_user.bitkub_api_key and current_user.bitkub_api_secret)
+        or (getattr(current_user, 'line_user_id', '') or '').strip()
+    )
+    onboarding = {
+        'has_sim_or_bot': has_sim_or_bot,
+        'has_api_or_line': has_api_or_line,
+        'has_post': has_post,
+        'completed_count': int(has_sim_or_bot) + int(has_api_or_line) + int(has_post),
+    }
+
     return render_template(
         'dashboard.html',
         settings=settings_list,
@@ -705,6 +728,7 @@ def dashboard():
         symbol_prices=symbol_prices,
         api_warning=api_warning,
         api_connected=api_connected,
+        onboarding=onboarding,
     )
 
 
@@ -881,6 +905,19 @@ def test_connection():
 @login_required
 def settings():
     if request.method == 'POST':
+        form_section = (request.form.get('form_section') or 'api_keys').strip().lower()
+
+        if form_section == 'circuit_breaker':
+            max_loss = safe_float(request.form.get('daily_max_loss_pct'), 0.0, min_val=0.0, max_val=50.0)
+            if hasattr(current_user, 'daily_max_loss_pct'):
+                current_user.daily_max_loss_pct = round(max_loss, 2)
+                db.session.commit()
+            if max_loss > 0:
+                flash(f'บันทึก Global Circuit Breaker: หยุดซื้ออัตโนมัติเมื่อขาดทุนรายวันเกิน {max_loss:.1f}%', 'success')
+            else:
+                flash('ปิดการใช้งาน Global Circuit Breaker แล้ว (0%)', 'info')
+            return redirect(url_for('main.settings'))
+
         api_key = (request.form.get('api_key') or '').strip()
         api_secret = (request.form.get('api_secret') or '').strip()
 
@@ -895,7 +932,17 @@ def settings():
             flash('API Secret is required when setting up for the first time.', 'danger')
             return redirect(url_for('main.settings'))
 
+        if 'daily_max_loss_pct' in request.form and hasattr(current_user, 'daily_max_loss_pct'):
+            current_user.daily_max_loss_pct = round(
+                safe_float(request.form.get('daily_max_loss_pct'), 0.0, min_val=0.0, max_val=50.0), 2
+            )
+
         db.session.commit()
+        try:
+            from app.auth import log_audit_event
+            log_audit_event(current_user.id, 'API_KEY_UPDATE', 'Updated Bitkub API credentials', request.remote_addr)
+        except Exception:
+            pass
         flash('Bitkub API credentials saved securely.', 'success')
         return redirect(url_for('main.settings'))
 
@@ -955,6 +1002,10 @@ def bot_control():
         if not ok:
             flash(err_msg, 'danger')
             return redirect(url_for('main.bot_control'))
+
+        if not getattr(new_strat, 'paper_mode', False) and not getattr(current_user, 'has_active_plan', True):
+            flash('แพ็กเกจของคุณหมดอายุแล้ว กรุณาต่ออายุที่หน้าแพ็กเกจ (/pricing) เพื่อเปิดบอทเทรดเงินจริง (โหมดจำลองยังใช้งานได้ฟรี)', 'warning')
+            return redirect(url_for('main.pricing'))
 
         try:
             db.session.add(new_strat)
@@ -1139,6 +1190,13 @@ def wallets_delete(wallet_id):
 @bp.route('/api/ai-analyze', methods=['POST'])
 @login_required
 def api_ai_analyze():
+    if not getattr(current_user, 'has_active_plan', True):
+        return jsonify({
+            'ok': False,
+            'error': 'แพ็กเกจของคุณหมดอายุแล้ว กรุณาอัปเกรดที่หน้าแพ็กเกจเพื่อใช้งาน AI วิเคราะห์สด',
+            'pricing_url': '/pricing',
+        }), 403
+
     payload = request.get_json(silent=True) or request.form or {}
     symbol = (payload.get('symbol') or 'BTC_THB').strip().upper()
     risk_level = (payload.get('risk_level') or 'MEDIUM').strip().upper()
@@ -1460,8 +1518,33 @@ def pricing_submit_slip(order_ref):
         return redirect(url_for('main.pricing'))
     order.slip_ref = slip_ref
     db.session.commit()
+    try:
+        from app.payments import verify_slip_with_slipok
+        verified, detail = verify_slip_with_slipok(order, slip_ref)
+        if verified:
+            flash(f'ตรวจสอบสลิปอัตโนมัติผ่านแล้ว! เปิดใช้งานแพ็กเกจ {order.plan_code} เรียบร้อย ({detail})', 'success')
+            return redirect(url_for('main.pricing'))
+    except Exception:
+        pass
     flash(f'บันทึกเลขที่สลิป ({slip_ref}) สำหรับคำสั่งซื้อ {order.order_ref} แล้ว ทีมงานจะตรวจสอบโดยเร็ว', 'success')
     return redirect(url_for('main.pricing'))
+
+
+@bp.route('/pricing/receipt/<order_ref>')
+@login_required
+def pricing_receipt(order_ref):
+    order = PaymentOrder.query.filter_by(order_ref=order_ref).first_or_404()
+    if order.user_id != current_user.id and not getattr(current_user, 'is_admin', False):
+        flash('ไม่มีสิทธิ์เข้าถึงใบเสร็จรายการนี้', 'danger')
+        return redirect(url_for('main.pricing'))
+    order_user = User.query.get(order.user_id)
+    plan_info = {}
+    try:
+        from app.payments import PLAN_CATALOG
+        plan_info = PLAN_CATALOG.get(order.plan_code, {})
+    except Exception:
+        pass
+    return render_template('receipt.html', order=order, order_user=order_user, plan_info=plan_info)
 
 
 @bp.route('/contact', methods=['GET', 'POST'])
@@ -1512,6 +1595,10 @@ def edit_strategy(id):
             return redirect(url_for('main.bot_control'))
 
         strat.is_active = parse_bool(request.form.get('is_active'))
+        if strat.is_active and not getattr(strat, 'paper_mode', False) and not getattr(current_user, 'has_active_plan', True):
+            db.session.rollback()
+            flash('แพ็กเกจของคุณหมดอายุแล้ว กรุณาต่ออายุที่หน้าแพ็กเกจ (/pricing) เพื่อเปิดบอทเทรดเงินจริง', 'warning')
+            return redirect(url_for('main.pricing'))
 
         db.session.commit()
         flash(f'Strategy {strat.symbol} ({strat.strategy_type}) updated.', 'success')
@@ -1530,7 +1617,12 @@ def toggle_strategy(id):
         flash('Unauthorized access.', 'danger')
         return redirect(url_for('main.bot_control'))
 
-    strat.is_active = not bool(strat.is_active)
+    will_activate = not bool(strat.is_active)
+    if will_activate and not getattr(strat, 'paper_mode', False) and not getattr(current_user, 'has_active_plan', True):
+        flash('แพ็กเกจของคุณหมดอายุแล้ว กรุณาต่ออายุที่หน้าแพ็กเกจ (/pricing) เพื่อเปิดบอทเทรดเงินจริง (โหมดจำลองยังใช้งานได้ฟรี)', 'warning')
+        return redirect(url_for('main.pricing'))
+
+    strat.is_active = will_activate
     db.session.commit()
     state = 'activated' if strat.is_active else 'paused'
     flash(f'{strat.symbol} ({strat.strategy_type}) {state}.', 'success')

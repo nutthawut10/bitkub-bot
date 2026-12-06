@@ -232,8 +232,8 @@
     <!-- Top Compact Header -->
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <div class="min-w-0">
-            <h4 class="fw-bold mb-0 ls-tight" style="font-size: clamp(1.15rem, 2.5vw, 1.45rem);">ชุมชนนักเทรด</h4>
-            <p class="text-secondary mb-0" style="font-size: 0.82rem;">แชร์ไอเดีย มุมมองตลาด และกลยุทธ์บอทแบบเรียลไทม์</p>
+            <h4 class="fw-bold mb-0 ls-tight" style="font-size: clamp(1.15rem, 2.5vw, 1.45rem);" data-i18n="community.title">ชุมชนนักเทรด</h4>
+            <p class="text-secondary mb-0" style="font-size: 0.82rem;" data-i18n="community.subtitle">แชร์ไอเดีย มุมมองตลาด และกลยุทธ์บอทแบบเรียลไทม์</p>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
             <span class="social-stat-chip"><i class="fas fa-users text-primary"></i> <strong class="text-body tabular-nums">{{ community_stats.total_members }}</strong> สมาชิก</span>
@@ -288,7 +288,7 @@
                         </div>
 
                         <button type="submit" id="btn-submit-post" class="ios-btn-primary ios-btn-sm px-3 fw-semibold">
-                            <i class="fas fa-paper-plane me-1"></i>โพสต์
+                            <i class="fas fa-paper-plane me-1"></i><span data-i18n="community.post_btn">โพสต์</span>
                         </button>
                     </div>
                 </form>
@@ -298,13 +298,13 @@
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                 <div class="social-filter-bar" role="navigation" aria-label="ตัวกรองฟีด">
                     <a href="{{ url_for('social.community', filter='all', symbol=active_symbol or None) }}"
-                       class="social-filter-pill {% if active_filter == 'all' %}active{% endif %}">ทั้งหมด</a>
+                       class="social-filter-pill {% if active_filter == 'all' %}active{% endif %}" data-i18n="community.filter_all">ทั้งหมด</a>
                     <a href="{{ url_for('social.community', filter='following', symbol=active_symbol or None) }}"
-                       class="social-filter-pill {% if active_filter == 'following' %}active{% endif %}">กำลังติดตาม</a>
+                       class="social-filter-pill {% if active_filter == 'following' %}active{% endif %}" data-i18n="community.filter_following">กำลังติดตาม</a>
                     <a href="{{ url_for('social.community', filter='bullish', symbol=active_symbol or None) }}"
-                       class="social-filter-pill {% if active_filter == 'bullish' %}active{% endif %}">ขาขึ้น 🚀</a>
+                       class="social-filter-pill {% if active_filter == 'bullish' %}active{% endif %}" data-i18n="community.filter_bullish">ขาขึ้น 🚀</a>
                     <a href="{{ url_for('social.community', filter='top', symbol=active_symbol or None) }}"
-                       class="social-filter-pill {% if active_filter == 'top' %}active{% endif %}">ยอดนิยม 🔥</a>
+                       class="social-filter-pill {% if active_filter == 'top' %}active{% endif %}" data-i18n="community.filter_top">ยอดนิยม 🔥</a>
                 </div>
 
                 {% if active_symbol %}
@@ -509,7 +509,7 @@
             <!-- Top Active Traders -->
             <section class="social-sidebar-card">
                 <div class="d-flex align-items-center justify-content-between mb-2">
-                    <h6 class="fw-bold mb-0"><i class="fas fa-trophy text-warning me-2"></i>นักเทรดยอดนิยม</h6>
+                    <h6 class="fw-bold mb-0"><i class="fas fa-trophy text-warning me-2"></i><span data-i18n="community.top_traders">นักเทรดยอดนิยม</span></h6>
                     <span class="text-secondary" style="font-size: 0.72rem;">Top Active</span>
                 </div>
 
@@ -554,7 +554,7 @@
             <!-- Trending Coins -->
             <section class="social-sidebar-card">
                 <div class="d-flex align-items-center justify-content-between mb-2">
-                    <h6 class="fw-bold mb-0"><i class="fas fa-fire text-danger me-2"></i>เหรียญที่กำลังพูดถึง</h6>
+                    <h6 class="fw-bold mb-0"><i class="fas fa-fire text-danger me-2"></i><span data-i18n="community.trending_coins">เหรียญที่กำลังพูดถึง</span></h6>
                     <span class="text-secondary" style="font-size: 0.72rem;">Trending</span>
                 </div>
 
@@ -913,7 +913,10 @@
         const delPostBtn = e.target.closest('.js-delete-post');
         if (delPostBtn) {
             const postId = delPostBtn.dataset.postId;
-            if (!window.confirm('ต้องการลบโพสต์นี้ใช่หรือไม่?')) return;
+            const ok = (window.IOSUI && typeof window.IOSUI.confirm === 'function')
+                ? await window.IOSUI.confirm('ลบโพสต์', 'ต้องการลบโพสต์นี้ใช่หรือไม่?', null, { danger: true })
+                : true;
+            if (!ok) return;
             try {
                 await apiPost(`/api/social/posts/${postId}/delete`, {});
                 const card = delPostBtn.closest('.social-post-card');

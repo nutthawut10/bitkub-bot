@@ -22,7 +22,7 @@
     --ios-bg: #F5F6F8;
     --ios-text: #0F172A;
     --ios-text-secondary: #475569;
-    --ios-text-tertiary: #94A3B8;
+    --ios-text-tertiary: #64748B;
 
     --ios-glass-bg: #FFFFFF;
     --ios-glass-bg-strong: rgba(255, 255, 255, 0.88);
@@ -3153,5 +3153,175 @@ html, body {
     }
     .landing-tier-strip {
         padding: 0.65rem 0.75rem;
+    }
+    .chart-canvas-wrap {
+        min-height: 200px !important;
+        max-height: 240px !important;
+    }
+}
+
+/* ==========================================================================
+   Mobile iOS More Bottom Sheet Drawer (#iosMoreSheet)
+   ========================================================================== */
+
+.ios-more-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1060;
+    background: rgba(11, 13, 18, 0.46);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.22s ease, visibility 0.22s ease;
+}
+
+.ios-more-backdrop.open {
+    opacity: 1;
+    visibility: visible;
+}
+
+.ios-more-sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1065;
+    max-height: 82vh;
+    overflow-y: auto;
+    border-radius: 24px 24px 0 0;
+    background: var(--ios-glass-bg-strong);
+    backdrop-filter: blur(28px) saturate(190%);
+    -webkit-backdrop-filter: blur(28px) saturate(190%);
+    border-top: 1px solid var(--ios-glass-border);
+    box-shadow: 0 -16px 40px -10px rgba(0, 0, 0, 0.28);
+    padding: 0.65rem 1rem calc(1.15rem + env(safe-area-inset-bottom, 0px));
+    transform: translateY(105%);
+    visibility: hidden;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s ease;
+}
+
+.ios-more-sheet.open {
+    transform: translateY(0);
+    visibility: visible;
+}
+
+.ios-more-handle {
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--ios-text-tertiary);
+    opacity: 0.35;
+    margin: 0 auto 0.75rem;
+}
+
+.ios-more-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+}
+
+.ios-more-tile {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.75rem 0.8rem;
+    border-radius: 14px;
+    background: var(--ios-glass-bg);
+    border: 1px solid var(--ios-separator);
+    color: var(--ios-text);
+    text-decoration: none;
+    font-size: 0.82rem;
+    font-weight: 600;
+    min-width: 0;
+    transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
+}
+
+.ios-more-tile:hover,
+.ios-more-tile.active {
+    border-color: rgba(var(--bs-primary-rgb), 0.32);
+    background: rgba(var(--bs-primary-rgb), 0.08);
+    color: var(--ios-blue);
+}
+
+.ios-more-tile:active {
+    transform: scale(0.97);
+}
+
+.ios-more-tile svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    color: var(--ios-blue);
+}
+
+.ios-more-tile span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ==========================================================================
+   Loading Skeletons (.ios-skeleton / .ios-skeleton-line)
+   ========================================================================== */
+
+.ios-skeleton,
+.ios-skeleton-line {
+    position: relative;
+    overflow: hidden;
+    background: var(--ios-pill-bg);
+    border-radius: 10px;
+}
+
+.ios-skeleton-line {
+    height: 12px;
+    width: 100%;
+    border-radius: 999px;
+}
+
+.ios-skeleton::after,
+.ios-skeleton-line::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.38) 50%, transparent 100%);
+    animation: iosSkeletonShimmer 1.4s ease-in-out infinite;
+}
+
+[data-bs-theme="dark"] .ios-skeleton::after,
+[data-bs-theme="dark"] .ios-skeleton-line::after {
+    background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.09) 50%, transparent 100%);
+}
+
+@keyframes iosSkeletonShimmer {
+    100% { transform: translateX(100%); }
+}
+
+/* ==========================================================================
+   Accessibility: Keyboard Focus Rings & Reduced Motion
+   ========================================================================== */
+
+.ios-sidebar-link:focus-visible,
+.ios-tab-item:focus-visible,
+.ios-pill:focus-visible,
+.reaction-pill:focus-visible,
+.nav-icon-btn:focus-visible,
+.ios-btn-primary:focus-visible,
+.ios-btn-secondary:focus-visible,
+.ios-more-tile:focus-visible {
+    outline: 2px solid var(--ios-blue);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px rgba(var(--bs-primary-rgb), 0.18);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
     }
 }

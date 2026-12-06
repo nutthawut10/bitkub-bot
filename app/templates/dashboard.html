@@ -17,6 +17,61 @@
     </div>
     {% endif %}
 
+    {% if onboarding is defined and onboarding.completed_count < 3 %}
+    <section id="onboardingChecklistCard" class="ios-card ios-glass p-3 p-md-4 mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <div class="d-flex align-items-center gap-2 min-w-0">
+                <span class="ios-pill bg-primary-subtle text-primary fw-bold" style="font-size:0.7rem;">
+                    <i class="fas fa-rocket me-1"></i><span data-i18n="onboard.badge">เริ่มต้นใช้งาน</span>
+                </span>
+                <span class="fw-bold small" data-i18n="onboarding.title">เช็กลิสต์เริ่มต้น 3 ขั้นตอน</span>
+                <span class="badge rounded-pill text-bg-primary tabular-nums">{{ onboarding.completed_count }}/3</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-link text-secondary p-1" onclick="dismissOnboardingCard()" aria-label="ซ่อนเช็กลิสต์">
+                <i class="fas fa-xmark"></i>
+            </button>
+        </div>
+        <div class="progress rounded-pill mb-3" style="height: 6px; background: rgba(120,120,128,0.14);">
+            <div class="progress-bar bg-primary" role="progressbar" style="width: {{ (onboarding.completed_count / 3 * 100)|round }}%;"></div>
+        </div>
+        <div class="row g-2">
+            <div class="col-12 col-md-4">
+                <a href="{{ url_for('simulation.simulation_page') }}"
+                   class="d-flex align-items-center gap-2 p-2 px-3 rounded-3 text-decoration-none h-100"
+                   style="background: rgba(120,120,128,0.07); border: 1px solid var(--ios-separator);">
+                    <i class="fas {{ 'fa-circle-check text-success' if onboarding.has_sim_or_bot else 'fa-circle text-secondary opacity-50' }}"></i>
+                    <div class="min-w-0">
+                        <div class="fw-semibold small text-body text-truncate" data-i18n="onboarding.step1">1. ทดลองพอร์ตจำลอง ฿100k</div>
+                        <div class="text-secondary text-truncate" style="font-size:0.71rem;">รันบอทหรือซื้อ-ขายจำลองฟรี</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-12 col-md-4">
+                <a href="{{ url_for('main.settings') }}"
+                   class="d-flex align-items-center gap-2 p-2 px-3 rounded-3 text-decoration-none h-100"
+                   style="background: rgba(120,120,128,0.07); border: 1px solid var(--ios-separator);">
+                    <i class="fas {{ 'fa-circle-check text-success' if onboarding.has_api_or_line else 'fa-circle text-secondary opacity-50' }}"></i>
+                    <div class="min-w-0">
+                        <div class="fw-semibold small text-body text-truncate" data-i18n="onboarding.step2">2. เชื่อม Bitkub API / LINE OA</div>
+                        <div class="text-secondary text-truncate" style="font-size:0.71rem;">ตั้งค่า API Key หรือเชื่อม LINE</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-12 col-md-4">
+                <a href="{{ url_for('social.community') }}"
+                   class="d-flex align-items-center gap-2 p-2 px-3 rounded-3 text-decoration-none h-100"
+                   style="background: rgba(120,120,128,0.07); border: 1px solid var(--ios-separator);">
+                    <i class="fas {{ 'fa-circle-check text-success' if onboarding.has_post else 'fa-circle text-secondary opacity-50' }}"></i>
+                    <div class="min-w-0">
+                        <div class="fw-semibold small text-body text-truncate" data-i18n="onboarding.step3">3. แนะนำตัวในชุมชนเทรด</div>
+                        <div class="text-secondary text-truncate" style="font-size:0.71rem;">แชร์ไอเดียและติดตามนักเทรด</div>
+                    </div>
+                </a>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
     <!-- 1. Portfolio Summary Hero (Live + Simulation ฿100k Switch) -->
     <section class="ios-card ios-glass p-3 p-md-4 mb-4 hero-portfolio-card">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -99,9 +154,9 @@
                     <a href="{{ url_for('simulation.simulation_page') }}" class="ios-btn-primary ios-btn-sm px-3 py-2 fw-semibold text-decoration-none">
                         <i class="fas fa-flask me-1"></i>เปิด Sim Studio เต็มรูปแบบ
                     </a>
-                    <form method="POST" action="{{ url_for('main.reset_paper') }}" class="m-0" onsubmit="return confirm('รีเซ็ตพอร์ตจำลองกลับเป็น ฿100,000 ใช่หรือไม่?');">
+                    <form method="POST" action="{{ url_for('main.reset_paper') }}" class="m-0" id="resetPaperForm">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold">
+                        <button type="button" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="confirmResetPaperWallet()">
                             <i class="fas fa-rotate-left me-1"></i><span data-i18n="sim.reset">รีเซ็ต ฿100,000</span>
                         </button>
                     </form>
@@ -862,7 +917,36 @@
             .catch(() => {});
     }
 
-    document.addEventListener('DOMContentLoaded', () => { renderCharts(); updateQuickTradeBalance(); loadLiveTradeChart(); });
+    function dismissOnboardingCard() {
+        localStorage.setItem('bitkub_onboarding_dismissed_v1', '1');
+        const el = document.getElementById('onboardingChecklistCard');
+        if (el) el.classList.add('d-none');
+    }
+
+    function confirmResetPaperWallet() {
+        const form = document.getElementById('resetPaperForm');
+        if (!form) return;
+        if (window.IOSUI && typeof window.IOSUI.confirm === 'function') {
+            window.IOSUI.confirm(
+                'รีเซ็ตพอร์ตจำลอง',
+                'ต้องการรีเซ็ตพอร์ตจำลองกลับเป็น ฿100,000 ใช่หรือไม่?',
+                () => form.submit(),
+                { danger: true, confirmText: 'รีเซ็ตเลย', cancelText: 'ยกเลิก' }
+            );
+        } else {
+            form.submit();
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        if (localStorage.getItem('bitkub_onboarding_dismissed_v1') === '1') {
+            const el = document.getElementById('onboardingChecklistCard');
+            if (el) el.classList.add('d-none');
+        }
+        renderCharts();
+        updateQuickTradeBalance();
+        loadLiveTradeChart();
+    });
     window.addEventListener('themechange', () => { renderCharts(); loadLiveTradeChart(liveTradeSymbol); });
     window.addEventListener('langchange', () => { renderCharts(); switchTradeSide(currentTradeSide); });
 </script>

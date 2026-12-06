@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}ใบเสร็จรับเงิน {{ order.order_ref }} — Bitkub Bot{% endblock %}
+{% block page_title %}ใบเสร็จรับเงิน{% endblock %}
+
+{% block head_extra %}
+<style>
+    .receipt-sheet {
+        max-width: 680px;
+        margin: 0 auto;
+    }
+    @media print {
+        .ios-sidebar, .ios-top-navbar, .ios-mobile-header, .ios-tab-bar, #btn-back-to-top, .no-print {
+            display: none !important;
+        }
+        main {
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+        .receipt-sheet {
+            max-width: 100% !important;
+            box-shadow: none !important;
+            border: 1px solid #cbd5e1 !important;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="receipt-sheet ios-card p-4 p-md-5 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 pb-3 mb-4 border-bottom">
+        <div>
+            <div class="fw-bold fs-4 ls-tight">Bitkub Bot</div>
+            <div class="text-secondary small">AI Automated Crypto Trading Platform</div>
+            <div class="text-secondary small">https://dca.que-home.com</div>
+        </div>
+        <div class="text-sm-end">
+            <div class="fw-bold fs-5 text-primary">ใบเสร็จรับเงิน / RECEIPT</div>
+            <div class="small font-monospace fw-semibold">{{ order.order_ref }}</div>
+            <div class="mt-1">
+                <span class="ios-pill {{ 'ios-badge-low' if order.status == 'PAID' else 'ios-badge-medium' }}" style="font-size:0.72rem;">
+                    {{ 'ชำระเงินแล้ว (PAID)' if order.status == 'PAID' else order.status }}
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4 small">
+        <div class="col-12 col-sm-6">
+            <div class="text-secondary mb-1">ออกให้แก่ (Billed To)</div>
+            <div class="fw-bold text-body">{{ order_user.public_name if order_user and order_user.public_name is defined else (order_user.username if order_user else '-') }}</div>
+            <div class="text-secondary">@{{ order_user.username if order_user else '-' }}</div>
+        </div>
+        <div class="col-12 col-sm-6 text-sm-end">
+            <div class="text-secondary mb-1">วันที่ชำระเงิน (Payment Date)</div>
+            <div class="fw-semibold tabular-nums">
+                {{ (order.paid_at or order.created_at).strftime('%d/%m/%Y %H:%M') if (order.paid_at or order.created_at) else '-' }}
+            </div>
+            {% if order.slip_ref %}
+            <div class="text-secondary mt-1">Ref: <span class="font-monospace">{{ order.slip_ref }}</span></div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="table-responsive mb-4">
+        <table class="table align-middle mb-0 ios-table small">
+            <thead>
+                <tr class="text-secondary">
+                    <th>รายการ (Description)</th>
+                    <th class="text-center">จำนวน</th>
+                    <th class="text-end">จำนวนเงิน (THB)</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>
+                        <div class="fw-bold">{{ plan_info.get('name_th', order.plan_code) if plan_info else order.plan_code }}</div>
+                        <div class="text-secondary" style="font-size:0.75rem;">รหัสแพ็กเกจ: {{ order.plan_code }}</div>
+                    </td>
+                    <td class="text-center tabular-nums">1</td>
+                    <td class="text-end fw-bold tabular-nums">฿{{ "{:,.2f}".format(order.amount_thb or 0) }}</td>
+                </tr>
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="2" class="text-end fw-bold">ยอดรวมสุทธิ (Total Paid)</td>
+                    <td class="text-end fw-bold fs-5 text-primary tabular-nums">฿{{ "{:,.2f}".format(order.amount_thb or 0) }}</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
+    <div class="text-secondary small mb-4">
+        ชำระเงินผ่าน PromptPay QR / ระบบอัตโนมัติ — เอกสารฉบับนี้ออกโดยระบบอิเล็กทรอนิกส์ของ Bitkub Bot
+    </div>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-3 border-top no-print">
+        <a href="{{ url_for('main.pricing') }}" class="ios-btn-secondary ios-btn-sm px-3 text-decoration-none">
+            <i class="fas fa-arrow-left me-1"></i>กลับหน้าแพ็กเกจ
+        </a>
+        <button type="button" class="ios-btn-primary ios-btn-sm px-4 fw-semibold" onclick="window.print()">
+            <i class="fas fa-print me-1"></i>พิมพ์ / บันทึก PDF
+        </button>
+    </div>
+</div>
+{% endblock %}

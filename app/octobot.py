@@ -11,6 +11,7 @@ Features inspired by OctoBot:
 from datetime import datetime
 import json
 import secrets
+import time
 import requests
 from flask import Blueprint, jsonify, render_template, request
 from flask_login import current_user, login_required
@@ -137,12 +138,27 @@ def send_user_notification(user: User, message: str) -> dict:
     return results
 
 
-def compute_evaluator_matrix(symbols=None, client=None):
+_MATRIX_CACHE = {'ts': 0.0, 'key': None, 'rows': None}
+MATRIX_CACHE_TTL_SEC = 60.0
+
+
+def compute_evaluator_matrix(symbols=None, client=None, use_cache=True):
     """
     Compute OctoBot-style Multi-Evaluator Signal Matrix across symbols.
     Each evaluator scores in [-1.0 (Strong Bearish/Sell) .. +1.0 (Strong Bullish/Buy)].
+    Cached for 60s when using default symbols and default client.
     """
     syms = symbols or MATRIX_DEFAULT_SYMBOLS
+    cache_key = tuple(syms)
+    if use_cache and client is None:
+        now_m = time.monotonic()
+        if (
+            _MATRIX_CACHE['rows'] is not None
+            and _MATRIX_CACHE['key'] == cache_key
+            and (now_m - _MATRIX_CACHE['ts']) < MATRIX_CACHE_TTL_SEC
+        ):
+            return list(_MATRIX_CACHE['rows'])
+
     api = client or BitkubClient('', '')
     rows = []
 
@@ -224,6 +240,10 @@ def compute_evaluator_matrix(symbols=None, client=None):
         })
 
     rows.sort(key=lambda r: r['consensus'], reverse=True)
+    if use_cache and client is None and rows:
+        _MATRIX_CACHE['ts'] = time.monotonic()
+        _MATRIX_CACHE['key'] = cache_key
+        _MATRIX_CACHE['rows'] = list(rows)
     return rows
 
 
