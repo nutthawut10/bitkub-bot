@@ -1,0 +1,1545 @@
+"""
+LINE Official Account Chatbot + Modern Flex Message Cards + Daily Morning LLM Briefing.
+
+Features:
+- Webhook `POST /api/line/webhook` with HMAC-SHA256 `X-Line-Signature` verification
+- Interactive Text & Postback commands: Menu, Portfolio, Bot Monitor Carousel,
+  Toggle Bot ON/OFF & LIVE/SIM, Groq AI Coin Analysis, Morning Top Coins LLM Briefing,
+  Simulation Studio, Account Linking, and Free-Form Groq Crypto Assistant
+- Web Management APIs: `/api/line/config` (GET/POST), `/api/line/send-test`, `/api/line/send-morning`
+- Daily Asia/Bangkok scheduled morning briefing helper for APScheduler
+"""
+
+import base64
+from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
+import json
+import logging
+import re
+from urllib.parse import parse_qs
+
+import requests
+from flask import Blueprint, jsonify, request
+from flask_login import current_user, login_required
+
+from app import db
+from app.bitkub_client import BitkubClient
+from app.llm_trader import DEFAULT_GROQ_MODEL, FALLBACK_GROQ_MODELS, GROQ_API_URL, _resolve_groq_api_key
+from app.models import (
+    TradeSettings,
+    User,
+    get_platform_setting,
+    set_platform_setting,
+)
+from app.octobot import compute_evaluator_matrix
+from app.simulation import build_sim_state
+from app.trading import (
+    calculate_bot_pnl_summary,
+    get_market_opportunities,
+    get_paper_wallet,
+    run_live_ai_analysis,
+    to_order_symbol,
+)
+from app.wallets import get_user_wallets_summary
+
+logger = logging.getLogger(__name__)
+
+bp = Blueprint('line_bot', __name__)
+
+LINE_REPLY_URL = 'https://api.line.me/v2/bot/message/reply'
+LINE_PUSH_URL = 'https://api.line.me/v2/bot/message/push'
+LINE_API_TIMEOUT = 12
+WEB_BASE_URL = 'https://dca.que-home.com'
+WEBHOOK_PUBLIC_URL = f'{WEB_BASE_URL}/api/line/webhook'
+
+BKK_TZ = timezone(timedelta(hours=7))
+_HHMM_RE = re.compile(r'^([01]\d|2[0-3]):([0-5]\d)$')
+
+
+# ==========================================
+# SETTINGS & SECURITY HELPERS
+# ==========================================
+
+def _mask_secret(val: str) -> str:
+    if not val:
+        return ''
+    s = str(val).strip()
+    if len(s) <= 6:
+        return '****'
+    return f'****{s[-4:]}'
+
+
+def _parse_bool(val, default=True) -> bool:
+    if isinstance(val, bool):
+        return val
+    if val is None:
+        return default
+    s = str(val).strip().lower()
+    if s in ('1', 'true', 'yes', 'on'):
+        return True
+    if s in ('0', 'false', 'no', 'off'):
+        return False
+    return default
+
+
+def _get_payload() -> dict:
+    if request.is_json:
+        data = request.get_json(silent=True)
+        if isinstance(data, dict):
+            return data
+    return request.form.to_dict()
+
+
+def get_line_config_dict(user=None) -> dict:
+    token = get_platform_setting('line_channel_access_token', '')
+    secret = get_platform_setting('line_channel_secret', '')
+    default_uid = get_platform_setting('line_default_user_id', '')
+    morning_enabled = _parse_bool(get_platform_setting('line_morning_enabled', '1'), default=True)
+    morning_time = get_platform_setting('line_morning_time', '08:00') or '08:00'
+    last_morning_date = get_platform_setting('line_last_morning_date', '')
+    linked_id = (getattr(user, 'line_user_id', '') or '').strip() if user else ''
+
+    return {
+        'ok': True,
+        'has_token': bool(token),
+        'has_secret': bool(secret),
+        'token_masked': _mask_secret(token),
+        'secret_masked': _mask_secret(secret),
+        'default_user_id': default_uid,
+        'morning_enabled': morning_enabled,
+        'morning_time': morning_time,
+        'linked_line_id': linked_id,
+        'last_morning_date': last_morning_date,
+        'webhook_url': WEBHOOK_PUBLIC_URL,
+    }
+
+
+def verify_line_signature(body_bytes: bytes, signature: str, channel_secret: str) -> bool:
+    """Verify LINE Messaging API X-Line-Signature (HMAC-SHA256 base64)."""
+    if not channel_secret:
+        return True
+    if not signature:
+        return False
+    mac = hmac.new(channel_secret.encode('utf-8'), body_bytes, hashlib.sha256).digest()
+    expected = base64.b64encode(mac).decode('ascii')
+    return hmac.compare_digest(expected, str(signature).strip())
+
+
+def reply_line_messages(reply_token: str, messages: list, access_token: str = None) -> dict:
+    token = (access_token or get_platform_setting('line_channel_access_token', '')).strip()
+    if not token:
+        return {'ok': False, 'status_code': 0, 'error': 'LINE Channel Access Token not configured'}
+    if not reply_token:
+        return {'ok': False, 'status_code': 0, 'error': 'Missing reply token'}
+    try:
+        resp = requests.post(
+            LINE_REPLY_URL,
+            headers={
+                'Authorization': f'Bearer {token}',
+                'Content-Type': 'application/json',
+            },
+            json={'replyToken': reply_token, 'messages': messages[:5]},
+            timeout=LINE_API_TIMEOUT,
+        )
+        if resp.status_code == 200:
+            return {'ok': True, 'status_code': 200}
+        return {'ok': False, 'status_code': resp.status_code, 'error': resp.text[:240]}
+    except Exception as exc:
+        logger.warning('LINE reply failed: %s', exc)
+        return {'ok': False, 'status_code': 0, 'error': str(exc)}
+
+
+def push_line_messages(to_user_id: str, messages: list, access_token: str = None) -> dict:
+    token = (access_token or get_platform_setting('line_channel_access_token', '')).strip()
+    target = (to_user_id or '').strip()
+    if not token:
+        return {'ok': False, 'status_code': 0, 'error': 'ยังไม่ได้ตั้งค่า LINE Channel Access Token'}
+    if not target:
+        return {'ok': False, 'status_code': 0, 'error': 'ยังไม่ได้ระบุ LINE User ID เป้าหมาย'}
+    try:
+        resp = requests.post(
+            LINE_PUSH_URL,
+            headers={
+                'Authorization': f'Bearer {token}',
+                'Content-Type': 'application/json',
+            },
+            json={'to': target, 'messages': messages[:5]},
+            timeout=LINE_API_TIMEOUT,
+        )
+        if resp.status_code == 200:
+            return {'ok': True, 'status_code': 200}
+        return {'ok': False, 'status_code': resp.status_code, 'error': resp.text[:240]}
+    except Exception as exc:
+        logger.warning('LINE push failed: %s', exc)
+        return {'ok': False, 'status_code': 0, 'error': str(exc)}
+
+
+# ==========================================
+# FLEX MESSAGE BUILDING BLOCKS (Apple/LINE Fintech Style)
+# ==========================================
+
+def _fmt_thb(val) -> str:
+    try:
+        v = float(val or 0.0)
+        if abs(v) >= 1000:
+            return f'฿{v:,.0f}'
+        return f'฿{v:,.2f}'
+    except (TypeError, ValueError):
+        return '฿0.00'
+
+
+def _fmt_signed_thb(val) -> str:
+    try:
+        v = float(val or 0.0)
+        sign = '+' if v > 0 else ''
+        if abs(v) >= 1000:
+            return f'{sign}฿{v:,.0f}'
+        return f'{sign}฿{v:,.2f}'
+    except (TypeError, ValueError):
+        return '฿0.00'
+
+
+def _fmt_pct(val) -> str:
+    try:
+        v = float(val or 0.0)
+        sign = '+' if v > 0 else ''
+        return f'{sign}{v:.2f}%'
+    except (TypeError, ValueError):
+        return '0.00%'
+
+
+def _quick_reply() -> dict:
+    return {
+        'items': [
+            {
+                'type': 'action',
+                'action': {'type': 'postback', 'label': 'เมนูหลัก', 'data': 'action=menu', 'displayText': 'เมนู'},
+            },
+            {
+                'type': 'action',
+                'action': {'type': 'postback', 'label': 'สรุปพอร์ต', 'data': 'action=portfolio', 'displayText': 'พอร์ต'},
+            },
+            {
+                'type': 'action',
+                'action': {'type': 'postback', 'label': 'มอนิเตอร์บอท', 'data': 'action=bots', 'displayText': 'บอท'},
+            },
+            {
+                'type': 'action',
+                'action': {'type': 'postback', 'label': 'เหรียญเด่นเช้านี้', 'data': 'action=morning', 'displayText': 'เด่น'},
+            },
+            {
+                'type': 'action',
+                'action': {'type': 'postback', 'label': 'วิเคราะห์ BTC', 'data': 'action=ai&symbol=BTC_THB', 'displayText': 'วิเคราะห์ BTC'},
+            },
+            {
+                'type': 'action',
+                'action': {'type': 'postback', 'label': 'พอร์ตจำลอง', 'data': 'action=sim', 'displayText': 'จำลอง'},
+            },
+        ]
+    }
+
+
+def _kv_row(label: str, value: str, value_color: str = '#0F172A', bold: bool = True) -> dict:
+    return {
+        'type': 'box',
+        'layout': 'horizontal',
+        'spacing': 'sm',
+        'contents': [
+            {'type': 'text', 'text': str(label), 'size': 'sm', 'color': '#64748B', 'flex': 5},
+            {
+                'type': 'text',
+                'text': str(value),
+                'size': 'sm',
+                'color': value_color,
+                'weight': 'bold' if bold else 'regular',
+                'align': 'end',
+                'flex': 6,
+                'wrap': True,
+            },
+        ],
+    }
+
+
+def _sep(margin: str = 'md') -> dict:
+    return {'type': 'separator', 'margin': margin, 'color': '#E2E8F0'}
+
+
+def _pill(text: str, bg: str = '#EFF6FF', fg: str = '#007AFF') -> dict:
+    return {
+        'type': 'box',
+        'layout': 'vertical',
+        'backgroundColor': bg,
+        'cornerRadius': '99px',
+        'paddingStart': '10px',
+        'paddingEnd': '10px',
+        'paddingTop': '3px',
+        'paddingBottom': '3px',
+        'flex': 0,
+        'contents': [
+            {'type': 'text', 'text': str(text), 'size': 'xxs', 'weight': 'bold', 'color': fg}
+        ],
+    }
+
+
+def _wrap_flex(alt_text: str, contents: dict, with_quick_reply: bool = True) -> dict:
+    msg = {
+        'type': 'flex',
+        'altText': alt_text[:390],
+        'contents': contents,
+    }
+    if with_quick_reply:
+        msg['quickReply'] = _quick_reply()
+    return msg
+
+
+def _safe_fetch_tickers() -> dict:
+    try:
+        data = BitkubClient.get_ticker()
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+# ==========================================
+# FLEX CARD BUILDERS
+# ==========================================
+
+def build_menu_flex(user=None) -> dict:
+    """Clean minimalist iOS-style Main Menu Flex Card."""
+    greeting = f'สวัสดี {user.public_name}' if user else 'Bitkub Bot Assistant'
+    plan_tag = (getattr(user, 'plan', 'TRIAL') or 'TRIAL').upper() if user else 'AI BOT'
+
+    bubble = {
+        'type': 'bubble',
+        'size': 'mega',
+        'header': {
+            'type': 'box',
+            'layout': 'vertical',
+            'backgroundColor': '#0F172A',
+            'paddingAll': '18px',
+            'contents': [
+                {
+                    'type': 'box',
+                    'layout': 'horizontal',
+                    'alignItems': 'center',
+                    'contents': [
+                        {'type': 'text', 'text': 'BITKUB BOT', 'color': '#38BDF8', 'size': 'xs', 'weight': 'bold', 'flex': 1},
+                        _pill(plan_tag, bg='#1E293B', fg='#E2E8F0'),
+                    ],
+                },
+                {'type': 'text', 'text': greeting, 'color': '#FFFFFF', 'size': 'lg', 'weight': 'bold', 'margin': 'sm'},
+                {'type': 'text', 'text': 'ควบคุมบอท เช็กพอร์ต และวิเคราะห์เหรียญด้วย AI', 'color': '#94A3B8', 'size': 'xs', 'margin': 'xs', 'wrap': True},
+            ],
+        },
+        'body': {
+            'type': 'box',
+            'layout': 'vertical',
+            'backgroundColor': '#FFFFFF',
+            'paddingAll': '16px',
+            'spacing': 'sm',
+            'contents': [
+                {
+                    'type': 'box',
+                    'layout': 'horizontal',
+                    'spacing': 'sm',
+                    'contents': [
+                        {
+                            'type': 'button',
+                            'style': 'primary',
+                            'color': '#007AFF',
+                            'height': 'sm',
+                            'action': {'type': 'postback', 'label': 'สรุปพอร์ต', 'data': 'action=portfolio', 'displayText': 'พอร์ต'},
+                        },
+                        {
+                            'type': 'button',
+                            'style': 'primary',
+                            'color': '#0F172A',
+                            'height': 'sm',
+                            'action': {'type': 'postback', 'label': 'มอนิเตอร์บอท', 'data': 'action=bots', 'displayText': 'บอท'},
+                        },
+                    ],
+                },
+                {
+                    'type': 'box',
+                    'layout': 'horizontal',
+                    'spacing': 'sm',
+                    'contents': [
+                        {
+                            'type': 'button',
+                            'style': 'primary',
+                            'color': '#5856D6',
+                            'height': 'sm',
+                            'action': {'type': 'postback', 'label': 'เหรียญเด่น (AI)', 'data': 'action=morning', 'displayText': 'เด่น'},
+                        },
+                        {
+                            'type': 'button',
+                            'style': 'secondary',
+                            'height': 'sm',
+                            'action': {'type': 'postback', 'label': 'วิเคราะห์ BTC', 'data': 'action=ai&symbol=BTC_THB', 'displayText': 'วิเคราะห์ BTC'},
+                        },
+                    ],
+                },
+                {
+                    'type': 'box',
+                    'layout': 'horizontal',
+                    'spacing': 'sm',
+                    'contents': [
+                        {
+                            'type': 'button',
+                            'style': 'secondary',
+                            'height': 'sm',
+                            'action': {'type': 'postback', 'label': 'พอร์ตจำลอง', 'data': 'action=sim', 'displayText': 'จำลอง'},
+                        },
+                        {
+                            'type': 'button',
+                            'style': 'link',
+                            'height': 'sm',
+                            'action': {'type': 'uri', 'label': 'เปิดเว็บพอร์ต', 'uri': f'{WEB_BASE_URL}/dashboard'},
+                        },
+                    ],
+                },
+                _sep('md'),
+                {
+                    'type': 'text',
+                    'text': 'พิมพ์คำสั่งได้ทันที: พอร์ต · บอท · เด่น · วิเคราะห์ ETH · จำลอง · หรือถาม AI ได้เลย',
+                    'size': 'xxs',
+                    'color': '#64748B',
+                    'wrap': True,
+                    'margin': 'sm',
+                },
+            ],
+        },
+    }
+    return _wrap_flex('Bitkub Bot — เมนูหลัก', bubble)
+
+
+def build_portfolio_flex(user: User, tickers: dict = None) -> dict:
+    """Portfolio Summary Flex Card (Live Bitkub + Multi-Wallet + Simulation + Bot PnL)."""
+    tk = tickers if isinstance(tickers, dict) else _safe_fetch_tickers()
+
+    # 1. Live Bitkub balance (optional if API keys configured)
+    live_equity = None
+    live_thb = None
+    if user.bitkub_api_key and user.bitkub_api_secret:
+        try:
+            client = BitkubClient(user.bitkub_api_key, user.bitkub_api_secret)
+            bal_res = client.get_balances()
+            if isinstance(bal_res, dict) and bal_res.get('error') == 0:
+                res_map = bal_res.get('result') or {}
+                thb_info = res_map.get('THB') or {}
+                live_thb = float(thb_info.get('available', 0) or 0) + float(thb_info.get('reserved', 0) or 0)
+                total_live = live_thb
+                for coin, info in res_map.items():
+                    if coin == 'THB' or not isinstance(info, dict):
+                        continue
+                    qty = float(info.get('available', 0) or 0) + float(info.get('reserved', 0) or 0)
+                    if qty <= 1e-10:
+                        continue
+                    t_item = tk.get(f'THB_{coin}') or tk.get(f'{coin}_THB') or {}
+                    price = float(t_item.get('last', 0) or 0) if isinstance(t_item, dict) else 0.0
+                    total_live += qty * price
+                live_equity = total_live
+        except Exception as exc:
+            logger.debug('LINE portfolio live fetch skipped: %s', exc)
+
+    # 2. Multi-Wallet Vaults summary
+    vault_summary = get_user_wallets_summary(user.id, bitkub_thb=live_thb)
+    total_vault_thb = float(vault_summary.get('total_vault_thb', 0.0) or 0.0)
+    locked_vault_thb = float(vault_summary.get('total_locked_thb', 0.0) or 0.0)
+
+    # 3. Paper Simulation Wallet
+    paper = get_paper_wallet(user, tickers=tk)
+    sim_equity = float(paper.get('total_value_thb', 100000.0) or 100000.0)
+    sim_pnl = float(paper.get('pnl_thb', 0.0) or 0.0)
+    sim_pnl_pct = float(paper.get('pnl_pct', 0.0) or 0.0)
+
+    # 4. Per-Bot PnL Summary
+    bot_summary = calculate_bot_pnl_summary(user.id, tickers=tk)
+    totals = bot_summary.get('totals') or {}
+    active_bots = int(totals.get('active_bots', 0) or 0)
+    total_bots = int(totals.get('total_bots', 0) or 0)
+    bot_pnl = float(totals.get('total_pnl_thb', 0.0) or 0.0)
+
+    sim_color = '#16A34A' if sim_pnl >= 0 else '#DC2626'
+    bot_color = '#16A34A' if bot_pnl >= 0 else '#DC2626'
+    now_str = datetime.now(BKK_TZ).strftime('%d/%m %H:%M น.')
+
+    rows = [
+        _kv_row('พอร์ตจริง Bitkub', _fmt_thb(live_equity) if live_equity is not None else 'ยังไม่เชื่อม API', '#0F172A'),
+        _kv_row('กระเป๋า Multi-Wallet', f'{_fmt_thb(total_vault_thb)} (ล็อก {_fmt_thb(locked_vault_thb)})', '#0F172A', bold=False),
+        _sep('sm'),
+        _kv_row('พอร์ตจำลอง (Sim)', _fmt_thb(sim_equity), '#0F172A'),
+        _kv_row('กำไร/ขาดทุน Sim', f'{_fmt_signed_thb(sim_pnl)} ({_fmt_pct(sim_pnl_pct)})', sim_color),
+        _sep('sm'),
+        _kv_row('บอทที่กำลังทำงาน', f'{active_bots} / {total_bots} ตัว', '#007AFF'),
+        _kv_row('กำไรรวมจากบอท', _fmt_signed_thb(bot_pnl), bot_color),
+    ]
+
+    bubble = {
+        'type': 'bubble',
+        'size': 'mega',
+        'header': {
+            'type': 'box',
+            'layout': 'vertical',
+            'backgroundColor': '#FFFFFF',
+            'paddingAll': '16px',
+            'contents': [
+                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': '#007AFF', 'cornerRadius': '4px', 'contents': []},
+                {
+                    'type': 'box',
+                    'layout': 'horizontal',
+                    'margin': 'md',
+                    'alignItems': 'center',
+                    'contents': [
+                        {'type': 'text', 'text': 'สรุปพอร์ตการลงทุน', 'weight': 'bold', 'size': 'lg', 'color': '#0F172A', 'flex': 1},
+                        {'type': 'text', 'text': now_str, 'size': 'xxs', 'color': '#64748B', 'align': 'end', 'flex': 0},
+                    ],
+                },
+                {'type': 'text', 'text': f'บัญชี: {user.public_name} (@{user.username})', 'size': 'xs', 'color': '#64748B', 'margin': 'xs'},
+            ],
+        },
+        'body': {
+            'type': 'box',
+            'layout': 'vertical',
+            'backgroundColor': '#FFFFFF',
+            'paddingStart': '16px',
+            'paddingEnd': '16px',
+            'paddingTop': '4px',
+            'paddingBottom': '14px',
+            'spacing': 'sm',
+            'contents': rows,
+        },
+        'footer': {
+            'type': 'box',
+            'layout': 'horizontal',
+            'spacing': 'sm',
+            'paddingAll': '12px',
+            'contents': [
+                {
+                    'type': 'button',
+                    'style': 'primary',
+                    'color': '#007AFF',
+                    'height': 'sm',
+                    'action': {'type': 'postback', 'label': 'ดูบอททั้งหมด', 'data': 'action=bots', 'displayText': 'บอท'},
+                },
+                {
+                    'type': 'button',
+                    'style': 'secondary',
+                    'height': 'sm',
+                    'action': {'type': 'uri', 'label': 'เปิดแดชบอร์ด', 'uri': f'{WEB_BASE_URL}/dashboard'},
+                },
+            ],
+        },
+    }
+    return _wrap_flex(f'สรุปพอร์ต {user.public_name} | Sim {_fmt_thb(sim_equity)}', bubble)
+
+
+def build_bots_carousel_flex(user: User, tickers: dict = None) -> dict:
+    """Bot Monitor & Control Carousel Flex Message (1 bubble per bot, interactive ON/OFF)."""
+    tk = tickers if isinstance(tickers, dict) else _safe_fetch_tickers()
+    bots = TradeSettings.query.filter_by(user_id=user.id).order_by(TradeSettings.id.asc()).limit(10).all()
+
+    if not bots:
+        empty_bubble = {
+            'type': 'bubble',
+            'body': {
+                'type': 'box',
+                'layout': 'vertical',
+                'paddingAll': '18px',
+                'spacing': 'md',
+                'contents': [
+                    {'type': 'text', 'text': 'ยังไม่มีบอทในบัญชีของคุณ', 'weight': 'bold', 'size': 'md', 'color': '#0F172A'},
+                    {'type': 'text', 'text': 'สร้างบอท Smart DCA, Grid, Rebalance หรือ Groq AI ได้ง่ายๆ ผ่านหน้าเว็บ', 'size': 'xs', 'color': '#64748B', 'wrap': True},
+                ],
+            },
+            'footer': {
+                'type': 'box',
+                'layout': 'vertical',
+                'paddingAll': '12px',
+                'contents': [
+                    {
+                        'type': 'button',
+                        'style': 'primary',
+                        'color': '#007AFF',
+                        'height': 'sm',
+                        'action': {'type': 'uri', 'label': 'สร้างบอทใหม่บนเว็บ', 'uri': f'{WEB_BASE_URL}/bot'},
+                    }
+                ],
+            },
+        }
+        return _wrap_flex('มอนิเตอร์บอท: ยังไม่มีบอท', empty_bubble)
+
+    pnl_map = (calculate_bot_pnl_summary(user.id, tickers=tk).get('per_bot')) or {}
+    bubbles = []
+
+    for b in bots:
+        b_pnl = pnl_map.get(b.id) or {}
+        pnl_thb = float(b_pnl.get('pnl_thb', 0.0) or 0.0)
+        pnl_pct = float(b_pnl.get('pnl_pct', 0.0) or 0.0)
+        pnl_color = '#16A34A' if pnl_thb >= 0 else '#DC2626'
+
+        is_on = bool(b.is_active)
+        is_sim = bool(b.paper_mode)
+        status_pill = _pill('ON • กำลังทำงาน', bg='#DCFCE7', fg='#16A34A') if is_on else _pill('OFF • หยุดชั่วคราว', bg='#F1F5F9', fg='#64748B')
+        mode_pill = _pill('SIM', bg='#EEF2FF', fg='#4F46E5') if is_sim else _pill('LIVE', bg='#FEF2F2', fg='#DC2626')
+        accent = '#16A34A' if is_on else '#94A3B8'
+
+        cap_val = float(getattr(b, 'max_allocation_thb', 0.0) or 0.0)
+        used_val = float(getattr(b, 'used_allocation_thb', 0.0) or 0.0)
+        cap_text = f'{_fmt_thb(used_val)} / {_fmt_thb(cap_val)}' if cap_val > 0 else 'ไม่จำกัด (ตามกระเป๋า)'
+
+        toggle_label = 'หยุดบอททันที' if is_on else 'เปิดบอททันที'
+        toggle_color = '#DC2626' if is_on else '#16A34A'
+
+        bubbles.append({
+            'type': 'bubble',
+            'size': 'kilo',
+            'header': {
+                'type': 'box',
+                'layout': 'vertical',
+                'backgroundColor': '#FFFFFF',
+                'paddingAll': '14px',
+                'contents': [
+                    {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': accent, 'cornerRadius': '4px', 'contents': []},
+                    {
+                        'type': 'box',
+                        'layout': 'horizontal',
+                        'margin': 'sm',
+                        'alignItems': 'center',
+                        'contents': [
+                            {'type': 'text', 'text': f'#{b.id} {b.symbol}', 'weight': 'bold', 'size': 'md', 'color': '#0F172A', 'flex': 1},
+                            mode_pill,
+                        ],
+                    },
+                    {
+                        'type': 'box',
+                        'layout': 'horizontal',
+                        'margin': 'xs',
+                        'alignItems': 'center',
+                        'contents': [
+                            {'type': 'text', 'text': str(b.strategy_type or 'DCA'), 'size': 'xs', 'color': '#64748B', 'flex': 1},
+                            status_pill,
+                        ],
+                    },
+                ],
+            },
+            'body': {
+                'type': 'box',
+                'layout': 'vertical',
+                'backgroundColor': '#FFFFFF',
+                'paddingStart': '14px',
+                'paddingEnd': '14px',
+                'paddingTop': '4px',
+                'paddingBottom': '12px',
+                'spacing': 'xs',
+                'contents': [
+                    _kv_row('PnL', f'{_fmt_signed_thb(pnl_thb)} ({_fmt_pct(pnl_pct)})', pnl_color),
+                    _kv_row('ขนาดไม้ / งบ', _fmt_thb(b.dca_amount or b.budget or 0), '#0F172A', bold=False),
+                    _kv_row('Budget Cap', cap_text, '#475569', bold=False),
+                ],
+            },
+            'footer': {
+                'type': 'box',
+                'layout': 'vertical',
+                'spacing': 'xs',
+                'paddingAll': '12px',
+                'contents': [
+                    {
+                        'type': 'button',
+                        'style': 'primary',
+                        'color': toggle_color,
+                        'height': 'sm',
+                        'action': {
+                            'type': 'postback',
+                            'label': toggle_label,
+                            'data': f'action=toggle_bot&id={b.id}',
+                            'displayText': f'{"ปิดบอท" if is_on else "เปิดบอท"} {b.id}',
+                        },
+                    },
+                    {
+                        'type': 'button',
+                        'style': 'secondary',
+                        'height': 'sm',
+                        'action': {
+                            'type': 'postback',
+                            'label': f'สลับเป็น {"LIVE" if is_sim else "SIM"}',
+                            'data': f'action=paper_toggle&id={b.id}',
+                            'displayText': f'สลับโหมดบอท #{b.id}',
+                        },
+                    },
+                ],
+            },
+        })
+
+    carousel = {'type': 'carousel', 'contents': bubbles}
+    return _wrap_flex(f'มอนิเตอร์บอท ({len(bots)} ตัว)', carousel)
+
+
+def build_bot_status_flex(bot: TradeSettings, action_note: str = '') -> dict:
+    """Updated Status Flex Card after toggling bot ON/OFF or LIVE/SIM."""
+    is_on = bool(bot.is_active)
+    is_sim = bool(bot.paper_mode)
+    accent = '#16A34A' if is_on else '#DC2626'
+    status_txt = 'เปิดใช้งาน (ON)' if is_on else 'หยุดทำงาน (OFF)'
+    mode_txt = 'Simulation (SIM)' if is_sim else 'Live Bitkub (LIVE)'
+
+    bubble = {
+        'type': 'bubble',
+        'body': {
+            'type': 'box',
+            'layout': 'vertical',
+            'paddingAll': '16px',
+            'spacing': 'sm',
+            'contents': [
+                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': accent, 'cornerRadius': '4px', 'contents': []},
+                {'type': 'text', 'text': action_note or f'อัปเดตสถานะบอท #{bot.id}', 'weight': 'bold', 'size': 'md', 'color': '#0F172A', 'margin': 'md'},
+                _sep('sm'),
+                _kv_row('เหรียญ / กลยุทธ์', f'{bot.symbol} • {bot.strategy_type}', '#0F172A'),
+                _kv_row('สถานะปัจจุบัน', status_txt, '#16A34A' if is_on else '#DC2626'),
+                _kv_row('โหมดการเทรด', mode_txt, '#5856D6' if is_sim else '#0F172A'),
+            ],
+        },
+        'footer': {
+            'type': 'box',
+            'layout': 'horizontal',
+            'spacing': 'sm',
+            'paddingAll': '12px',
+            'contents': [
+                {
+                    'type': 'button',
+                    'style': 'secondary',
+                    'height': 'sm',
+                    'action': {'type': 'postback', 'label': 'ดูบอททั้งหมด', 'data': 'action=bots', 'displayText': 'บอท'},
+                },
+                {
+                    'type': 'button',
+                    'style': 'primary',
+                    'color': '#007AFF',
+                    'height': 'sm',
+                    'action': {'type': 'uri', 'label': 'จัดการบนเว็บ', 'uri': f'{WEB_BASE_URL}/bot'},
+                },
+            ],
+        },
+    }
+    return _wrap_flex(f'บอท #{bot.id} ({bot.symbol}): {status_txt}', bubble)
+
+
+def build_ai_signal_flex(symbol: str, analysis: dict) -> dict:
+    """Sleek Groq LLM AI Signal Flex Card."""
+    norm_sym = to_order_symbol(symbol)
+    action = str(analysis.get('action') or 'HOLD').upper()
+    conf = float(analysis.get('confidence', 0.0) or 0.0)
+    sl = float(analysis.get('stop_loss_pct', 3.0) or 3.0)
+    tp = float(analysis.get('take_profit_pct', 6.0) or 6.0)
+    reason_th = str(analysis.get('reason_th') or 'ถือรอดูสัญญาณยืนยัน').strip()
+    model_name = str(analysis.get('model') or DEFAULT_GROQ_MODEL)
+
+    snap = analysis.get('snapshot') if isinstance(analysis.get('snapshot'), dict) else {}
+    price = float(snap.get('price', analysis.get('price', 0.0)) or 0.0)
+    rsi = snap.get('rsi_14', analysis.get('rsi_14'))
+    ema20 = snap.get('ema_20', analysis.get('ema_20'))
+    pct_24h = snap.get('pct_change_24h', analysis.get('pct_change_24h'))
+
+    if action == 'BUY':
+        accent, pill_bg, pill_fg = '#16A34A', '#DCFCE7', '#16A34A'
+    elif action == 'SELL':
+        accent, pill_bg, pill_fg = '#DC2626', '#FEE2E2', '#DC2626'
+    else:
+        accent, pill_bg, pill_fg = '#475569', '#F1F5F9', '#475569'
+
+    rows = [
+        _kv_row('ความมั่นใจ AI', f'{conf:.0f}%', accent),
+        _kv_row('ราคาล่าสุด', _fmt_thb(price) if price > 0 else '-', '#0F172A'),
+    ]
+    if pct_24h is not None:
+        p_col = '#16A34A' if float(pct_24h) >= 0 else '#DC2626'
+        rows.append(_kv_row('เปลี่ยนแปลง 24 ชม.', _fmt_pct(pct_24h), p_col))
+    if rsi is not None:
+        rows.append(_kv_row('RSI (14)', f'{float(rsi):.1f}', '#0F172A', bold=False))
+    if ema20:
+        rows.append(_kv_row('EMA (20)', _fmt_thb(ema20), '#0F172A', bold=False))
+    rows.append(_kv_row('แนะนำ SL / TP', f'-{sl:.1f}% / +{tp:.1f}%', '#5856D6'))
+    rows.append(_sep('sm'))
+    rows.append({'type': 'text', 'text': reason_th, 'size': 'xs', 'color': '#334155', 'wrap': True, 'margin': 'sm'})
+    rows.append({'type': 'text', 'text': f'Model: {model_name}', 'size': 'xxs', 'color': '#94A3B8', 'margin': 'xs'})
+
+    bubble = {
+        'type': 'bubble',
+        'size': 'mega',
+        'header': {
+            'type': 'box',
+            'layout': 'vertical',
+            'backgroundColor': '#FFFFFF',
+            'paddingAll': '16px',
+            'contents': [
+                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': accent, 'cornerRadius': '4px', 'contents': []},
+                {
+                    'type': 'box',
+                    'layout': 'horizontal',
+                    'margin': 'md',
+                    'alignItems': 'center',
+                    'contents': [
+                        {'type': 'text', 'text': f'AI Signal • {norm_sym}', 'weight': 'bold', 'size': 'lg', 'color': '#0F172A', 'flex': 1},
+                        _pill(action, bg=pill_bg, fg=pill_fg),
+                    ],
+                },
+            ],
+        },
+        'body': {
+            'type': 'box',
+            'layout': 'vertical',
+            'backgroundColor': '#FFFFFF',
+            'paddingStart': '16px',
+            'paddingEnd': '16px',
+            'paddingTop': '4px',
+            'paddingBottom': '14px',
+            'spacing': 'xs',
+            'contents': rows,
+        },
+        'footer': {
+            'type': 'box',
+            'layout': 'horizontal',
+            'spacing': 'sm',
+            'paddingAll': '12px',
+            'contents': [
+                {
+                    'type': 'button',
+                    'style': 'primary',
+                    'color': '#007AFF',
+                    'height': 'sm',
+                    'action': {'type': 'uri', 'label': 'ตั้งบอท AI บนเว็บ', 'uri': f'{WEB_BASE_URL}/bot'},
+                },
+                {
+                    'type': 'button',
+                    'style': 'secondary',
+                    'height': 'sm',
+                    'action': {'type': 'postback', 'label': 'เหรียญเด่นวันนี้', 'data': 'action=morning', 'displayText': 'เด่น'},
+                },
+            ],
+        },
+    }
+    return _wrap_flex(f'AI วิเคราะห์ {norm_sym}: {action} ({conf:.0f}%)', bubble)
+
+
+def _generate_morning_llm_summary(candidates: list, opp: dict) -> dict:
+    """Call Groq LLM once to produce concise Thai morning overview + per-coin insight."""
+    key = _resolve_groq_api_key()
+    default_out = {
+        'headline_th': 'ตลาดคริปโตเช้านี้เน้นคัดเหรียญที่มีโมเมนตัมและแนวรับแข็งแกร่ง',
+        'insights': {c['symbol']: f"คะแนนเทคนิค {c.get('verdict', 'NEUTRAL')} (RSI {c.get('rsi_val') or '-'}) เหมาะติดตามจังหวะย่อตัว" for c in candidates},
+    }
+    if not key or not candidates:
+        return default_out
+
+    compact = {
+        'top_candidates': [
+            {
+                'symbol': c['symbol'],
+                'price_thb': c.get('price'),
+                'pct_24h': c.get('pct_24h'),
+                'rsi': c.get('rsi_val'),
+                'verdict': c.get('verdict'),
+                'consensus': c.get('consensus'),
+            }
+            for c in candidates
+        ],
+        'top_gainers': (opp.get('top_gainers') or [])[:3],
+        'dip_watch': (opp.get('dip_watch') or [])[:3],
+    }
+
+    prompt = (
+        'You are a concise Thai crypto market strategist for Bitkub. '
+        'Given the morning market data, return ONLY valid JSON: '
+        '{"headline_th": "1 concise Thai sentence under 110 chars summarizing today market", '
+        '"insights": {"BTC_THB": "concise Thai trading watch note under 100 chars", ...}} '
+        'Include an insight key for each symbol in top_candidates.'
+    )
+
+    headers = {'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'}
+    for model_name in FALLBACK_GROQ_MODELS:
+        try:
+            resp = requests.post(
+                GROQ_API_URL,
+                headers=headers,
+                json={
+                    'model': model_name,
+                    'temperature': 0.3,
+                    'max_tokens': 500,
+                    'response_format': {'type': 'json_object'},
+                    'messages': [
+                        {'role': 'system', 'content': prompt},
+                        {'role': 'user', 'content': json.dumps(compact, ensure_ascii=False)},
+                    ],
+                },
+                timeout=14,
+            )
+            if resp.status_code == 404:
+                continue
+            if resp.status_code == 200:
+                content = (((resp.json().get('choices') or [{}])[0].get('message') or {}).get('content')) or ''
+                parsed = json.loads(content) if content.strip().startswith('{') else None
+                if isinstance(parsed, dict):
+                    return {
+                        'headline_th': str(parsed.get('headline_th') or default_out['headline_th']).strip()[:180],
+                        'insights': parsed.get('insights') if isinstance(parsed.get('insights'), dict) else default_out['insights'],
+                    }
+        except Exception as exc:
+            logger.debug('Morning LLM summary fallback (%s): %s', model_name, exc)
+    return default_out
+
+
+def build_morning_briefing_flex(tickers: dict = None, matrix_rows: list = None, llm_briefing: dict = None) -> dict:
+    """Morning LLM Top Coins Briefing Carousel (Overview + Top 3 Coins to watch)."""
+    tk = tickers if isinstance(tickers, dict) else _safe_fetch_tickers()
+    opp = get_market_opportunities(tk, limit=3)
+
+    if matrix_rows is None:
+        try:
+            matrix_rows = compute_evaluator_matrix()
+        except Exception:
+            matrix_rows = []
+
+    # Enrich matrix rows with 24h change from tickers
+    enriched = []
+    for row in (matrix_rows or []):
+        sym = to_order_symbol(row.get('symbol', 'BTC_THB'))
+        base = sym.split('_')[0]
+        t_item = tk.get(f'THB_{base}') or tk.get(sym) or {}
+        pct_24h = float(t_item.get('percentChange', 0.0) or 0.0) if isinstance(t_item, dict) else 0.0
+        item = dict(row)
+        item['symbol'] = sym
+        item['pct_24h'] = round(pct_24h, 2)
+        enriched.append(item)
+
+    if not enriched:
+        # Fallback from market opportunities if OHLC matrix unavailable
+        for g in (opp.get('top_gainers') or [])[:3]:
+            enriched.append({
+                'symbol': g['symbol'],
+                'base': g['symbol'].split('_')[0],
+                'price': g.get('price', 0.0),
+                'pct_24h': g.get('change_pct', 0.0),
+                'rsi_val': None,
+                'consensus': 0.35,
+                'verdict': 'BUY',
+            })
+
+    top3 = enriched[:3]
+    briefing = llm_briefing if isinstance(llm_briefing, dict) else _generate_morning_llm_summary(top3, opp)
+    headline_th = briefing.get('headline_th') or 'สรุปเหรียญเด่นน่าจับตาเช้านี้โดย Groq AI'
+    insights_map = briefing.get('insights') or {}
+
+    today_str = datetime.now(BKK_TZ).strftime('%d/%m/%Y %H:%M น.')
+    top_gainer_txt = '-'
+    if opp.get('top_gainers'):
+        g0 = opp['top_gainers'][0]
+        top_gainer_txt = f"{g0['symbol'].split('_')[0]} ({_fmt_pct(g0.get('change_pct', 0))})"
+    dip_txt = '-'
+    if opp.get('dip_watch'):
+        d0 = opp['dip_watch'][0]
+        dip_txt = f"{d0['symbol'].split('_')[0]} ({_fmt_pct(d0.get('change_pct', 0))})"
+
+    bubbles = [
+        {
+            'type': 'bubble',
+            'size': 'kilo',
+            'header': {
+                'type': 'box',
+                'layout': 'vertical',
+                'backgroundColor': '#0F172A',
+                'paddingAll': '16px',
+                'contents': [
+                    {'type': 'text', 'text': 'MORNING AI BRIEFING', 'size': 'xxs', 'weight': 'bold', 'color': '#38BDF8'},
+                    {'type': 'text', 'text': 'เหรียญเด่นน่าจับตาเช้านี้', 'size': 'lg', 'weight': 'bold', 'color': '#FFFFFF', 'margin': 'xs'},
+                    {'type': 'text', 'text': today_str, 'size': 'xxs', 'color': '#94A3B8', 'margin': 'xs'},
+                ],
+            },
+            'body': {
+                'type': 'box',
+                'layout': 'vertical',
+                'backgroundColor': '#FFFFFF',
+                'paddingAll': '14px',
+                'spacing': 'sm',
+                'contents': [
+                    {'type': 'text', 'text': headline_th, 'size': 'xs', 'color': '#1E293B', 'wrap': True},
+                    _sep('sm'),
+                    _kv_row('Top Gainer 24h', top_gainer_txt, '#16A34A'),
+                    _kv_row('Dip Watch 24h', dip_txt, '#DC2626'),
+                    _kv_row('คัดเหรียญเด่น', f'{len(top3)} เหรียญ (ปัดขวา →)', '#007AFF'),
+                ],
+            },
+            'footer': {
+                'type': 'box',
+                'layout': 'vertical',
+                'paddingAll': '12px',
+                'contents': [
+                    {
+                        'type': 'button',
+                        'style': 'primary',
+                        'color': '#007AFF',
+                        'height': 'sm',
+                        'action': {'type': 'uri', 'label': 'เปิด Signal Matrix', 'uri': f'{WEB_BASE_URL}/octobot'},
+                    }
+                ],
+            },
+        }
+    ]
+
+    for rank, coin in enumerate(top3, start=1):
+        sym = coin['symbol']
+        verdict = str(coin.get('verdict') or 'NEUTRAL').upper()
+        if 'BUY' in verdict:
+            accent, p_bg, p_fg = '#16A34A', '#DCFCE7', '#16A34A'
+        elif 'SELL' in verdict:
+            accent, p_bg, p_fg = '#DC2626', '#FEE2E2', '#DC2626'
+        else:
+            accent, p_bg, p_fg = '#5856D6', '#EEF2FF', '#5856D6'
+
+        pct_val = float(coin.get('pct_24h', 0.0) or 0.0)
+        pct_col = '#16A34A' if pct_val >= 0 else '#DC2626'
+        insight = str(insights_map.get(sym) or f'สัญญาณรวม {verdict} (Score {coin.get("consensus", 0):+.2f})').strip()
+
+        bubbles.append({
+            'type': 'bubble',
+            'size': 'kilo',
+            'header': {
+                'type': 'box',
+                'layout': 'vertical',
+                'backgroundColor': '#FFFFFF',
+                'paddingAll': '14px',
+                'contents': [
+                    {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': accent, 'cornerRadius': '4px', 'contents': []},
+                    {
+                        'type': 'box',
+                        'layout': 'horizontal',
+                        'margin': 'sm',
+                        'alignItems': 'center',
+                        'contents': [
+                            {'type': 'text', 'text': f'#{rank} {sym}', 'weight': 'bold', 'size': 'md', 'color': '#0F172A', 'flex': 1},
+                            _pill(verdict, bg=p_bg, fg=p_fg),
+                        ],
+                    },
+                ],
+            },
+            'body': {
+                'type': 'box',
+                'layout': 'vertical',
+                'backgroundColor': '#FFFFFF',
+                'paddingStart': '14px',
+                'paddingEnd': '14px',
+                'paddingTop': '4px',
+                'paddingBottom': '12px',
+                'spacing': 'xs',
+                'contents': [
+                    _kv_row('ราคาล่าสุด', _fmt_thb(coin.get('price', 0)), '#0F172A'),
+                    _kv_row('24 ชม.', _fmt_pct(pct_val), pct_col),
+                    _kv_row('RSI / Score', f'{coin.get("rsi_val") or "-"} / {float(coin.get("consensus", 0) or 0):+.2f}', '#475569', bold=False),
+                    _sep('sm'),
+                    {'type': 'text', 'text': insight, 'size': 'xs', 'color': '#334155', 'wrap': True, 'margin': 'xs'},
+                ],
+            },
+            'footer': {
+                'type': 'box',
+                'layout': 'vertical',
+                'paddingAll': '12px',
+                'contents': [
+                    {
+                        'type': 'button',
+                        'style': 'primary',
+                        'color': '#5856D6',
+                        'height': 'sm',
+                        'action': {
+                            'type': 'postback',
+                            'label': f'วิเคราะห์เจาะลึก {sym.split("_")[0]}',
+                            'data': f'action=ai&symbol={sym}',
+                            'displayText': f'วิเคราะห์ {sym.split("_")[0]}',
+                        },
+                    }
+                ],
+            },
+        })
+
+    return _wrap_flex(f'เหรียญเด่นเช้านี้ (AI Briefing) — {", ".join(c["symbol"].split("_")[0] for c in top3)}', {'type': 'carousel', 'contents': bubbles})
+
+
+def build_sim_flex(user: User, tickers: dict = None) -> dict:
+    """Simulation Studio Flex Card."""
+    tk = tickers if isinstance(tickers, dict) else _safe_fetch_tickers()
+    st = build_sim_state(user, tickers=tk)
+    summary = st.get('summary') or {}
+    equity = float(summary.get('total_equity', 100000.0) or 100000.0)
+    cash = float(summary.get('cash_thb', 100000.0) or 100000.0)
+    pnl = float(summary.get('total_pnl_thb', 0.0) or 0.0)
+    pnl_pct = float(summary.get('total_pnl_pct', 0.0) or 0.0)
+    pnl_col = '#16A34A' if pnl >= 0 else '#DC2626'
+
+    holdings = st.get('holdings') or []
+    rows = [
+        _kv_row('มูลค่าพอร์ตจำลองรวม', _fmt_thb(equity), '#0F172A'),
+        _kv_row('เงินสดคงเหลือ (THB)', _fmt_thb(cash), '#0F172A', bold=False),
+        _kv_row('Unrealized / Total PnL', f'{_fmt_signed_thb(pnl)} ({_fmt_pct(pnl_pct)})', pnl_col),
+    ]
+    if holdings:
+        rows.append(_sep('sm'))
+        for h in holdings[:4]:
+            h_pnl = float(h.get('pnl_pct', 0.0) or 0.0)
+            rows.append(_kv_row(
+                f"{h.get('base', '')} ({h.get('amount', 0):.4f})",
+                f"{_fmt_thb(h.get('value_thb', 0))} ({_fmt_pct(h_pnl)})",
+                '#16A34A' if h_pnl >= 0 else '#DC2626',
+                bold=False,
+            ))
+    else:
+        rows.append(_sep('sm'))
+        rows.append({'type': 'text', 'text': 'ยังไม่มีเหรียญถือครองในพอร์ตจำลอง — ทดลองซื้อขายได้ฟรีบนเว็บ', 'size': 'xs', 'color': '#64748B', 'wrap': True})
+
+    bubble = {
+        'type': 'bubble',
+        'size': 'mega',
+        'header': {
+            'type': 'box',
+            'layout': 'vertical',
+            'backgroundColor': '#FFFFFF',
+            'paddingAll': '16px',
+            'contents': [
+                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': '#5856D6', 'cornerRadius': '4px', 'contents': []},
+                {'type': 'text', 'text': 'Simulation Studio (พอร์ตจำลอง)', 'weight': 'bold', 'size': 'lg', 'color': '#0F172A', 'margin': 'md'},
+                {'type': 'text', 'text': 'ราคาจริงจาก Bitkub • เงินจำลอง ฿100,000', 'size': 'xs', 'color': '#64748B', 'margin': 'xs'},
+            ],
+        },
+        'body': {
+            'type': 'box',
+            'layout': 'vertical',
+            'backgroundColor': '#FFFFFF',
+            'paddingStart': '16px',
+            'paddingEnd': '16px',
+            'paddingTop': '4px',
+            'paddingBottom': '14px',
+            'spacing': 'xs',
+            'contents': rows,
+        },
+        'footer': {
+            'type': 'box',
+            'layout': 'vertical',
+            'paddingAll': '12px',
+            'contents': [
+                {
+                    'type': 'button',
+                    'style': 'primary',
+                    'color': '#5856D6',
+                    'height': 'sm',
+                    'action': {'type': 'uri', 'label': 'เปิด Simulation Studio', 'uri': f'{WEB_BASE_URL}/simulation'},
+                }
+            ],
+        },
+    }
+    return _wrap_flex(f'พอร์ตจำลอง: {_fmt_thb(equity)} ({_fmt_pct(pnl_pct)})', bubble)
+
+
+def build_link_confirmation_flex(user: User) -> dict:
+    bubble = {
+        'type': 'bubble',
+        'body': {
+            'type': 'box',
+            'layout': 'vertical',
+            'paddingAll': '16px',
+            'spacing': 'sm',
+            'contents': [
+                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': '#16A34A', 'cornerRadius': '4px', 'contents': []},
+                {'type': 'text', 'text': 'เชื่อมบัญชี LINE สำเร็จ', 'weight': 'bold', 'size': 'lg', 'color': '#0F172A', 'margin': 'md'},
+                _sep('sm'),
+                _kv_row('บัญชี Bitkub Bot', f'{user.public_name} (@{user.username})', '#0F172A'),
+                _kv_row('แพ็กเกจ', (user.plan or 'TRIAL').upper(), '#007AFF'),
+            ],
+        },
+        'footer': {
+            'type': 'box',
+            'layout': 'vertical',
+            'paddingAll': '12px',
+            'contents': [
+                {
+                    'type': 'button',
+                    'style': 'primary',
+                    'color': '#007AFF',
+                    'height': 'sm',
+                    'action': {'type': 'postback', 'label': 'เปิดเมนูหลัก', 'data': 'action=menu', 'displayText': 'เมนู'},
+                }
+            ],
+        },
+    }
+    return _wrap_flex(f'เชื่อมบัญชี @{user.username} สำเร็จ', bubble)
+
+
+def _ask_groq_chat_assistant(question: str, tickers: dict = None) -> str:
+    """Concise Thai/English crypto assistant powered by Groq LLM with live Bitkub prices."""
+    key = _resolve_groq_api_key()
+    tk = tickers if isinstance(tickers, dict) else _safe_fetch_tickers()
+    price_lines = []
+    for base in ('BTC', 'ETH', 'SOL', 'XRP', 'KUB'):
+        item = tk.get(f'THB_{base}')
+        if isinstance(item, dict) and item.get('last'):
+            price_lines.append(f"{base}: {float(item['last']):,.2f} THB ({float(item.get('percentChange', 0)):+.2f}%)")
+    market_ctx = ', '.join(price_lines) if price_lines else 'Live Bitkub prices unavailable'
+
+    if not key:
+        return f'ราคาตลาด Bitkub ล่าสุด:\n{market_ctx}\n\nพิมพ์ "เมนู" เพื่อดูคำสั่งทั้งหมดครับ'
+
+    headers = {'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'}
+    sys_prompt = (
+        'You are Bitkub Bot LINE Assistant — a concise, helpful Thai/English crypto trading assistant. '
+        f'Live Bitkub THB prices right now: {market_ctx}. '
+        'Answer in the same language as the user (Thai preferred if Thai), under 450 characters, clean plain text without markdown tables.'
+    )
+    for model_name in FALLBACK_GROQ_MODELS:
+        try:
+            resp = requests.post(
+                GROQ_API_URL,
+                headers=headers,
+                json={
+                    'model': model_name,
+                    'temperature': 0.35,
+                    'max_tokens': 300,
+                    'messages': [
+                        {'role': 'system', 'content': sys_prompt},
+                        {'role': 'user', 'content': question[:500]},
+                    ],
+                },
+                timeout=12,
+            )
+            if resp.status_code == 404:
+                continue
+            if resp.status_code == 200:
+                content = (((resp.json().get('choices') or [{}])[0].get('message') or {}).get('content')) or ''
+                if content.strip():
+                    return content.strip()[:900]
+        except Exception as exc:
+            logger.debug('LINE chat assistant fallback (%s): %s', model_name, exc)
+
+    return f'ขออภัย AI ตอบกลับช้าชั่วคราวครับ\nราคาล่าสุด: {market_ctx}\nพิมพ์ "เมนู" เพื่อใช้คำสั่งลัด'
+
+
+# ==========================================
+# USER RESOLUTION & COMMAND DISPATCHER
+# ==========================================
+
+def _resolve_user_for_line(source_user_id: str):
+    if source_user_id:
+        u = User.query.filter_by(line_user_id=source_user_id).first()
+        if u:
+            return u
+    # Single-owner fallback: admin user or id=1
+    owner = User.query.filter_by(is_admin=True).first() or db.session.get(User, 1)
+    return owner
+
+
+def _text_msg(text: str) -> dict:
+    return {'type': 'text', 'text': text[:1000], 'quickReply': _quick_reply()}
+
+
+def process_line_command(text: str = '', postback_data: str = '', source_user_id: str = '') -> list:
+    """
+    Pure command router returning a list of LINE message objects.
+    Handles both natural text commands and Flex/QuickReply postback actions.
+    """
+    # 1. Handle Postback actions
+    if postback_data:
+        qs = parse_qs(postback_data, keep_blank_values=True)
+        action = (qs.get('action', [''])[0] or '').strip().lower()
+        user = _resolve_user_for_line(source_user_id)
+
+        if action == 'menu':
+            return [build_menu_flex(user)]
+        if action == 'morning':
+            return [build_morning_briefing_flex()]
+        if action == 'ai':
+            sym = (qs.get('symbol', ['BTC_THB'])[0] or 'BTC_THB').strip().upper()
+            analysis = run_live_ai_analysis(to_order_symbol(sym))
+            return [build_ai_signal_flex(sym, analysis)]
+
+        if not user:
+            return [_text_msg('ยังไม่พบบัญชีที่เชื่อมไว้ พิมพ์: เชื่อมบัญชี <username>')]
+
+        if action == 'portfolio':
+            return [build_portfolio_flex(user)]
+        if action == 'bots':
+            return [build_bots_carousel_flex(user)]
+        if action == 'sim':
+            return [build_sim_flex(user)]
+        if action in ('toggle_bot', 'paper_toggle'):
+            try:
+                bot_id = int(qs.get('id', ['0'])[0])
+            except (TypeError, ValueError):
+                bot_id = 0
+            bot = TradeSettings.query.filter_by(id=bot_id, user_id=user.id).first()
+            if not bot:
+                return [_text_msg(f'ไม่พบบอทหมายเลข #{bot_id} ในบัญชีของคุณ')]
+            if action == 'toggle_bot':
+                bot.is_active = not bool(bot.is_active)
+                note = f'{"เปิดใช้งาน" if bot.is_active else "หยุดทำงาน"}บอท #{bot.id} แล้ว'
+            else:
+                bot.paper_mode = not bool(bot.paper_mode)
+                note = f'สลับบอท #{bot.id} เป็นโหมด {"SIM" if bot.paper_mode else "LIVE"} แล้ว'
+            db.session.commit()
+            return [build_bot_status_flex(bot, action_note=note)]
+
+        return [build_menu_flex(user)]
+
+    # 2. Handle Text messages
+    raw = (text or '').strip()
+    low = raw.lower()
+
+    # Account linking command: "เชื่อมบัญชี <username>" or "link <username>"
+    m_link = re.match(r'^(?:เชื่อมบัญชี|link)\s+([A-Za-z0-9_.-]{2,64})$', raw, re.IGNORECASE)
+    if m_link:
+        uname = m_link.group(1).strip()
+        target_user = User.query.filter_by(username=uname).first()
+        if not target_user:
+            return [_text_msg(f'ไม่พบชื่อผู้ใช้ "{uname}" ในระบบ กรุณาตรวจสอบอีกครั้ง')]
+        if source_user_id:
+            target_user.line_user_id = source_user_id
+            db.session.commit()
+            if not get_platform_setting('line_default_user_id', ''):
+                set_platform_setting('line_default_user_id', source_user_id, is_secret=False, commit=True)
+        return [build_link_confirmation_flex(target_user)]
+
+    user = _resolve_user_for_line(source_user_id)
+
+    # Menu
+    if low in ('เมนู', 'menu', 'help', 'start', 'สวัสดี', 'hi', 'hello', '?'):
+        return [build_menu_flex(user)]
+
+    # Morning briefing
+    if low in ('เด่น', 'เช้า', 'morning', 'เหรียญเด่น', 'สรุปเช้า'):
+        return [build_morning_briefing_flex()]
+
+    # AI analysis: "วิเคราะห์ BTC" or "ai ETH"
+    m_ai = re.match(r'^(?:วิเคราะห์|ai)\s+([A-Za-z0-9_]{2,16})$', raw, re.IGNORECASE)
+    if m_ai:
+        coin = m_ai.group(1).strip().upper()
+        sym = to_order_symbol(coin if '_' in coin else f'{coin}_THB')
+        analysis = run_live_ai_analysis(sym)
+        return [build_ai_signal_flex(sym, analysis)]
+
+    if not user:
+        return [_text_msg('ยังไม่พบบัญชีที่เชื่อมไว้ กรุณาพิมพ์: เชื่อมบัญชี <username>')]
+
+    # Portfolio
+    if low in ('พอร์ต', 'port', 'portfolio', 'สรุป', 'สรุปพอร์ต'):
+        return [build_portfolio_flex(user)]
+
+    # Bots monitor
+    if low in ('บอท', 'bot', 'bots', 'monitor', 'มอนิเตอร์บอท'):
+        return [build_bots_carousel_flex(user)]
+
+    # Simulation
+    if low in ('จำลอง', 'sim', 'simulation', 'พอร์ตจำลอง'):
+        return [build_sim_flex(user)]
+
+    # Toggle bot by text: "เปิดบอท 1" / "ปิดบอท 1"
+    m_bot = re.match(r'^(เปิดบอท|ปิดบอท)\s+#?(\d+)$', raw)
+    if m_bot:
+        cmd_word, bot_id = m_bot.group(1), int(m_bot.group(2))
+        bot = TradeSettings.query.filter_by(id=bot_id, user_id=user.id).first()
+        if not bot:
+            return [_text_msg(f'ไม่พบบอทหมายเลข #{bot_id} ในบัญชีของคุณ')]
+        bot.is_active = (cmd_word == 'เปิดบอท')
+        db.session.commit()
+        note = f'{"เปิดใช้งาน" if bot.is_active else "หยุดทำงาน"}บอท #{bot.id} แล้ว'
+        return [build_bot_status_flex(bot, action_note=note)]
+
+    # Natural language fallback via Groq LLM
+    answer = _ask_groq_chat_assistant(raw)
+    return [_text_msg(answer)]
+
+
+# ==========================================
+# WEBHOOK ENDPOINT (CSRF-EXEMPT, HMAC-VERIFIED)
+# ==========================================
+
+@bp.route('/api/line/webhook', methods=['POST'])
+def line_webhook():
+    body_bytes = request.get_data() or b''
+    signature = request.headers.get('X-Line-Signature', '')
+    channel_secret = get_platform_setting('line_channel_secret', '')
+
+    if channel_secret and not verify_line_signature(body_bytes, signature, channel_secret):
+        return jsonify({'ok': False, 'error': 'Invalid X-Line-Signature'}), 401
+
+    payload = request.get_json(silent=True) or {}
+    events = payload.get('events') or []
+
+    # LINE Developers Console "Verify" sends {"events": []}
+    if not events:
+        return jsonify({'ok': True}), 200
+
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        ev_type = ev.get('type')
+        reply_token = ev.get('replyToken', '')
+        source = ev.get('source') or {}
+        source_uid = str(source.get('userId') or '').strip()
+
+        # Auto-capture default LINE user ID if not set yet
+        if source_uid and not get_platform_setting('line_default_user_id', ''):
+            try:
+                set_platform_setting('line_default_user_id', source_uid, is_secret=False, commit=True)
+            except Exception:
+                pass
+
+        try:
+            messages = []
+            if ev_type == 'message':
+                msg_obj = ev.get('message') or {}
+                if msg_obj.get('type') == 'text':
+                    messages = process_line_command(
+                        text=msg_obj.get('text', ''),
+                        source_user_id=source_uid,
+                    )
+            elif ev_type == 'postback':
+                pb = ev.get('postback') or {}
+                messages = process_line_command(
+                    postback_data=pb.get('data', ''),
+                    source_user_id=source_uid,
+                )
+            elif ev_type == 'follow':
+                user = _resolve_user_for_line(source_uid)
+                messages = [build_menu_flex(user)]
+
+            if messages and reply_token:
+                reply_line_messages(reply_token, messages)
+        except Exception as exc:
+            logger.error('Error handling LINE event %s: %s', ev_type, exc)
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+
+    return jsonify({'ok': True}), 200
+
+
+# ==========================================
+# WEB MANAGEMENT APIs (CSRF-PROTECTED)
+# ==========================================
+
+@bp.route('/api/line/config', methods=['GET'])
+@login_required
+def api_get_line_config():
+    return jsonify(get_line_config_dict(current_user)), 200
+
+
+@bp.route('/api/line/config', methods=['POST'])
+@login_required
+def api_save_line_config():
+    data = _get_payload()
+
+    token = str(data.get('channel_access_token') or '').strip()
+    secret = str(data.get('channel_secret') or '').strip()
+    if token:
+        set_platform_setting('line_channel_access_token', token, is_secret=True, commit=False)
+    if secret:
+        set_platform_setting('line_channel_secret', secret, is_secret=True, commit=False)
+
+    if 'default_user_id' in data:
+        uid = str(data.get('default_user_id') or '').strip()[:64]
+        set_platform_setting('line_default_user_id', uid, is_secret=False, commit=False)
+
+    if 'morning_enabled' in data:
+        enabled = _parse_bool(data.get('morning_enabled'), default=True)
+        set_platform_setting('line_morning_enabled', '1' if enabled else '0', is_secret=False, commit=False)
+
+    if 'morning_time' in data:
+        m_time = str(data.get('morning_time') or '08:00').strip()
+        if not _HHMM_RE.match(m_time):
+            m_time = '08:00'
+        set_platform_setting('line_morning_time', m_time, is_secret=False, commit=False)
+
+    if 'user_line_id' in data:
+        current_user.line_user_id = str(data.get('user_line_id') or '').strip()[:64]
+    elif 'default_user_id' in data and not (current_user.line_user_id or '').strip():
+        uid = str(data.get('default_user_id') or '').strip()[:64]
+        if uid:
+            current_user.line_user_id = uid
+
+    db.session.commit()
+    return jsonify(get_line_config_dict(current_user)), 200
+
+
+@bp.route('/api/line/send-test', methods=['POST'])
+@login_required
+def api_line_send_test():
+    target = (current_user.line_user_id or '').strip() or get_platform_setting('line_default_user_id', '').strip()
+    msg = build_menu_flex(current_user)
+    res = push_line_messages(target, [msg])
+    res['target_user_id'] = target
+    return jsonify(res), 200 if res.get('ok') else 400
+
+
+@bp.route('/api/line/send-morning', methods=['POST'])
+@login_required
+def api_line_send_morning():
+    target = (current_user.line_user_id or '').strip() or get_platform_setting('line_default_user_id', '').strip()
+    msg = build_morning_briefing_flex()
+    res = push_line_messages(target, [msg])
+    res['target_user_id'] = target
+    return jsonify(res), 200 if res.get('ok') else 400
+
+
+# ==========================================
+# DAILY MORNING BRIEFING SCHEDULER JOB
+# ==========================================
+
+def run_morning_briefing_if_due(app, now_bkk: datetime = None) -> bool:
+    """
+    Check if the daily morning LLM briefing is due (Asia/Bangkok time) and push once per day.
+    Returns True if a briefing was sent.
+    """
+    with app.app_context():
+        try:
+            if not _parse_bool(get_platform_setting('line_morning_enabled', '1'), default=True):
+                return False
+            token = get_platform_setting('line_channel_access_token', '').strip()
+            if not token:
+                return False
+
+            now_local = now_bkk if now_bkk is not None else datetime.now(BKK_TZ)
+            today_str = now_local.strftime('%Y-%m-%d')
+            if get_platform_setting('line_last_morning_date', '') == today_str:
+                return False
+
+            target_time = get_platform_setting('line_morning_time', '08:00') or '08:00'
+            if not _HHMM_RE.match(target_time):
+                target_time = '08:00'
+            if now_local.strftime('%H:%M') < target_time:
+                return False
+
+            # Gather unique LINE recipients
+            recipients = set()
+            default_uid = get_platform_setting('line_default_user_id', '').strip()
+            if default_uid:
+                recipients.add(default_uid)
+            for (uid,) in db.session.query(User.line_user_id).filter(User.line_user_id != '').all():
+                if uid and str(uid).strip():
+                    recipients.add(str(uid).strip())
+
+            if not recipients:
+                return False
+
+            flex_msg = build_morning_briefing_flex()
+            sent_any = False
+            for rid in recipients:
+                r = push_line_messages(rid, [flex_msg], access_token=token)
+                if r.get('ok'):
+                    sent_any = True
+
+            if sent_any:
+                set_platform_setting('line_last_morning_date', today_str, is_secret=False, commit=True)
+            return sent_any
+        except Exception as exc:
+            logger.error('Morning LINE briefing scheduler error: %s', exc)
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+            return False

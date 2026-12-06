@@ -20,6 +20,7 @@ USER_COLUMNS = {
     'notify_telegram_token': ("VARCHAR(256) DEFAULT ''", "VARCHAR(256) DEFAULT ''"),
     'notify_telegram_chat_id': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
     'notify_discord_webhook': ("VARCHAR(512) DEFAULT ''", "VARCHAR(512) DEFAULT ''"),
+    'line_user_id': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
     'created_at': ('DATETIME', 'DATETIME'),
     'display_name': ("VARCHAR(80) DEFAULT ''", "VARCHAR(80) DEFAULT ''"),
     'bio': ("VARCHAR(280) DEFAULT ''", "VARCHAR(280) DEFAULT ''"),

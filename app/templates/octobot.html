@@ -27,7 +27,121 @@
         </div>
     </section>
 
-    <!-- 2. Multi-Evaluator Signal Matrix (OctoBot Matrix Heatmap) -->
+    <!-- 2. LINE OA Chatbot & Morning LLM Briefing Control Panel -->
+    <section class="ios-card ios-glass p-3 p-md-4 mb-4" id="lineOaPanel" aria-label="LINE OA Chatbot และวิเคราะห์เหรียญเด่นตอนเช้า">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div class="min-w-0">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <span class="ios-pill fw-bold" style="font-size:0.7rem; background: rgba(6, 199, 85, 0.14); color: #059669;">
+                        <i class="fab fa-line me-1"></i>LINE OFFICIAL ACCOUNT
+                    </span>
+                    <span id="lineStatusPill" class="ios-pill bg-secondary-subtle text-secondary fw-semibold" style="font-size:0.7rem;">
+                        รอตั้งค่า
+                    </span>
+                    <span id="lineLastMorningBadge" class="text-secondary d-none" style="font-size:0.72rem;"></span>
+                </div>
+                <h6 class="fw-bold mb-0">LINE OA Chatbot &amp; วิเคราะห์เหรียญเด่นตอนเช้า (LLM)</h6>
+                <small class="text-secondary">สั่งเปิด/ปิดบอท ดูพอร์ต ถาม AI ผ่าน LINE พร้อมส่ง Flex Card เหรียญเด่นทุกเช้าอัตโนมัติ</small>
+            </div>
+        </div>
+
+        <!-- Copyable Webhook URL -->
+        <div class="mb-3">
+            <label for="lineWebhookUrl" class="form-label small fw-semibold text-secondary mb-1">
+                LINE Webhook URL (นำไปวางใน LINE Developers Console &rarr; Messaging API)
+            </label>
+            <div class="input-group">
+                <input type="text"
+                       id="lineWebhookUrl"
+                       class="form-control ios-input small"
+                       style="min-width:0;"
+                       value="https://dca.que-home.com/api/line/webhook"
+                       readonly>
+                <button type="button" class="ios-btn-secondary px-3 fw-semibold" onclick="copyLineWebhookUrl()">
+                    <i class="fas fa-copy me-1"></i>คัดลอก
+                </button>
+            </div>
+        </div>
+
+        <!-- Config Inputs -->
+        <div class="row g-3 mb-3">
+            <div class="col-12 col-md-6">
+                <label for="lineChannelToken" class="form-label small fw-semibold text-secondary mb-1">
+                    LINE Channel Access Token
+                </label>
+                <input type="password"
+                       id="lineChannelToken"
+                       class="form-control ios-input"
+                       autocomplete="off"
+                       placeholder="วาง Channel Access Token (Long-lived)">
+            </div>
+            <div class="col-12 col-md-6">
+                <label for="lineChannelSecret" class="form-label small fw-semibold text-secondary mb-1">
+                    LINE Channel Secret
+                </label>
+                <input type="password"
+                       id="lineChannelSecret"
+                       class="form-control ios-input"
+                       autocomplete="off"
+                       placeholder="วาง Channel Secret สำหรับตรวจสอบ Signature">
+            </div>
+            <div class="col-12 col-md-6">
+                <label for="lineTargetUserId" class="form-label small fw-semibold text-secondary mb-1">
+                    LINE User ID เป้าหมาย (Push / Morning Briefing)
+                </label>
+                <input type="text"
+                       id="lineTargetUserId"
+                       class="form-control ios-input"
+                       autocomplete="off"
+                       placeholder="เช่น U1234567890abcdef... (หรือพิมพ์ เชื่อมบัญชี ใน LINE)">
+            </div>
+            <div class="col-12 col-md-6">
+                <label for="lineMorningTime" class="form-label small fw-semibold text-secondary mb-1">
+                    เวลาส่งวิเคราะห์เหรียญเด่นตอนเช้า (เวลาไทย)
+                </label>
+                <div class="d-flex flex-wrap align-items-center gap-2 gap-sm-3">
+                    <input type="time"
+                           id="lineMorningTime"
+                           class="form-control ios-input"
+                           style="width: 132px; flex-shrink: 0;"
+                           value="08:00">
+                    <label class="d-inline-flex align-items-center gap-2 small mb-0" style="cursor:pointer;">
+                        <input type="checkbox" class="ios-toggle" id="lineMorningEnabled" checked>
+                        <span class="fw-semibold">เปิดส่งอัตโนมัติทุกเช้า (LLM)</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <button type="button" id="btnSaveLineConfig" class="ios-btn-primary ios-btn-sm px-3 py-2 fw-semibold" onclick="saveLineConfig(this)">
+                <i class="fas fa-save me-1"></i>บันทึกการตั้งค่า LINE
+            </button>
+            <button type="button" id="btnTestLineFlex" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="sendLineTestFlex(this)">
+                <i class="fas fa-paper-plane text-primary me-1"></i>ทดสอบส่ง Flex Menu เข้า LINE
+            </button>
+            <button type="button" id="btnSendLineMorning" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="sendLineMorningNow(this)">
+                <i class="fas fa-sun text-warning me-1"></i>ส่งวิเคราะห์เหรียญเด่นเช้านี้ (LLM) ทันที
+            </button>
+        </div>
+
+        <!-- Compact Command Cheat-Sheet Pills -->
+        <div class="pt-2 border-top d-flex flex-wrap align-items-center gap-2">
+            <span class="small fw-semibold text-secondary" style="font-size:0.75rem;">
+                <i class="fas fa-terminal me-1"></i>คำสั่งในแชท LINE:
+            </span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">เมนู</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">พอร์ต</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">บอท</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">วิเคราะห์ BTC</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">เด่น</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">จำลอง</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">เชื่อมบัญชี</span>
+        </div>
+    </section>
+
+    <!-- 3. Multi-Evaluator Signal Matrix (OctoBot Matrix Heatmap) -->
     <section class="ios-card p-3 p-md-4 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
@@ -326,6 +440,157 @@ async function testNotifications() {
     octoToast(data.ok ? data.message : (data.error || 'Error'), data.ok ? 'success' : 'warning');
 }
 
-document.addEventListener('DOMContentLoaded', loadEvaluatorMatrix);
+function copyLineWebhookUrl() {
+    const el = document.getElementById('lineWebhookUrl');
+    if (el && navigator.clipboard) {
+        navigator.clipboard.writeText(el.value);
+    }
+    octoToast('คัดลอก LINE Webhook URL แล้ว!', 'success');
+}
+
+function applyLineConfigUI(data) {
+    if (!data) return;
+    const statusPill = document.getElementById('lineStatusPill');
+    const configured = !!(data.has_token && data.has_secret);
+    if (statusPill) {
+        statusPill.textContent = configured ? 'ตั้งค่าแล้ว' : 'รอตั้งค่า';
+        statusPill.className = configured
+            ? 'ios-pill ios-badge-low fw-semibold'
+            : 'ios-pill bg-secondary-subtle text-secondary fw-semibold';
+        statusPill.style.fontSize = '0.7rem';
+    }
+    if (data.webhook_url) {
+        const wh = document.getElementById('lineWebhookUrl');
+        if (wh) wh.value = data.webhook_url;
+    }
+    const tokenEl = document.getElementById('lineChannelToken');
+    if (tokenEl) {
+        tokenEl.value = '';
+        tokenEl.placeholder = data.has_token
+            ? `บันทึกแล้ว (${data.token_masked || '****'}) — เว้นว่างหากไม่เปลี่ยน`
+            : 'วาง Channel Access Token (Long-lived)';
+    }
+    const secretEl = document.getElementById('lineChannelSecret');
+    if (secretEl) {
+        secretEl.value = '';
+        secretEl.placeholder = data.has_secret
+            ? `บันทึกแล้ว (${data.secret_masked || '****'}) — เว้นว่างหากไม่เปลี่ยน`
+            : 'วาง Channel Secret สำหรับตรวจสอบ Signature';
+    }
+    const targetEl = document.getElementById('lineTargetUserId');
+    if (targetEl) {
+        targetEl.value = data.linked_line_id || data.default_user_id || '';
+    }
+    const timeEl = document.getElementById('lineMorningTime');
+    if (timeEl && data.morning_time) {
+        timeEl.value = data.morning_time;
+    }
+    const enabledEl = document.getElementById('lineMorningEnabled');
+    if (enabledEl && typeof data.morning_enabled === 'boolean') {
+        enabledEl.checked = data.morning_enabled;
+    }
+    const lastBadge = document.getElementById('lineLastMorningBadge');
+    if (lastBadge) {
+        if (data.last_morning_date) {
+            lastBadge.textContent = 'ส่งล่าสุด: ' + data.last_morning_date;
+            lastBadge.classList.remove('d-none');
+        } else {
+            lastBadge.classList.add('d-none');
+        }
+    }
+}
+
+async function loadLineConfig() {
+    try {
+        const r = await fetch('/api/line/config', { credentials: 'same-origin' });
+        if (!r.ok) return;
+        const data = await r.json();
+        if (data && data.ok) applyLineConfigUI(data);
+    } catch (e) {
+        // silent fallback if endpoint unavailable
+    }
+}
+
+async function saveLineConfig(btn) {
+    if (btn) btn.disabled = true;
+    try {
+        const targetId = (document.getElementById('lineTargetUserId').value || '').trim();
+        const payload = {
+            channel_access_token: (document.getElementById('lineChannelToken').value || '').trim(),
+            channel_secret: (document.getElementById('lineChannelSecret').value || '').trim(),
+            default_user_id: targetId,
+            user_line_id: targetId,
+            morning_time: document.getElementById('lineMorningTime').value || '08:00',
+            morning_enabled: document.getElementById('lineMorningEnabled').checked
+        };
+        const r = await fetch('/api/line/config', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': OCTO_CSRF },
+            body: JSON.stringify(payload)
+        });
+        const data = await r.json().catch(() => ({}));
+        if (r.ok && data.ok) {
+            applyLineConfigUI(data);
+            octoToast('บันทึกการตั้งค่า LINE OA เรียบร้อยแล้ว', 'success');
+        } else {
+            octoToast(data.error || 'บันทึกการตั้งค่าไม่สำเร็จ', 'danger');
+        }
+    } catch (e) {
+        octoToast('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้', 'danger');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function sendLineTestFlex(btn) {
+    if (btn) btn.disabled = true;
+    try {
+        const r = await fetch('/api/line/send-test', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': OCTO_CSRF },
+            body: '{}'
+        });
+        const data = await r.json().catch(() => ({}));
+        if (r.ok && data.ok) {
+            octoToast('ส่ง Flex Menu เข้า LINE เรียบร้อยแล้ว!', 'success');
+        } else {
+            octoToast(data.error || 'ส่งทดสอบไม่สำเร็จ กรุณาตรวจสอบ Token และ LINE User ID', 'warning');
+        }
+    } catch (e) {
+        octoToast('เกิดข้อผิดพลาดระหว่างส่งทดสอบ LINE', 'danger');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function sendLineMorningNow(btn) {
+    if (btn) btn.disabled = true;
+    try {
+        const r = await fetch('/api/line/send-morning', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': OCTO_CSRF },
+            body: '{}'
+        });
+        const data = await r.json().catch(() => ({}));
+        if (r.ok && data.ok) {
+            octoToast('ส่งวิเคราะห์เหรียญเด่นเช้านี้ (LLM) เข้า LINE แล้ว!', 'success');
+            loadLineConfig();
+        } else {
+            octoToast(data.error || 'ส่งวิเคราะห์เหรียญเด่นไม่สำเร็จ', 'warning');
+        }
+    } catch (e) {
+        octoToast('เกิดข้อผิดพลาดระหว่างสร้าง/ส่ง Morning Briefing', 'danger');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadEvaluatorMatrix();
+    loadLineConfig();
+});
 </script>
 {% endblock %}

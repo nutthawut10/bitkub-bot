@@ -1328,5 +1328,193 @@ class TestSocialCommunityAndProfile(unittest.TestCase):
         self.assertTrue(r_redir.headers['Location'].endswith('/u/bob'))
 
 
+class TestLineBotAndMorningBriefing(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            u = User(username='lineuser', display_name='Line Trader', is_admin=True, paper_thb=100000.0)
+            u.set_password('StrongPass123!')
+            db.session.add(u)
+            db.session.commit()
+            self.user_id = u.id
+
+            bot = TradeSettings(
+                user_id=u.id,
+                symbol='BTC_THB',
+                strategy_type='DCA',
+                dca_amount=1000.0,
+                is_active=True,
+                paper_mode=True,
+            )
+            db.session.add(bot)
+            db.session.commit()
+            self.bot_id = bot.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _sign(self, body: bytes, secret: str) -> str:
+        import base64
+        import hashlib
+        import hmac
+        return base64.b64encode(hmac.new(secret.encode('utf-8'), body, hashlib.sha256).digest()).decode('ascii')
+
+    def test_line_signature_validation_and_empty_verify_webhook(self):
+        from app.line_bot import verify_line_signature
+        from app.models import set_platform_setting
+
+        secret = 'test_line_channel_secret_xyz'
+        body = b'{"events":[]}'
+        sig = self._sign(body, secret)
+
+        self.assertTrue(verify_line_signature(body, sig, secret))
+        self.assertFalse(verify_line_signature(body, 'bad_signature', secret))
+
+        with self.app.app_context():
+            set_platform_setting('line_channel_secret', secret, is_secret=True, commit=True)
+
+        client = self.app.test_client()
+        # Invalid signature -> 401
+        r_bad = client.post('/api/line/webhook', data=body, content_type='application/json', headers={'X-Line-Signature': 'wrong'})
+        self.assertEqual(r_bad.status_code, 401)
+
+        # Valid signature + empty events -> 200 OK (no CSRF required)
+        r_ok = client.post('/api/line/webhook', data=body, content_type='application/json', headers={'X-Line-Signature': sig})
+        self.assertEqual(r_ok.status_code, 200)
+        self.assertTrue(r_ok.get_json()['ok'])
+
+    def test_flex_card_builders_menu_portfolio_bots_ai_morning_sim(self):
+        from app.line_bot import (
+            build_ai_signal_flex,
+            build_bots_carousel_flex,
+            build_menu_flex,
+            build_morning_briefing_flex,
+            build_portfolio_flex,
+            build_sim_flex,
+        )
+
+        tickers = {
+            'THB_BTC': {'last': 2500000.0, 'percentChange': 3.2, 'quoteVolume': 50000000},
+            'THB_ETH': {'last': 95000.0, 'percentChange': -2.1, 'quoteVolume': 20000000},
+            'THB_SOL': {'last': 5500.0, 'percentChange': 6.4, 'quoteVolume': 15000000},
+        }
+        matrix_rows = [
+            {'symbol': 'SOL_THB', 'base': 'SOL', 'price': 5500.0, 'rsi_val': 58.2, 'consensus': 0.52, 'verdict': 'STRONG BUY'},
+            {'symbol': 'BTC_THB', 'base': 'BTC', 'price': 2500000.0, 'rsi_val': 49.0, 'consensus': 0.25, 'verdict': 'BUY'},
+            {'symbol': 'ETH_THB', 'base': 'ETH', 'price': 95000.0, 'rsi_val': 41.5, 'consensus': 0.12, 'verdict': 'NEUTRAL'},
+        ]
+
+        with self.app.app_context():
+            u = db.session.get(User, self.user_id)
+
+            m_menu = build_menu_flex(u)
+            self.assertEqual(m_menu['type'], 'flex')
+            self.assertEqual(m_menu['contents']['type'], 'bubble')
+            self.assertIn('quickReply', m_menu)
+
+            m_port = build_portfolio_flex(u, tickers=tickers)
+            self.assertEqual(m_port['type'], 'flex')
+            self.assertEqual(m_port['contents']['type'], 'bubble')
+
+            m_bots = build_bots_carousel_flex(u, tickers=tickers)
+            self.assertEqual(m_bots['type'], 'flex')
+            self.assertEqual(m_bots['contents']['type'], 'carousel')
+            self.assertEqual(len(m_bots['contents']['contents']), 1)
+
+            m_ai = build_ai_signal_flex('BTC_THB', {
+                'ok': True, 'action': 'BUY', 'confidence': 82.0,
+                'stop_loss_pct': 3.5, 'take_profit_pct': 7.5,
+                'reason_th': 'สัญญาณขาขึ้นชัดเจนเหนือ EMA20',
+                'model': 'openai/gpt-oss-120b',
+                'snapshot': {'price': 2500000.0, 'rsi_14': 44.5, 'ema_20': 2470000.0, 'pct_change_24h': 3.2},
+            })
+            self.assertEqual(m_ai['type'], 'flex')
+            self.assertIn('BUY', m_ai['altText'])
+
+            m_morning = build_morning_briefing_flex(
+                tickers=tickers,
+                matrix_rows=matrix_rows,
+                llm_briefing={'headline_th': 'ตลาดเช้านี้สดใส นำโดย SOL และ BTC', 'insights': {'SOL_THB': 'โมเมนตัมแรง'}},
+            )
+            self.assertEqual(m_morning['type'], 'flex')
+            self.assertEqual(m_morning['contents']['type'], 'carousel')
+            self.assertEqual(len(m_morning['contents']['contents']), 4)  # Overview + Top 3 coins
+
+            m_sim = build_sim_flex(u, tickers=tickers)
+            self.assertEqual(m_sim['type'], 'flex')
+            self.assertEqual(m_sim['contents']['type'], 'bubble')
+
+    def test_line_postback_toggle_bot_and_link_account(self):
+        from app.line_bot import process_line_command
+
+        with self.app.app_context():
+            # Link account command
+            msgs_link = process_line_command(text='เชื่อมบัญชี lineuser', source_user_id='U_LINE_12345')
+            self.assertEqual(msgs_link[0]['type'], 'flex')
+            u = db.session.get(User, self.user_id)
+            self.assertEqual(u.line_user_id, 'U_LINE_12345')
+
+            # Postback toggle_bot (True -> False)
+            msgs_off = process_line_command(postback_data=f'action=toggle_bot&id={self.bot_id}', source_user_id='U_LINE_12345')
+            self.assertEqual(msgs_off[0]['type'], 'flex')
+            self.assertFalse(db.session.get(TradeSettings, self.bot_id).is_active)
+
+            # Postback toggle_bot again (False -> True)
+            process_line_command(postback_data=f'action=toggle_bot&id={self.bot_id}', source_user_id='U_LINE_12345')
+            self.assertTrue(db.session.get(TradeSettings, self.bot_id).is_active)
+
+            # Postback paper_toggle (True -> False)
+            process_line_command(postback_data=f'action=paper_toggle&id={self.bot_id}', source_user_id='U_LINE_12345')
+            self.assertFalse(db.session.get(TradeSettings, self.bot_id).paper_mode)
+
+    def test_line_config_api_and_morning_scheduler_once_per_day(self):
+        from datetime import timezone
+        from app.line_bot import run_morning_briefing_if_due
+
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(self.user_id)
+            sess['_fresh'] = True
+            sess['_csrf_token'] = 'csrf-line-123'
+        hdrs = {'X-CSRFToken': 'csrf-line-123'}
+
+        r_save = client.post(
+            '/api/line/config',
+            json={
+                'channel_access_token': 'tok_secret_987654',
+                'channel_secret': 'sec_secret_123456',
+                'default_user_id': 'U_OWNER_001',
+                'morning_enabled': True,
+                'morning_time': '08:00',
+            },
+            headers=hdrs,
+        )
+        self.assertEqual(r_save.status_code, 200)
+        cfg = r_save.get_json()
+        self.assertTrue(cfg['has_token'])
+        self.assertTrue(cfg['has_secret'])
+        self.assertEqual(cfg['default_user_id'], 'U_OWNER_001')
+        self.assertEqual(cfg['morning_time'], '08:00')
+        self.assertEqual(cfg['webhook_url'], 'https://dca.que-home.com/api/line/webhook')
+
+        bkk = timezone(timedelta(hours=7))
+        with patch('app.line_bot.build_morning_briefing_flex', return_value={'type': 'flex', 'altText': 'Morning', 'contents': {'type': 'bubble'}}), \
+             patch('app.line_bot.push_line_messages', return_value={'ok': True, 'status_code': 200}) as m_push:
+            # Before 08:00 BKK -> does not send
+            self.assertFalse(run_morning_briefing_if_due(self.app, now_bkk=datetime(2026, 12, 6, 7, 55, tzinfo=bkk)))
+            self.assertEqual(m_push.call_count, 0)
+
+            # At 08:02 BKK -> sends once
+            self.assertTrue(run_morning_briefing_if_due(self.app, now_bkk=datetime(2026, 12, 6, 8, 2, tzinfo=bkk)))
+            self.assertEqual(m_push.call_count, 1)
+
+            # Same day at 08:15 BKK -> skipped by line_last_morning_date guard
+            self.assertFalse(run_morning_briefing_if_due(self.app, now_bkk=datetime(2026, 12, 6, 8, 15, tzinfo=bkk)))
+            self.assertEqual(m_push.call_count, 1)
+
+
 if __name__ == '__main__':
     unittest.main()

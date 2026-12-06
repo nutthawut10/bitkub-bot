@@ -65,7 +65,11 @@ def create_app(config_class=Config):
             return None
         if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE'):
             return None
-        if request.path in _CSRF_EXEMPT_PATHS or request.path.startswith('/api/webhook/tradingview/'):
+        if (
+            request.path in _CSRF_EXEMPT_PATHS
+            or request.path.startswith('/api/webhook/tradingview/')
+            or request.path == '/api/line/webhook'
+        ):
             return None
 
         expected = session.get('_csrf_token')
@@ -122,6 +126,9 @@ def create_app(config_class=Config):
 
     from app.octobot import bp as octobot_bp
     app.register_blueprint(octobot_bp)
+
+    from app.line_bot import bp as line_bp
+    app.register_blueprint(line_bp)
 
     from app.social import bp as social_bp
     app.register_blueprint(social_bp)

@@ -90,5 +90,17 @@ def run_scheduler(app=None):
         coalesce=True,
         replace_existing=True,
     )
+
+    from app.line_bot import run_morning_briefing_if_due
+    scheduler.add_job(
+        func=run_morning_briefing_if_due,
+        args=[flask_app],
+        trigger='interval',
+        minutes=1,
+        id='line_morning_briefing',
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
     scheduler.start()
     return scheduler

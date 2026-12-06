@@ -129,6 +129,7 @@ class User(UserMixin, db.Model):
     notify_telegram_token = db.Column(db.String(256), default='')
     notify_telegram_chat_id = db.Column(db.String(64), default='')
     notify_discord_webhook = db.Column(db.String(512), default='')
+    line_user_id = db.Column(db.String(64), default='', index=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     # Member Profile & Social Community fields
