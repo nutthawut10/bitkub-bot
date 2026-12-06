@@ -311,6 +311,11 @@ class TradeSettings(db.Model):
     safety_order_volume_scale = db.Column(db.Float, default=1.5)
     safety_orders_filled = db.Column(db.Integer, default=0)
 
+    # Full-Wallet Deploy & Sizing Controls
+    sizing_mode = db.Column(db.String(20), default='FIXED')  # FIXED | FULL_WALLET
+    wallet_deploy_pct = db.Column(db.Float, default=100.0)
+    deploy_topup_in_trend = db.Column(db.Boolean, default=True)
+
     is_active = db.Column(db.Boolean, default=False)
     next_run_time = db.Column(db.DateTime, nullable=True)
     last_run = db.Column(db.DateTime, nullable=True)
@@ -326,6 +331,10 @@ class TradeHistory(db.Model):
     amount = db.Column(db.Float, nullable=False)
     cost = db.Column(db.Float, nullable=False)
     fee = db.Column(db.Float, default=0.0)
+    gross_cost = db.Column(db.Float, default=0.0)
+    net_cost = db.Column(db.Float, default=0.0)
+    fee_thb = db.Column(db.Float, default=0.0)
+    realized_pnl_thb = db.Column(db.Float, default=0.0)
     strategy_label = db.Column(db.String(64))
     is_paper = db.Column(db.Boolean, default=False)
     ai_reason = db.Column(db.Text, default='')
@@ -390,20 +399,47 @@ class PlatformSetting(db.Model):
 
 
 class WalletAccount(db.Model):
-    """Logical Multi-Wallet Vault per user (Main, Trading, Savings, Reserve, Custom)."""
+    """Logical Multi-Wallet Vault per user (Main, Trading, Savings, Reserve, Custom, BOT_VAULT)."""
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
-    code = db.Column(db.String(32), nullable=False)  # MAIN, TRADING, SAVINGS, RESERVE, CUSTOM_...
+    code = db.Column(db.String(32), nullable=False)  # MAIN, TRADING, SAVINGS, RESERVE, CUSTOM_..., BOT_<id>
     name = db.Column(db.String(80), nullable=False)
-    wallet_type = db.Column(db.String(20), nullable=False, default='CUSTOM')  # MAIN | TRADING | SAVINGS | RESERVE | CUSTOM
+    wallet_type = db.Column(db.String(20), nullable=False, default='CUSTOM')  # MAIN | TRADING | SAVINGS | RESERVE | CUSTOM | BOT_VAULT
     balance_thb = db.Column(db.Float, default=0.0)
     is_locked = db.Column(db.Boolean, default=False)  # When True, bots cannot spend from this wallet
     color = db.Column(db.String(24), default='#007AFF')
     icon = db.Column(db.String(40), default='fa-wallet')
     description = db.Column(db.String(200), default='')
+    # Per-Bot Dedicated Vault & Institutional Net-Fee Cost-Basis Accounting
+    strategy_id = db.Column(db.Integer, nullable=True, index=True)
+    held_symbol = db.Column(db.String(20), default='')
+    held_qty = db.Column(db.Float, default=0.0)
+    cost_basis_thb = db.Column(db.Float, default=0.0)
+    total_deposited_thb = db.Column(db.Float, default=0.0)
+    total_fees_thb = db.Column(db.Float, default=0.0)
+    realized_pnl_thb = db.Column(db.Float, default=0.0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     user = db.relationship('User', backref=db.backref('wallets', lazy=True))
+
+
+class WalletDcaRule(db.Model):
+    """Scheduled Auto-Save Wallet DCA transfer rule (Main -> Target Vault)."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    wallet_id = db.Column(db.Integer, db.ForeignKey('wallet_account.id'), nullable=False, index=True)
+    source_wallet_id = db.Column(db.Integer, nullable=True)
+    amount_thb = db.Column(db.Float, nullable=False)
+    interval = db.Column(db.String(16), default='daily')      # daily | weekly | monthly
+    schedule_time = db.Column(db.String(8), default='09:00')  # HH:MM Asia/Bangkok
+    day_of_week = db.Column(db.Integer, default=0)            # 0=Mon .. 6=Sun
+    day_of_month = db.Column(db.Integer, default=1)           # 1..28
+    is_active = db.Column(db.Boolean, default=True)
+    last_run_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user = db.relationship('User', backref=db.backref('wallet_dca_rules', lazy=True))
+    wallet = db.relationship('WalletAccount', foreign_keys=[wallet_id], backref=db.backref('dca_rules', lazy=True, cascade='all, delete-orphan'))
 
 
 class WalletTransfer(db.Model):

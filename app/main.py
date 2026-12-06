@@ -295,21 +295,34 @@ def _apply_strategy_fields(strat, form, is_new=False):
     strat.cooldown_minutes = safe_int(form.get('cooldown_minutes'), 15, min_val=0, max_val=10080)
     strat.paper_mode = parse_bool(form.get('paper_mode'))
 
-    # Multi-Wallet Vault & Per-Strategy Hard Budget Cap
+    # Multi-Wallet Vault, Full-Wallet Sizing & Per-Strategy Hard Budget Cap
     strat.max_allocation_thb = safe_float(form.get('max_allocation_thb'), 0.0, min_val=0.0, max_val=100000000.0)
-    raw_wallet_id = safe_int(form.get('wallet_id'), 0, min_val=0)
-    if raw_wallet_id > 0:
-        from app.models import WalletAccount
-        w_obj = WalletAccount.query.filter_by(id=raw_wallet_id, user_id=strat.user_id).first()
-        if w_obj:
-            if w_obj.is_locked:
-                return False, f'กระเป๋า "{w_obj.name}" ถูกล็อกอยู่ กรุณาปลดล็อกหรือเลือกกระเป๋าอื่น'
-            strat.wallet_id = w_obj.id
-    elif is_new and not strat.wallet_id:
-        from app.wallets import get_default_wallet_for_strategy
-        default_w = get_default_wallet_for_strategy(strat.user_id, strat_type)
-        if default_w and not default_w.is_locked:
-            strat.wallet_id = default_w.id
+    raw_sizing = (form.get('sizing_mode') or 'FIXED').strip().upper()
+    strat.sizing_mode = 'FULL_WALLET' if raw_sizing == 'FULL_WALLET' else 'FIXED'
+    strat.wallet_deploy_pct = safe_float(form.get('wallet_deploy_pct'), 100.0, min_val=10.0, max_val=100.0)
+    if 'deploy_topup_in_trend' in form:
+        strat.deploy_topup_in_trend = parse_bool(form.get('deploy_topup_in_trend'))
+    elif is_new:
+        strat.deploy_topup_in_trend = True
+
+    raw_wallet_str = (form.get('wallet_id') or '').strip().upper()
+    if raw_wallet_str == 'AUTO_NEW':
+        # Dedicated BOT_VAULT will be created right after strategy has an id
+        pass
+    else:
+        raw_wallet_id = safe_int(form.get('wallet_id'), 0, min_val=0)
+        if raw_wallet_id > 0:
+            from app.models import WalletAccount
+            w_obj = WalletAccount.query.filter_by(id=raw_wallet_id, user_id=strat.user_id).first()
+            if w_obj:
+                if w_obj.is_locked:
+                    return False, f'กระเป๋า "{w_obj.name}" ถูกล็อกอยู่ กรุณาปลดล็อกหรือเลือกกระเป๋าอื่น'
+                strat.wallet_id = w_obj.id
+        elif is_new and not strat.wallet_id:
+            from app.wallets import get_default_wallet_for_strategy
+            default_w = get_default_wallet_for_strategy(strat.user_id, strat_type)
+            if default_w and not default_w.is_locked:
+                strat.wallet_id = default_w.id
 
     # Strategy-specific parameters
     if strat_type == 'DCA':
@@ -1162,6 +1175,10 @@ def bot_control():
 
         try:
             db.session.add(new_strat)
+            db.session.flush()
+            if (request.form.get('wallet_id') or '').strip().upper() == 'AUTO_NEW':
+                from app.wallets import create_dedicated_bot_wallet
+                create_dedicated_bot_wallet(current_user.id, new_strat)
             db.session.commit()
             mode_label = ' [PAPER]' if new_strat.paper_mode else ''
             flash(f'{strat_type}{mode_label} strategy for {symbol} created.', 'success')
@@ -1196,10 +1213,10 @@ def bot_control():
     except Exception:
         pass
 
-    wallet_summary = {'wallets': [], 'wallet_map': {}}
+    wallet_summary = {'wallets': [], 'wallet_map': {}, 'wallet_card_map': {}}
     try:
         from app.wallets import get_user_wallets_summary
-        wallet_summary = get_user_wallets_summary(current_user.id)
+        wallet_summary = get_user_wallets_summary(current_user.id, tickers=tickers)
     except Exception:
         pass
 
@@ -1211,6 +1228,7 @@ def bot_control():
         bot_logs=bot_logs,
         wallets=wallet_summary.get('wallets', []),
         wallet_map=wallet_summary.get('wallet_map', {}),
+        wallet_card_map=wallet_summary.get('wallet_card_map', {}),
         available_symbols=available_symbols,
         symbol_prices=symbol_prices,
         recommended_presets=get_recommended_presets(),
@@ -1221,7 +1239,7 @@ def bot_control():
 @bp.route('/wallets')
 @login_required
 def wallets_page():
-    """Multi-Wallet Vault Management page (Main, Trading, Savings, Reserve, Custom)."""
+    """Multi-Wallet Vault Management page (Main, Trading, Savings, Reserve, Custom, Dedicated Bot Vaults)."""
     from app.wallets import get_user_wallets_summary
 
     bitkub_thb = None
@@ -1235,9 +1253,20 @@ def wallets_page():
         except Exception:
             pass
 
-    summary = get_user_wallets_summary(current_user.id, bitkub_thb=bitkub_thb)
+    tickers = {}
+    try:
+        tickers = BitkubClient('', '').get_ticker() or {}
+    except Exception:
+        tickers = {}
+
+    summary = get_user_wallets_summary(current_user.id, bitkub_thb=bitkub_thb, tickers=tickers)
     strategies = TradeSettings.query.filter_by(user_id=current_user.id).order_by(TradeSettings.id.desc()).all()
-    return render_template('wallets.html', summary=summary, strategies=strategies)
+    return render_template(
+        'wallets.html',
+        summary=summary,
+        strategies=strategies,
+        dca_rules=summary.get('dca_rules', []),
+    )
 
 
 @bp.route('/wallets/transfer', methods=['POST'])
@@ -1337,6 +1366,99 @@ def wallets_delete(wallet_id):
     db.session.delete(w)
     db.session.commit()
     flash(f'ลบกระเป๋า "{w.name}" และโอนเงินคงเหลือกลับกระเป๋าหลักเรียบร้อยแล้ว', 'success')
+    return redirect(url_for('main.wallets_page'))
+
+
+@bp.route('/wallets/topup', methods=['POST'])
+@login_required
+def wallets_topup():
+    from app.wallets import topup_wallet_from_main
+    target_wallet_id = safe_int(request.form.get('wallet_id') or request.form.get('target_wallet_id'), 0)
+    amount_thb = safe_float(request.form.get('amount_thb'), 0.0, min_val=0.0)
+    note = (request.form.get('note') or '').strip()
+    ok, msg = topup_wallet_from_main(current_user.id, target_wallet_id, amount_thb, note=note)
+    flash(msg, 'success' if ok else 'danger')
+    next_url = (request.form.get('next') or '').strip()
+    if next_url.startswith('/') and not next_url.startswith('//'):
+        return redirect(next_url)
+    return redirect(url_for('main.wallets_page'))
+
+
+@bp.route('/wallets/dca-rule', methods=['POST'])
+@login_required
+def wallets_dca_rule():
+    from app.wallets import upsert_wallet_dca_rule
+    wallet_id = safe_int(request.form.get('wallet_id'), 0)
+    source_wallet_id = safe_int(request.form.get('source_wallet_id'), 0) or None
+    rule_id = safe_int(request.form.get('rule_id'), 0) or None
+    amount_thb = safe_float(request.form.get('amount_thb'), 0.0, min_val=0.0)
+    interval = (request.form.get('interval') or 'daily').strip().lower()
+    schedule_time = (request.form.get('schedule_time') or '09:00').strip()
+    day_of_week = safe_int(request.form.get('day_of_week'), 0, min_val=0, max_val=6)
+    day_of_month = safe_int(request.form.get('day_of_month'), 1, min_val=1, max_val=28)
+    ok, msg, _rule = upsert_wallet_dca_rule(
+        current_user.id,
+        wallet_id,
+        amount_thb,
+        interval=interval,
+        schedule_time=schedule_time,
+        day_of_week=day_of_week,
+        day_of_month=day_of_month,
+        source_wallet_id=source_wallet_id,
+        rule_id=rule_id,
+    )
+    flash(msg, 'success' if ok else 'danger')
+    return redirect(url_for('main.wallets_page'))
+
+
+@bp.route('/wallets/dca-rule/<int:rule_id>/toggle', methods=['POST'])
+@login_required
+def wallets_dca_rule_toggle(rule_id):
+    from app.wallets import toggle_wallet_dca_rule
+    ok, msg = toggle_wallet_dca_rule(current_user.id, rule_id)
+    flash(msg, 'success' if ok else 'danger')
+    return redirect(url_for('main.wallets_page'))
+
+
+@bp.route('/wallets/dca-rule/<int:rule_id>/delete', methods=['POST'])
+@login_required
+def wallets_dca_rule_delete(rule_id):
+    from app.wallets import delete_wallet_dca_rule
+    ok, msg = delete_wallet_dca_rule(current_user.id, rule_id)
+    flash(msg, 'success' if ok else 'danger')
+    return redirect(url_for('main.wallets_page'))
+
+
+@bp.route('/wallets/assign-bot', methods=['POST'])
+@login_required
+def wallets_assign_bot():
+    from app.models import WalletAccount
+    from app.wallets import create_dedicated_bot_wallet
+    strategy_id = safe_int(request.form.get('strategy_id'), 0)
+    strat = TradeSettings.query.filter_by(id=strategy_id, user_id=current_user.id).first()
+    if not strat:
+        flash('ไม่พบบอทที่เลือก', 'danger')
+        return redirect(url_for('main.wallets_page'))
+
+    raw_wid = (request.form.get('wallet_id') or '').strip().upper()
+    if raw_wid == 'AUTO_NEW':
+        w = create_dedicated_bot_wallet(current_user.id, strat)
+        db.session.commit()
+        flash(f'สร้างและผูกกระเป๋าแยก "{w.name}" ให้บอท {strat.symbol} ({strat.strategy_type}) เรียบร้อยแล้ว', 'success')
+        return redirect(url_for('main.wallets_page'))
+
+    wid = safe_int(raw_wid, 0)
+    w = WalletAccount.query.filter_by(id=wid, user_id=current_user.id).first()
+    if not w:
+        flash('ไม่พบกระเป๋าที่เลือก', 'danger')
+        return redirect(url_for('main.wallets_page'))
+    if w.is_locked:
+        flash(f'กระเป๋า "{w.name}" ถูกล็อกอยู่ ไม่สามารถผูกกับบอทได้', 'warning')
+        return redirect(url_for('main.wallets_page'))
+
+    strat.wallet_id = w.id
+    db.session.commit()
+    flash(f'ผูกบอท {strat.symbol} ({strat.strategy_type}) เข้ากับกระเป๋า "{w.name}" เรียบร้อยแล้ว', 'success')
     return redirect(url_for('main.wallets_page'))
 
 
@@ -1792,6 +1914,10 @@ def edit_strategy(id):
             db.session.rollback()
             flash('แพ็กเกจของคุณหมดอายุแล้ว กรุณาต่ออายุที่หน้าแพ็กเกจ (/pricing) เพื่อเปิดบอทเทรดเงินจริง', 'warning')
             return redirect(url_for('main.pricing'))
+
+        if (request.form.get('wallet_id') or '').strip().upper() == 'AUTO_NEW':
+            from app.wallets import create_dedicated_bot_wallet
+            create_dedicated_bot_wallet(current_user.id, strat)
 
         db.session.commit()
         flash(f'Strategy {strat.symbol} ({strat.strategy_type}) updated.', 'success')

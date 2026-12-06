@@ -82,6 +82,9 @@ TRADE_SETTINGS_COLUMNS = {
     'safety_order_step_pct': ('FLOAT DEFAULT 2.0', 'DOUBLE DEFAULT 2.0'),
     'safety_order_volume_scale': ('FLOAT DEFAULT 1.5', 'DOUBLE DEFAULT 1.5'),
     'safety_orders_filled': ('INTEGER DEFAULT 0', 'INT DEFAULT 0'),
+    'sizing_mode': ("VARCHAR(20) DEFAULT 'FIXED'", "VARCHAR(20) DEFAULT 'FIXED'"),
+    'wallet_deploy_pct': ('FLOAT DEFAULT 100.0', 'DOUBLE DEFAULT 100.0'),
+    'deploy_topup_in_trend': ('BOOLEAN DEFAULT 1', 'TINYINT(1) DEFAULT 1'),
     'next_run_time': ('DATETIME', 'DATETIME'),
     'last_run': ('DATETIME', 'DATETIME'),
 }
@@ -91,6 +94,21 @@ TRADE_HISTORY_COLUMNS = {
     'strategy_id': ('INTEGER', 'INT'),
     'is_paper': ('BOOLEAN DEFAULT 0', 'TINYINT(1) DEFAULT 0'),
     'ai_reason': ("TEXT DEFAULT ''", 'TEXT'),
+    'gross_cost': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'net_cost': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'fee_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'realized_pnl_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+}
+
+# Columns on wallet_account (name -> (sqlite_def, mysql_def))
+WALLET_ACCOUNT_COLUMNS = {
+    'strategy_id': ('INTEGER', 'INT'),
+    'held_symbol': ("VARCHAR(20) DEFAULT ''", "VARCHAR(20) DEFAULT ''"),
+    'held_qty': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'cost_basis_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'total_deposited_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'total_fees_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'realized_pnl_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
 }
 
 # Columns on social_post (name -> (sqlite_def, mysql_def))
@@ -144,6 +162,7 @@ def ensure_schema(app):
             _add_missing_columns(app, inspector, existing_tables, 'user', USER_COLUMNS, is_mysql)
             _add_missing_columns(app, inspector, existing_tables, 'trade_settings', TRADE_SETTINGS_COLUMNS, is_mysql)
             _add_missing_columns(app, inspector, existing_tables, 'trade_history', TRADE_HISTORY_COLUMNS, is_mysql)
+            _add_missing_columns(app, inspector, existing_tables, 'wallet_account', WALLET_ACCOUNT_COLUMNS, is_mysql)
             _add_missing_columns(app, inspector, existing_tables, 'social_post', SOCIAL_POST_COLUMNS, is_mysql)
 
             if is_mysql:

@@ -1,18 +1,21 @@
 """
-Multi-Wallet Vault & Per-Strategy Budget Allocation Manager.
-
-Protects the user's Main Wallet by separating funds into logical sub-wallets
-(MAIN, TRADING, SAVINGS, RESERVE, and custom vaults) and enforcing hard
-per-strategy spending caps (max_allocation_thb).
+Multi-Wallet Vault, Dedicated Per-Bot Vaults, Auto-Save Wallet DCA,
+and Institutional Net-Fee (0.25%) Cost-Basis Accounting Manager.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+import logging
 import re
 
 from app import db
-from app.models import TradeSettings, WalletAccount, WalletTransfer
+from app.models import TradeSettings, WalletAccount, WalletDcaRule, WalletTransfer
+
+logger = logging.getLogger(__name__)
 
 MIN_WALLET_ORDER_THB = 10.0
+DEFAULT_EXCHANGE_FEE_RATE = 0.0025  # 0.25% Bitkub spot fee
+BKK_TZ = timezone(timedelta(hours=7))
+_HHMM_RE = re.compile(r'^([01]\d|2[0-3]):([0-5]\d)$')
 
 DEFAULT_WALLETS = [
     {
@@ -20,7 +23,7 @@ DEFAULT_WALLETS = [
         'name': 'กระเป๋าหลัก (Main)',
         'wallet_type': 'MAIN',
         'is_locked': False,
-        'color': '#007AFF',
+        'color': '#1652F0',
         'icon': 'fa-building-columns',
         'description': 'เงินทุนหลักก่อนแบ่งไปเทรดหรือเก็บออม ป้องกันบอทดึงเงินเกินงบ',
     },
@@ -29,7 +32,7 @@ DEFAULT_WALLETS = [
         'name': 'กระเป๋าเทรด (Trading)',
         'wallet_type': 'TRADING',
         'is_locked': False,
-        'color': '#FF9500',
+        'color': '#475569',
         'icon': 'fa-bolt',
         'description': 'งบสำหรับบอทเทรดระยะสั้น-กลาง (RSI, Grid, AI, Breakout, Momentum)',
     },
@@ -38,7 +41,7 @@ DEFAULT_WALLETS = [
         'name': 'กระเป๋าเก็บออม (Savings)',
         'wallet_type': 'SAVINGS',
         'is_locked': False,
-        'color': '#34C759',
+        'color': '#15803D',
         'icon': 'fa-piggy-bank',
         'description': 'งบสำหรับออมระยะยาวความเสี่ยงต่ำ (Smart DCA, Value Avg, Rebalance)',
     },
@@ -47,11 +50,32 @@ DEFAULT_WALLETS = [
         'name': 'กระเป๋าสำรอง / ล็อกกำไร',
         'wallet_type': 'RESERVE',
         'is_locked': True,
-        'color': '#5856D6',
+        'color': '#334155',
         'icon': 'fa-vault',
         'description': 'กันเงินฉุกเฉินและล็อกกำไร (ล็อกอัตโนมัติ บอทห้ามดึงเงิน)',
     },
 ]
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _resolve_ticker_price(tickers: dict, symbol: str) -> float:
+    if not isinstance(tickers, dict) or not symbol or 'error' in tickers:
+        return 0.0
+    sym = str(symbol).strip().upper()
+    base = sym.split('_')[0] if '_' in sym and not sym.startswith('THB_') else (sym.split('_')[1] if sym.startswith('THB_') else sym)
+    for key in (sym, f'THB_{base}', f'{base}_THB'):
+        item = tickers.get(key)
+        if isinstance(item, dict):
+            try:
+                px = float(item.get('last', 0) or 0)
+                if px > 0:
+                    return px
+            except (TypeError, ValueError):
+                pass
+    return 0.0
 
 
 def ensure_default_wallets(user_id, initial_main_thb=0.0):
@@ -62,13 +86,14 @@ def ensure_default_wallets(user_id, initial_main_thb=0.0):
 
     for spec in DEFAULT_WALLETS:
         if spec['code'] not in existing_codes:
-            bal = float(initial_main_thb or 0.0) if spec['code'] == 'MAIN' else 0.0
+            bal = max(0.0, float(initial_main_thb or 0.0)) if spec['code'] == 'MAIN' else 0.0
             w = WalletAccount(
                 user_id=user_id,
                 code=spec['code'],
                 name=spec['name'],
                 wallet_type=spec['wallet_type'],
-                balance_thb=max(0.0, bal),
+                balance_thb=bal,
+                total_deposited_thb=bal,
                 is_locked=spec['is_locked'],
                 color=spec['color'],
                 icon=spec['icon'],
@@ -94,21 +119,163 @@ def get_default_wallet_for_strategy(user_id, strategy_type):
     return wallets[0] if wallets else None
 
 
-def get_user_wallets_summary(user_id, bitkub_thb=None):
-    """Return full Multi-Wallet overview, bot allocations, and reconciliation vs Bitkub THB."""
+def create_dedicated_bot_wallet(user_id: int, strategy: TradeSettings) -> WalletAccount:
+    """Create (or reuse) a dedicated BOT_VAULT wallet isolated to a single strategy."""
+    ensure_default_wallets(user_id)
+    code = f'BOT_{strategy.id}'
+    existing = WalletAccount.query.filter_by(user_id=user_id, code=code).first()
+    if existing is None and getattr(strategy, 'id', None):
+        existing = WalletAccount.query.filter_by(user_id=user_id, strategy_id=strategy.id).first()
+
+    if existing is not None:
+        existing.strategy_id = strategy.id
+        if not existing.held_symbol:
+            existing.held_symbol = strategy.symbol
+        strategy.wallet_id = existing.id
+        db.session.commit()
+        return existing
+
+    base = str(strategy.symbol or 'COIN').upper().replace('_THB', '').replace('THB_', '')
+    stype = str(strategy.strategy_type or 'BOT').upper()
+    w = WalletAccount(
+        user_id=user_id,
+        code=code[:32],
+        name=f'กระเป๋าบอท #{strategy.id} {base} ({stype})'[:80],
+        wallet_type='BOT_VAULT',
+        balance_thb=0.0,
+        is_locked=False,
+        color='#1652F0',
+        icon='fa-robot',
+        description=f'กระเป๋าแยกเฉพาะบอท #{strategy.id} • {stype} {strategy.symbol}'[:200],
+        strategy_id=strategy.id,
+        held_symbol=strategy.symbol,
+        held_qty=0.0,
+        cost_basis_thb=0.0,
+        total_deposited_thb=0.0,
+        total_fees_thb=0.0,
+        realized_pnl_thb=0.0,
+    )
+    db.session.add(w)
+    db.session.flush()
+    strategy.wallet_id = w.id
+    db.session.commit()
+    return w
+
+
+# ==========================================
+# INSTITUTIONAL NET-FEE COST-BASIS ACCOUNTING
+# ==========================================
+
+def record_vault_buy_fill(wallet: WalletAccount, symbol: str, gross_spent_thb: float, fill_price: float, net_qty: float, fee_thb: float):
+    """
+    Record a filled BUY into a wallet vault with exact net cost-basis accounting:
+    - Deducts gross_spent_thb from wallet.balance_thb
+    - Adds net_qty (after exchange buy fee) to wallet.held_qty
+    - Bakes full gross_spent_thb (including buy fee) into wallet.cost_basis_thb
+    - Accumulates fee_thb into wallet.total_fees_thb
+    """
+    if wallet is None:
+        return
+    gross = max(0.0, float(gross_spent_thb or 0.0))
+    qty = max(0.0, float(net_qty or 0.0))
+    fee = max(0.0, float(fee_thb or 0.0))
+    if gross <= 0 or qty <= 0:
+        return
+
+    wallet.balance_thb = round(max(0.0, float(wallet.balance_thb or 0.0) - gross), 2)
+    wallet.held_symbol = str(symbol or wallet.held_symbol or '').upper()[:20]
+    wallet.held_qty = round(float(wallet.held_qty or 0.0) + qty, 8)
+    wallet.cost_basis_thb = round(float(wallet.cost_basis_thb or 0.0) + gross, 4)
+    wallet.total_fees_thb = round(float(wallet.total_fees_thb or 0.0) + fee, 4)
+
+    db.session.add(WalletTransfer(
+        user_id=wallet.user_id,
+        from_wallet_id=wallet.id,
+        to_wallet_id=None,
+        amount_thb=round(gross, 2),
+        transfer_type='BOT_TRADE',
+        note=f'BUY {wallet.held_symbol} {qty:.6f} @ ฿{float(fill_price or 0):,.2f} (fee ฿{fee:,.2f})'[:200],
+        timestamp=_utcnow(),
+    ))
+
+
+def record_vault_sell_fill(wallet: WalletAccount, symbol: str, sell_qty: float, fill_price: float, gross_proceeds: float, fee_thb: float) -> float:
+    """
+    Record a filled SELL out of a wallet vault with exact net-of-fee realized PnL:
+    - net_proceeds = gross_proceeds - fee_thb credited back to wallet.balance_thb
+    - Deducts proportional cost_basis_thb
+    - realized_pnl = net_proceeds - sold_basis
+    - Updates wallet.total_fees_thb & wallet.realized_pnl_thb
+    Returns realized_pnl (float).
+    """
+    if wallet is None:
+        return 0.0
+    held_before = max(0.0, float(wallet.held_qty or 0.0))
+    req_qty = max(0.0, float(sell_qty or 0.0))
+    actual_qty = min(req_qty, held_before) if held_before > 0 else req_qty
+    gross = max(0.0, float(gross_proceeds or 0.0))
+    fee = max(0.0, float(fee_thb or 0.0))
+    net_proceeds = max(0.0, gross - fee)
+
+    basis_before = max(0.0, float(wallet.cost_basis_thb or 0.0))
+    proportion = min(1.0, actual_qty / held_before) if held_before > 1e-12 else 1.0
+    sold_basis = basis_before * proportion
+    realized_pnl = round(net_proceeds - sold_basis, 4)
+
+    new_qty = max(0.0, round(held_before - actual_qty, 8))
+    new_basis = max(0.0, round(basis_before - sold_basis, 4))
+    if new_qty <= 1e-9:
+        new_qty = 0.0
+        new_basis = 0.0
+
+    wallet.balance_thb = round(float(wallet.balance_thb or 0.0) + net_proceeds, 2)
+    wallet.held_qty = new_qty
+    wallet.cost_basis_thb = new_basis
+    wallet.total_fees_thb = round(float(wallet.total_fees_thb or 0.0) + fee, 4)
+    wallet.realized_pnl_thb = round(float(wallet.realized_pnl_thb or 0.0) + realized_pnl, 4)
+
+    sym_lbl = str(symbol or wallet.held_symbol or '').upper()[:20]
+    db.session.add(WalletTransfer(
+        user_id=wallet.user_id,
+        from_wallet_id=None,
+        to_wallet_id=wallet.id,
+        amount_thb=round(net_proceeds, 2),
+        transfer_type='BOT_TRADE',
+        note=f'SELL {sym_lbl} {actual_qty:.6f} @ ฿{float(fill_price or 0):,.2f} (net ฿{net_proceeds:,.2f}, fee ฿{fee:,.2f})'[:200],
+        timestamp=_utcnow(),
+    ))
+    return realized_pnl
+
+
+# ==========================================
+# SUMMARY & WALLET OPERATIONS
+# ==========================================
+
+def get_user_wallets_summary(user_id, bitkub_thb=None, tickers=None):
+    """Return full Multi-Wallet overview, per-vault net PnL/fee accounting, bot allocations, and DCA rules."""
     wallets = ensure_default_wallets(user_id)
     strategies = TradeSettings.query.filter_by(user_id=user_id).all()
+    dca_rules = WalletDcaRule.query.filter_by(user_id=user_id).order_by(WalletDcaRule.id.desc()).all()
 
     bots_by_wallet = {w.id: [] for w in wallets}
     for s in strategies:
         if s.wallet_id in bots_by_wallet:
             bots_by_wallet[s.wallet_id].append(s)
 
+    rules_by_wallet = {w.id: [] for w in wallets}
+    for r in dca_rules:
+        if r.wallet_id in rules_by_wallet:
+            rules_by_wallet[r.wallet_id].append(r)
+
     total_vault_thb = sum(float(w.balance_thb or 0.0) for w in wallets)
     total_locked_thb = sum(float(w.balance_thb or 0.0) for w in wallets if w.is_locked)
     total_bot_cap_thb = sum(float(s.max_allocation_thb or 0.0) for s in strategies if s.is_active)
     total_bot_used_thb = sum(float(s.used_allocation_thb or 0.0) for s in strategies if s.is_active)
+    total_vault_equity_thb = 0.0
+    total_fees_all = 0.0
+    total_net_profit_all = 0.0
 
+    tk = tickers if isinstance(tickers, dict) else {}
     wallet_cards = []
     for w in wallets:
         assigned = bots_by_wallet.get(w.id, [])
@@ -117,15 +284,56 @@ def get_user_wallets_summary(user_id, bitkub_thb=None):
         used_sum = sum(float(b.used_allocation_thb or 0.0) for b in active_assigned)
         bal = float(w.balance_thb or 0.0)
         pct_of_total = (bal / total_vault_thb * 100.0) if total_vault_thb > 0 else 0.0
+
+        held_sym = (getattr(w, 'held_symbol', '') or '').strip().upper()
+        held_qty = max(0.0, float(getattr(w, 'held_qty', 0.0) or 0.0))
+        cost_basis = max(0.0, float(getattr(w, 'cost_basis_thb', 0.0) or 0.0))
+        total_dep = max(0.0, float(getattr(w, 'total_deposited_thb', 0.0) or 0.0))
+        total_fees = max(0.0, float(getattr(w, 'total_fees_thb', 0.0) or 0.0))
+        realized_pnl = float(getattr(w, 'realized_pnl_thb', 0.0) or 0.0)
+
+        avg_cost_net = round(cost_basis / held_qty, 4) if held_qty > 1e-12 else 0.0
+        live_price = _resolve_ticker_price(tk, held_sym) if (held_sym and held_qty > 0) else 0.0
+        gross_coin_val = held_qty * live_price if live_price > 0 else cost_basis
+        net_coin_val = round(gross_coin_val * (1.0 - DEFAULT_EXCHANGE_FEE_RATE), 2) if (held_qty > 0 and live_price > 0) else round(cost_basis, 2)
+        vault_equity = round(bal + net_coin_val, 2)
+        unrealized_pnl = round(net_coin_val - cost_basis, 2) if (held_qty > 0 and live_price > 0) else 0.0
+        net_profit = round(realized_pnl + unrealized_pnl, 2)
+        if abs(net_profit) < 0.005:
+            net_profit = 0.0
+
+        denom = total_dep if total_dep > 0 else (cost_basis if cost_basis > 0 else 0.0)
+        net_roi_pct = round((net_profit / denom) * 100.0, 2) if denom > 0 else 0.0
+        if abs(net_roi_pct) < 0.005:
+            net_roi_pct = 0.0
+
+        total_vault_equity_thb += vault_equity
+        total_fees_all += total_fees
+        total_net_profit_all += net_profit
+
         wallet_cards.append({
             'wallet': w,
-            'balance_thb': bal,
+            'balance_thb': round(bal, 2),
             'pct_of_total': round(pct_of_total, 1),
             'bot_count': len(assigned),
             'active_bot_count': len(active_assigned),
             'allocated_cap_thb': round(cap_sum, 2),
             'used_thb': round(used_sum, 2),
             'unallocated_thb': round(max(0.0, bal - cap_sum), 2),
+            'held_symbol': held_sym,
+            'held_qty': round(held_qty, 8),
+            'cost_basis_thb': round(cost_basis, 2),
+            'avg_cost_net': avg_cost_net,
+            'live_price': round(live_price, 4),
+            'net_coin_value': net_coin_val,
+            'vault_equity': vault_equity,
+            'total_deposited_thb': round(total_dep, 2),
+            'total_fees_thb': round(total_fees, 2),
+            'realized_pnl_thb': round(realized_pnl, 2),
+            'unrealized_pnl_thb': unrealized_pnl,
+            'net_profit_thb': net_profit,
+            'net_roi_pct': net_roi_pct,
+            'dca_rules': rules_by_wallet.get(w.id, []),
         })
 
     transfers = (
@@ -140,9 +348,14 @@ def get_user_wallets_summary(user_id, bitkub_thb=None):
     return {
         'wallets': wallets,
         'wallet_cards': wallet_cards,
+        'wallet_card_map': {c['wallet'].id: c for c in wallet_cards},
         'wallet_map': {w.id: w for w in wallets},
         'wallet_name_map': wallet_name_map,
+        'dca_rules': dca_rules,
         'total_vault_thb': round(total_vault_thb, 2),
+        'total_vault_equity_thb': round(total_vault_equity_thb, 2),
+        'total_fees_thb': round(total_fees_all, 2),
+        'total_net_profit_thb': round(total_net_profit_all, 2),
         'total_locked_thb': round(total_locked_thb, 2),
         'total_bot_cap_thb': round(total_bot_cap_thb, 2),
         'total_bot_used_thb': round(total_bot_used_thb, 2),
@@ -169,6 +382,9 @@ def transfer_between_wallets(user_id, from_wallet_id, to_wallet_id, amount_thb, 
 
     src.balance_thb = round(float(src.balance_thb or 0.0) - amt, 2)
     dst.balance_thb = round(float(dst.balance_thb or 0.0) + amt, 2)
+    if dst.code != 'MAIN':
+        dst.total_deposited_thb = round(float(dst.total_deposited_thb or 0.0) + amt, 2)
+
     tx = WalletTransfer(
         user_id=user_id,
         from_wallet_id=src.id,
@@ -176,11 +392,29 @@ def transfer_between_wallets(user_id, from_wallet_id, to_wallet_id, amount_thb, 
         amount_thb=round(amt, 2),
         transfer_type=transfer_type,
         note=(note or f'โอนจาก {src.name} ไป {dst.name}')[:200],
-        timestamp=datetime.utcnow(),
+        timestamp=_utcnow(),
     )
     db.session.add(tx)
     db.session.commit()
     return True, f'โอน ฿{amt:,.2f} จาก {src.name} → {dst.name} สำเร็จ'
+
+
+def topup_wallet_from_main(user_id, target_wallet_id, amount_thb, note='', transfer_type='TRANSFER'):
+    """Transfer THB from user's MAIN wallet into target sub-wallet / BOT_VAULT."""
+    wallets = ensure_default_wallets(user_id)
+    main_w = next((w for w in wallets if w.code == 'MAIN'), None)
+    if not main_w:
+        return False, 'ไม่พบกระเป๋าหลัก (Main)'
+    if int(target_wallet_id or 0) == main_w.id:
+        return deposit_or_adjust_wallet(user_id, main_w.id, amount_thb, mode='add', note=note)
+    return transfer_between_wallets(
+        user_id,
+        main_w.id,
+        int(target_wallet_id),
+        amount_thb,
+        note=note or 'เติมเงินจากกระเป๋าหลัก',
+        transfer_type=transfer_type,
+    )
 
 
 def deposit_or_adjust_wallet(user_id, wallet_id, amount_thb, mode='add', note=''):
@@ -195,12 +429,15 @@ def deposit_or_adjust_wallet(user_id, wallet_id, amount_thb, mode='add', note=''
     if mode == 'set':
         delta = amt - float(w.balance_thb or 0.0)
         w.balance_thb = round(amt, 2)
+        if delta > 0:
+            w.total_deposited_thb = round(float(w.total_deposited_thb or 0.0) + delta, 2)
         tx_amt = abs(delta)
         tx_type = 'ADJUST'
     else:
         if amt <= 0:
             return False, 'กรุณาระบุจำนวนเงินที่ต้องการเติม'
         w.balance_thb = round(float(w.balance_thb or 0.0) + amt, 2)
+        w.total_deposited_thb = round(float(w.total_deposited_thb or 0.0) + amt, 2)
         tx_amt = amt
         tx_type = 'DEPOSIT'
 
@@ -212,7 +449,7 @@ def deposit_or_adjust_wallet(user_id, wallet_id, amount_thb, mode='add', note=''
             amount_thb=round(tx_amt, 2),
             transfer_type=tx_type,
             note=(note or f'เติม/ปรับยอด {w.name}')[:200],
-            timestamp=datetime.utcnow(),
+            timestamp=_utcnow(),
         ))
     db.session.commit()
     return True, f'อัปเดตยอด {w.name} เป็น ฿{w.balance_thb:,.2f} เรียบร้อยแล้ว'
@@ -234,27 +471,29 @@ def sync_main_wallet_with_bitkub(user_id, bitkub_thb):
         amount_thb=round(float(bitkub_thb or 0.0), 2),
         transfer_type='ADJUST',
         note=f'ซิงก์ยอดเงินบาทจาก Bitkub (฿{float(bitkub_thb or 0.0):,.2f})',
-        timestamp=datetime.utcnow(),
+        timestamp=_utcnow(),
     ))
     db.session.commit()
     return True, f'ซิงก์ยอดจาก Bitkub เรียบร้อย (กระเป๋าหลักคงเหลือ ฿{target_main:,.2f})'
 
 
-def create_custom_wallet(user_id, name, initial_thb=0.0, color='#AF52DE', icon='fa-piggy-bank', description='', is_locked=False):
+def create_custom_wallet(user_id, name, initial_thb=0.0, color='#1652F0', icon='fa-piggy-bank', description='', is_locked=False):
     """Create a custom sub-wallet vault for a user."""
     clean_name = (name or '').strip()[:80]
     if not clean_name:
         return False, 'กรุณาระบุชื่อกระเป๋า'
     slug = re.sub(r'[^A-Z0-9]+', '_', clean_name.upper()).strip('_')[:20] or 'VAULT'
-    code = f'CUSTOM_{slug}_{int(datetime.utcnow().timestamp()) % 10000}'
+    code = f'CUSTOM_{slug}_{int(_utcnow().timestamp()) % 10000}'
+    init_bal = max(0.0, round(float(initial_thb or 0.0), 2))
     w = WalletAccount(
         user_id=user_id,
         code=code,
         name=clean_name,
         wallet_type='CUSTOM',
-        balance_thb=max(0.0, round(float(initial_thb or 0.0), 2)),
+        balance_thb=init_bal,
+        total_deposited_thb=init_bal,
         is_locked=bool(is_locked),
-        color=(color or '#AF52DE')[:24],
+        color=(color or '#1652F0')[:24],
         icon=(icon or 'fa-wallet')[:40],
         description=(description or '')[:200],
     )
@@ -262,6 +501,151 @@ def create_custom_wallet(user_id, name, initial_thb=0.0, color='#AF52DE', icon='
     db.session.commit()
     return True, f'สร้างกระเป๋า "{clean_name}" เรียบร้อยแล้ว'
 
+
+# ==========================================
+# AUTO-SAVE WALLET DCA RULES (CRUD + SCHEDULER)
+# ==========================================
+
+def upsert_wallet_dca_rule(user_id, wallet_id, amount_thb, interval='daily', schedule_time='09:00', day_of_week=0, day_of_month=1, source_wallet_id=None, rule_id=None):
+    """Create or update a scheduled Auto-Save Wallet DCA transfer rule (owner-only)."""
+    amt = float(amount_thb or 0.0)
+    if amt < MIN_WALLET_ORDER_THB:
+        return False, f'จำนวนเงินออมอัตโนมัติต้องอย่างน้อย {MIN_WALLET_ORDER_THB:.0f} บาท', None
+
+    dst = WalletAccount.query.filter_by(id=int(wallet_id or 0), user_id=user_id).first()
+    if not dst:
+        return False, 'ไม่พบกระเป๋าปลายทาง', None
+
+    wallets = ensure_default_wallets(user_id)
+    main_w = next((w for w in wallets if w.code == 'MAIN'), None)
+    src_id = int(source_wallet_id) if source_wallet_id else (main_w.id if main_w else None)
+    if src_id:
+        src = WalletAccount.query.filter_by(id=src_id, user_id=user_id).first()
+        if not src:
+            return False, 'ไม่พบกระเป๋าต้นทาง', None
+        if src.id == dst.id:
+            return False, 'กระเป๋าต้นทางและปลายทางต้องต่างกัน', None
+
+    iv = str(interval or 'daily').strip().lower()
+    if iv not in ('daily', 'weekly', 'monthly'):
+        iv = 'daily'
+    stime = str(schedule_time or '09:00').strip()
+    if not _HHMM_RE.match(stime):
+        stime = '09:00'
+    dow = max(0, min(6, int(day_of_week or 0)))
+    dom = max(1, min(28, int(day_of_month or 1)))
+
+    rule = None
+    if rule_id:
+        rule = WalletDcaRule.query.filter_by(id=int(rule_id), user_id=user_id).first()
+    if rule is None:
+        rule = WalletDcaRule(user_id=user_id, wallet_id=dst.id, created_at=_utcnow())
+        db.session.add(rule)
+
+    rule.wallet_id = dst.id
+    rule.source_wallet_id = src_id
+    rule.amount_thb = round(amt, 2)
+    rule.interval = iv
+    rule.schedule_time = stime
+    rule.day_of_week = dow
+    rule.day_of_month = dom
+    rule.is_active = True
+    db.session.commit()
+    return True, f'บันทึกกฎออมอัตโนมัติ ฿{amt:,.0f} ({iv} {stime}) → {dst.name} แล้ว', rule
+
+
+def toggle_wallet_dca_rule(user_id, rule_id):
+    rule = WalletDcaRule.query.filter_by(id=int(rule_id or 0), user_id=user_id).first()
+    if not rule:
+        return False, 'ไม่พบกฎออมอัตโนมัติ'
+    rule.is_active = not bool(rule.is_active)
+    db.session.commit()
+    return True, ('เปิดใช้งานกฎออมอัตโนมัติแล้ว' if rule.is_active else 'หยุดกฎออมอัตโนมัติชั่วคราวแล้ว')
+
+
+def delete_wallet_dca_rule(user_id, rule_id):
+    rule = WalletDcaRule.query.filter_by(id=int(rule_id or 0), user_id=user_id).first()
+    if not rule:
+        return False, 'ไม่พบกฎออมอัตโนมัติ'
+    db.session.delete(rule)
+    db.session.commit()
+    return True, 'ลบกฎออมอัตโนมัติเรียบร้อยแล้ว'
+
+
+def _is_wallet_dca_due(rule: WalletDcaRule, now_bkk: datetime) -> bool:
+    stime = rule.schedule_time if (rule.schedule_time and _HHMM_RE.match(rule.schedule_time)) else '09:00'
+    if now_bkk.strftime('%H:%M') < stime:
+        return False
+
+    last_bkk = None
+    if rule.last_run_at:
+        last_bkk = rule.last_run_at.replace(tzinfo=timezone.utc).astimezone(BKK_TZ)
+
+    iv = (rule.interval or 'daily').lower()
+    if iv == 'daily':
+        return last_bkk is None or last_bkk.date() < now_bkk.date()
+    if iv == 'weekly':
+        if now_bkk.weekday() != int(rule.day_of_week or 0):
+            return False
+        return last_bkk is None or last_bkk.date() < now_bkk.date()
+    if iv == 'monthly':
+        if now_bkk.day != int(rule.day_of_month or 1):
+            return False
+        return last_bkk is None or (last_bkk.year, last_bkk.month) < (now_bkk.year, now_bkk.month)
+    return False
+
+
+def run_wallet_dca_rules_cycle(app, now_bkk: datetime = None) -> int:
+    """1-min Asia/Bangkok scheduler job executing due Auto-Save Wallet DCA transfers."""
+    executed = 0
+    with app.app_context():
+        try:
+            rules = WalletDcaRule.query.filter_by(is_active=True).order_by(WalletDcaRule.id.asc()).all()
+            if not rules:
+                return 0
+            now_local = now_bkk if now_bkk is not None else datetime.now(BKK_TZ)
+            for rule in rules:
+                try:
+                    if not _is_wallet_dca_due(rule, now_local):
+                        continue
+                    src_id = rule.source_wallet_id
+                    if not src_id:
+                        main_w = WalletAccount.query.filter_by(user_id=rule.user_id, code='MAIN').first()
+                        src_id = main_w.id if main_w else None
+                    if not src_id:
+                        continue
+                    ok, msg = transfer_between_wallets(
+                        rule.user_id,
+                        src_id,
+                        rule.wallet_id,
+                        rule.amount_thb,
+                        note=f'ออมอัตโนมัติ ({rule.interval} {rule.schedule_time})',
+                        transfer_type='AUTO_DCA',
+                    )
+                    if ok:
+                        rule.last_run_at = _utcnow()
+                        db.session.commit()
+                        executed += 1
+                    else:
+                        logger.info('WalletDcaRule #%s skipped: %s', rule.id, msg)
+                except Exception as exc:
+                    logger.warning('WalletDcaRule #%s error: %s', getattr(rule, 'id', None), exc)
+                    try:
+                        db.session.rollback()
+                    except Exception:
+                        pass
+        except Exception as exc:
+            logger.error('run_wallet_dca_rules_cycle error: %s', exc)
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+    return executed
+
+
+# ==========================================
+# BOT BUDGET GUARD & FLOW HELPERS
+# ==========================================
 
 def check_and_cap_bot_buy(strategy: TradeSettings, requested_thb: float):
     """
@@ -323,7 +707,7 @@ def record_bot_wallet_flow(strategy: TradeSettings, side: str, cost_thb: float):
                 amount_thb=round(cost, 2),
                 transfer_type='BOT_TRADE',
                 note=f'Bot BUY {strategy.symbol} ({strategy.strategy_type})'[:200],
-                timestamp=datetime.utcnow(),
+                timestamp=_utcnow(),
             ))
     elif side_u == 'SELL':
         strategy.used_allocation_thb = round(max(0.0, used_now - cost), 2)
@@ -336,5 +720,5 @@ def record_bot_wallet_flow(strategy: TradeSettings, side: str, cost_thb: float):
                 amount_thb=round(cost, 2),
                 transfer_type='BOT_TRADE',
                 note=f'Bot SELL {strategy.symbol} ({strategy.strategy_type})'[:200],
-                timestamp=datetime.utcnow(),
+                timestamp=_utcnow(),
             ))

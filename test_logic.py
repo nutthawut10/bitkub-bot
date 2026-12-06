@@ -2308,5 +2308,161 @@ class TestAgenticAIChatbotAndLineIntegration(unittest.TestCase):
             self.assertIn('2,500,000', msgs[0]['text'])
 
 
+class TestDedicatedBotVaultAndWalletDca(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            u = User(username='vault_alice', password_hash='x', paper_thb=100000.0)
+            db.session.add(u)
+            db.session.commit()
+            self.uid = u.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def test_dedicated_bot_vault_and_auto_save_dca_rules(self):
+        from app.models import WalletAccount, WalletDcaRule, WalletTransfer
+        from app.wallets import (
+            create_dedicated_bot_wallet,
+            ensure_default_wallets,
+            run_wallet_dca_rules_cycle,
+            upsert_wallet_dca_rule,
+        )
+
+        with self.app.app_context():
+            wallets = ensure_default_wallets(self.uid, initial_main_thb=3500.0)
+            main_w = next(w for w in wallets if w.code == 'MAIN')
+            strat = TradeSettings(
+                user_id=self.uid,
+                symbol='BTC_THB',
+                strategy_type='CDC_ACTION_ZONE',
+                sizing_mode='FULL_WALLET',
+                wallet_deploy_pct=100.0,
+                deploy_topup_in_trend=True,
+                paper_mode=True,
+                is_active=True,
+            )
+            db.session.add(strat)
+            db.session.commit()
+
+            vault = create_dedicated_bot_wallet(self.uid, strat)
+            self.assertEqual(vault.wallet_type, 'BOT_VAULT')
+            self.assertEqual(strat.wallet_id, vault.id)
+
+            # Daily 2000 THB @ 09:00 BKK
+            ok_d, _, r_daily = upsert_wallet_dca_rule(self.uid, vault.id, 2000.0, interval='daily', schedule_time='09:00', source_wallet_id=main_w.id)
+            self.assertTrue(ok_d)
+            # Weekly 1000 THB on Monday (0) @ 09:00 BKK
+            ok_w, _, r_weekly = upsert_wallet_dca_rule(self.uid, vault.id, 1000.0, interval='weekly', schedule_time='09:00', day_of_week=0, source_wallet_id=main_w.id)
+            self.assertTrue(ok_w)
+            # Monthly 1000 THB on 1st @ 09:00 BKK (will fail for insufficient Main: only 500 left!)
+            ok_m, _, r_monthly = upsert_wallet_dca_rule(self.uid, vault.id, 1000.0, interval='monthly', schedule_time='09:00', day_of_month=1, source_wallet_id=main_w.id)
+            self.assertTrue(ok_m)
+
+            vault_id = vault.id
+            main_id = main_w.id
+
+            # Monday 2026-06-01 09:05 BKK -> daily (2000) + weekly (1000) run; monthly skipped (only 500 left in Main)
+            mon_bkk = datetime(2026, 6, 1, 9, 5, 0)
+            ran = run_wallet_dca_rules_cycle(self.app, now_bkk=mon_bkk)
+            self.assertEqual(ran, 2)
+
+            db.session.expire_all()
+            vault = db.session.get(WalletAccount, vault_id)
+            main_w = db.session.get(WalletAccount, main_id)
+            self.assertAlmostEqual(vault.balance_thb, 3000.0)
+            self.assertAlmostEqual(vault.total_deposited_thb, 3000.0)
+            self.assertAlmostEqual(main_w.balance_thb, 500.0)
+            self.assertEqual(WalletTransfer.query.filter_by(user_id=self.uid, transfer_type='AUTO_DCA').count(), 2)
+
+            # Re-running same day must not double-execute
+            ran2 = run_wallet_dca_rules_cycle(self.app, now_bkk=datetime(2026, 6, 1, 9, 10, 0))
+            self.assertEqual(ran2, 0)
+
+    def test_cdc_full_wallet_accumulate_deploy_topup_and_net_fee_pnl(self):
+        from app.models import WalletAccount
+        from app.wallets import (
+            create_dedicated_bot_wallet,
+            ensure_default_wallets,
+            get_user_wallets_summary,
+            topup_wallet_from_main,
+        )
+
+        with self.app.app_context():
+            ensure_default_wallets(self.uid, initial_main_thb=20000.0)
+            strat = TradeSettings(
+                user_id=self.uid,
+                symbol='BTC_THB',
+                strategy_type='CDC_ACTION_ZONE',
+                sizing_mode='FULL_WALLET',
+                wallet_deploy_pct=100.0,
+                deploy_topup_in_trend=True,
+                cooldown_minutes=0,
+                paper_mode=True,
+                is_active=True,
+            )
+            db.session.add(strat)
+            db.session.commit()
+            vault = create_dedicated_bot_wallet(self.uid, strat)
+            ok_top, _ = topup_wallet_from_main(self.uid, vault.id, 10000.0)
+            self.assertTrue(ok_top)
+
+            # 1. Red Zone (downtrend: ema12 < ema26) -> MUST accumulate cash, 0 buys
+            red_closes = [1200000.0 - i * 5000.0 for i in range(40)]
+            fake_red = FakeBitkubClient(tickers={'THB_BTC': {'last': 1000000.0}}, closes=red_closes)
+            with patch('app.trading.get_client', return_value=fake_red):
+                self.assertFalse(execute_cdc_action_zone(strat.id))
+            self.assertAlmostEqual(db.session.get(WalletAccount, vault.id).balance_thb, 10000.0)
+            self.assertAlmostEqual(db.session.get(WalletAccount, vault.id).held_qty, 0.0)
+
+            # 2. Green Zone (uptrend: ema12 > ema26) @ 1,000,000 -> deploys 100% (10,000 THB), 0.25% fee = 25 THB
+            green_closes = [800000.0 + i * 5000.0 for i in range(40)]
+            fake_green1 = FakeBitkubClient(tickers={'THB_BTC': {'last': 1000000.0}}, closes=green_closes)
+            with patch('app.trading.get_client', return_value=fake_green1):
+                self.assertTrue(execute_cdc_action_zone(strat.id))
+            vault = db.session.get(WalletAccount, vault.id)
+            self.assertAlmostEqual(vault.balance_thb, 0.0, places=2)
+            self.assertAlmostEqual(vault.held_qty, 0.009975, places=6)
+            self.assertAlmostEqual(vault.cost_basis_thb, 10000.0, places=2)
+            self.assertAlmostEqual(vault.total_fees_thb, 25.0, places=2)
+
+            # 3. Top-up +5,000 THB while still in Green Zone @ 1,100,000 -> deploys immediately!
+            ok_top2, _ = topup_wallet_from_main(self.uid, vault.id, 5000.0)
+            self.assertTrue(ok_top2)
+            fake_green2 = FakeBitkubClient(tickers={'THB_BTC': {'last': 1100000.0}}, closes=green_closes)
+            with patch('app.trading.get_client', return_value=fake_green2):
+                self.assertTrue(execute_cdc_action_zone(strat.id))
+            vault = db.session.get(WalletAccount, vault.id)
+            self.assertAlmostEqual(vault.balance_thb, 0.0, places=2)
+            self.assertAlmostEqual(vault.cost_basis_thb, 15000.0, places=2)
+            self.assertAlmostEqual(vault.total_fees_thb, 37.5, places=2)
+
+            # 4. Flip to Red Zone @ 1,200,000 -> sells 100% held_qty, deducts 0.25% sell fee, exact Net Realized PnL!
+            expected_qty = vault.held_qty
+            expected_gross_sell = expected_qty * 1200000.0
+            expected_sell_fee = round(expected_gross_sell * 0.0025, 4)
+            expected_net_proceeds = expected_gross_sell - expected_sell_fee
+            expected_net_pnl = expected_net_proceeds - 15000.0
+
+            fake_red2 = FakeBitkubClient(tickers={'THB_BTC': {'last': 1200000.0}}, closes=red_closes)
+            with patch('app.trading.get_client', return_value=fake_red2):
+                self.assertTrue(execute_cdc_action_zone(strat.id))
+
+            vault = db.session.get(WalletAccount, vault.id)
+            self.assertAlmostEqual(vault.held_qty, 0.0, places=7)
+            self.assertAlmostEqual(vault.balance_thb, round(expected_net_proceeds, 2), places=1)
+            self.assertAlmostEqual(vault.realized_pnl_thb, round(expected_net_pnl, 2), places=1)
+            self.assertGreater(vault.realized_pnl_thb, 0.0)
+
+            # Verify get_user_wallets_summary reports matching net profit & ROI
+            summary = get_user_wallets_summary(self.uid, tickers={'THB_BTC': {'last': 1200000.0}})
+            card = summary['wallet_card_map'][vault.id]
+            self.assertAlmostEqual(card['net_profit_thb'], round(expected_net_pnl, 2), places=1)
+            self.assertGreater(card['net_roi_pct'], 0.0)
+
+
 if __name__ == '__main__':
     unittest.main()

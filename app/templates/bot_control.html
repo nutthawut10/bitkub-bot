@@ -566,6 +566,7 @@
                         </label>
                         <select name="wallet_id" id="add_wallet_id" class="form-select ios-select">
                             <option value="">เลือกอัตโนมัติ (ออม → Savings / เทรด → Trading)</option>
+                            <option value="AUTO_NEW">สร้างกระเป๋าแยกให้บอทนี้อัตโนมัติ (แนะนำ)</option>
                             {% for w in wallets %}
                             <option value="{{ w.id }}" {% if w.is_locked %}disabled{% endif %}>
                                 {{ w.name }} — ฿{{ "{:,.0f}".format(w.balance_thb or 0) }}{% if w.is_locked %} (ล็อกอยู่){% endif %}
@@ -575,9 +576,26 @@
                     </div>
                     <div class="col-12 col-md-6">
                         <label class="form-label small fw-semibold text-secondary">
-                            <i class="fas fa-shield-halved text-success me-1"></i>วงเงินสูงสุดของบอทนี้ (THB, 0 = ตามยอดกระเป๋า)
+                            <i class="fas fa-shield-halved text-secondary me-1"></i>วงเงินสูงสุดของบอทนี้ (THB, 0 = ตามยอดกระเป๋า)
                         </label>
                         <input type="number" step="100" min="0" name="max_allocation_thb" id="add_max_alloc" value="0" class="form-control ios-input tabular-nums" placeholder="เช่น 10000 (กันบอทซื้อเกินงบ)">
+                    </div>
+                    <div class="col-12 col-md-5">
+                        <label class="form-label small fw-semibold text-secondary">โหมดใช้เงิน (Position Sizing)</label>
+                        <select name="sizing_mode" id="add_sizing_mode" class="form-select ios-select">
+                            <option value="FIXED">ซื้อคงที่ต่อไม้ (Fixed Amount)</option>
+                            <option value="FULL_WALLET">ใช้เงินทั้งหมดในกระเป๋า (Full Wallet — เหมาะกับ CDC / Trend)</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">สัดส่วนใช้เงินในกระเป๋า (%)</label>
+                        <input type="number" step="5" min="10" max="100" name="wallet_deploy_pct" id="add_wallet_deploy_pct" value="100" class="form-control ios-input tabular-nums">
+                    </div>
+                    <div class="col-6 col-md-4 d-flex align-items-end">
+                        <label class="d-inline-flex align-items-center gap-2 small mb-2" style="cursor:pointer;">
+                            <input type="checkbox" class="ios-toggle" name="deploy_topup_in_trend" id="add_deploy_topup_in_trend" checked>
+                            <span class="fw-medium" style="font-size:0.78rem;">เติมเงินแล้วเข้าซื้อทันทีเมื่อเทรนด์ขาขึ้น</span>
+                        </label>
                     </div>
                 </div>
             </div>
@@ -653,17 +671,30 @@
                         </div>
 
                         {% set w_bot = wallet_map.get(s.wallet_id) if wallet_map is defined else None %}
+                        {% set wc_bot = wallet_card_map.get(s.wallet_id) if wallet_card_map is defined and s.wallet_id else None %}
                         {% set cap_bot = s.max_allocation_thb or 0 %}
                         {% set used_bot = s.used_allocation_thb or 0 %}
                         {% if w_bot or cap_bot > 0 %}
-                        <div class="px-2 py-1 rounded-3 mb-2" style="background: rgba(0,122,255,0.06); border: 1px solid rgba(0,122,255,0.14);">
-                            <div class="d-flex justify-content-between align-items-center gap-1" style="font-size:0.7rem;">
-                                <span class="fw-semibold text-truncate" style="color: {{ w_bot.color if w_bot else 'var(--ios-blue)' }};">
-                                    <i class="fas {{ w_bot.icon if w_bot else 'fa-wallet' }} me-1"></i>{{ w_bot.name if w_bot else 'จำกัดวงเงิน' }}
+                        <div class="px-2 py-2 rounded-3 mb-2" style="background: var(--ios-glass-bg-subtle); border: 1px solid var(--ios-separator);">
+                            <div class="d-flex justify-content-between align-items-center gap-1" style="font-size:0.72rem;">
+                                <span class="fw-semibold text-body text-truncate">
+                                    <i class="fas {{ w_bot.icon if w_bot else 'fa-wallet' }} text-secondary me-1"></i>{{ w_bot.name if w_bot else 'จำกัดวงเงิน' }}
+                                    {% if (s.sizing_mode or 'FIXED') == 'FULL_WALLET' %}<span class="ios-pill bg-body-secondary text-secondary ms-1" style="font-size:0.62rem;">Full Wallet {{ "{:,.0f}".format(s.wallet_deploy_pct or 100) }}%</span>{% endif %}
                                 </span>
-                                <span class="text-secondary tabular-nums text-nowrap">
-                                    {% if cap_bot > 0 %}฿{{ "{:,.0f}".format(used_bot) }} / ฿{{ "{:,.0f}".format(cap_bot) }}{% else %}คงเหลือ ฿{{ "{:,.0f}".format(w_bot.balance_thb or 0) }}{% endif %}
+                                <a href="{{ url_for('main.wallets_page') }}" class="text-primary text-decoration-none fw-semibold text-nowrap" style="font-size:0.68rem;">เติมเงิน</a>
+                            </div>
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 text-secondary tabular-nums mt-1" style="font-size:0.69rem;">
+                                <span>เงินสดรอซื้อ: <strong class="text-body">฿{{ "{:,.2f}".format(w_bot.balance_thb or 0) if w_bot else '0.00' }}</strong></span>
+                                {% if wc_bot %}
+                                {% set vn_pnl = wc_bot.get('net_profit_thb', 0.0) or 0.0 %}
+                                {% set vn_fee = wc_bot.get('total_fees_thb', 0.0) or 0.0 %}
+                                <span class="{{ 'text-success' if vn_pnl >= 0 else 'text-danger' }} fw-semibold">
+                                    สุทธิ: {{ '+' if vn_pnl > 0 else ('-' if vn_pnl < 0 else '') }}฿{{ "{:,.2f}".format(vn_pnl|abs) }}
                                 </span>
+                                <span>ค่าธรรมเนียม: ฿{{ "{:,.2f}".format(vn_fee) }}</span>
+                                {% elif cap_bot > 0 %}
+                                <span>ใช้ไป ฿{{ "{:,.0f}".format(used_bot) }} / ฿{{ "{:,.0f}".format(cap_bot) }}</span>
+                                {% endif %}
                             </div>
                             {% if cap_bot > 0 %}
                             {% set cap_pct = [((used_bot / cap_bot) * 100), 100]|min %}
@@ -932,14 +963,32 @@
                             <label class="form-label small text-secondary"><i class="fas fa-wallet text-primary me-1"></i>กระเป๋าเงินที่ใช้</label>
                             <select name="wallet_id" id="edit_wallet_id" class="form-select ios-select">
                                 <option value="">ไม่ระบุ</option>
+                                <option value="AUTO_NEW">สร้างกระเป๋าแยกให้บอทนี้อัตโนมัติ (แนะนำ)</option>
                                 {% for w in wallets %}
                                 <option value="{{ w.id }}" {% if w.is_locked %}disabled{% endif %}>{{ w.name }} (฿{{ "{:,.0f}".format(w.balance_thb or 0) }}){% if w.is_locked %} (ล็อก){% endif %}</option>
                                 {% endfor %}
                             </select>
                         </div>
                         <div class="col-12 col-md-6">
-                            <label class="form-label small text-secondary"><i class="fas fa-shield-halved text-success me-1"></i>วงเงินสูงสุด (THB, 0 = ไม่จำกัด)</label>
+                            <label class="form-label small text-secondary"><i class="fas fa-shield-halved text-secondary me-1"></i>วงเงินสูงสุด (THB, 0 = ไม่จำกัด)</label>
                             <input type="number" step="100" min="0" name="max_allocation_thb" id="edit_max_alloc" class="form-control ios-input tabular-nums">
+                        </div>
+                        <div class="col-12 col-md-5">
+                            <label class="form-label small text-secondary">โหมดใช้เงิน (Position Sizing)</label>
+                            <select name="sizing_mode" id="edit_sizing_mode" class="form-select ios-select">
+                                <option value="FIXED">ซื้อคงที่ต่อไม้ (Fixed)</option>
+                                <option value="FULL_WALLET">ใช้เงินทั้งหมดในกระเป๋า (Full Wallet)</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label small text-secondary">ใช้เงินในกระเป๋า (%)</label>
+                            <input type="number" step="5" min="10" max="100" name="wallet_deploy_pct" id="edit_wallet_deploy_pct" value="100" class="form-control ios-input tabular-nums">
+                        </div>
+                        <div class="col-6 col-md-4 d-flex align-items-end">
+                            <label class="d-inline-flex align-items-center gap-2 small mb-2" style="cursor:pointer;">
+                                <input type="checkbox" class="ios-toggle" name="deploy_topup_in_trend" id="edit_deploy_topup_in_trend" checked>
+                                <span style="font-size:0.75rem;">ซื้อทันทีเมื่อเติมเงินในเทรนด์ขาขึ้น</span>
+                            </label>
                         </div>
                     </div>
 

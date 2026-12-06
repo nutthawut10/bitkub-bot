@@ -593,12 +593,15 @@ def get_available_balances(client, symbol):
     return thb_avail, asset_avail
 
 
-def log_trade(strategy, side, price, amount, cost, label=None, symbol_override=None, ai_reason='', fee=0.0):
+def log_trade(strategy, side, price, amount, cost, label=None, symbol_override=None, ai_reason='', fee=0.0, gross_cost=None, net_cost=None, fee_thb=None, realized_pnl_thb=0.0):
     """Persist a trade record safely; rolls back session on error."""
     try:
         price_f = _safe_float(price, 0.0)
         cost_f = _safe_float(cost, 0.0)
         final_amount = _safe_float(amount, 0.0)
+        fee_val = _safe_float(fee_thb if fee_thb is not None else fee, 0.0)
+        gross_val = _safe_float(gross_cost if gross_cost is not None else cost_f, 0.0)
+        net_val = _safe_float(net_cost if net_cost is not None else max(0.0, gross_val - fee_val), 0.0)
 
         if side == 'BUY' and final_amount <= 0 and price_f > 0:
             final_amount = cost_f / price_f
@@ -618,7 +621,7 @@ def log_trade(strategy, side, price, amount, cost, label=None, symbol_override=N
             price=price_f,
             amount=final_amount,
             cost=cost_f,
-            fee=_safe_float(fee, 0.0),
+            fee=fee_val,
             strategy_label=safe_label,
             timestamp=datetime.utcnow(),
         )
@@ -628,6 +631,14 @@ def log_trade(strategy, side, price, amount, cost, label=None, symbol_override=N
             trade_kwargs['is_paper'] = is_paper
         if hasattr(TradeHistory, 'ai_reason'):
             trade_kwargs['ai_reason'] = str(ai_reason or '')
+        if hasattr(TradeHistory, 'gross_cost'):
+            trade_kwargs['gross_cost'] = round(gross_val, 4)
+        if hasattr(TradeHistory, 'net_cost'):
+            trade_kwargs['net_cost'] = round(net_val, 4)
+        if hasattr(TradeHistory, 'fee_thb'):
+            trade_kwargs['fee_thb'] = round(fee_val, 4)
+        if hasattr(TradeHistory, 'realized_pnl_thb'):
+            trade_kwargs['realized_pnl_thb'] = round(_safe_float(realized_pnl_thb, 0.0), 4)
 
         trade = TradeHistory(**trade_kwargs)
         db.session.add(trade)
@@ -1019,6 +1030,45 @@ def check_daily_circuit_breaker(user_id):
         return True, ''
 
 
+def _get_assigned_wallet(strategy):
+    """Return the WalletAccount assigned to strategy if owned by strategy.user_id, else None."""
+    wid = getattr(strategy, 'wallet_id', None)
+    if not wid:
+        return None
+    try:
+        from app.models import WalletAccount
+        w = db.session.get(WalletAccount, wid)
+        if w is not None and w.user_id == strategy.user_id:
+            return w
+    except Exception:
+        pass
+    return None
+
+
+def _is_bot_vault(wallet) -> bool:
+    return wallet is not None and str(getattr(wallet, 'wallet_type', '') or '').upper() == 'BOT_VAULT'
+
+
+def _resolve_buy_amount_thb(strategy, default_thb, thb_avail):
+    """
+    Resolve BUY order size in THB:
+    - FULL_WALLET: deploy `wallet_deploy_pct`% of available vault/bot THB.
+    - FIXED: use `default_thb`.
+    """
+    sizing = str(_get_attr(strategy, 'sizing_mode', 'FIXED') or 'FIXED').strip().upper()
+    if sizing == 'FULL_WALLET':
+        deploy_pct = max(10.0, min(100.0, _safe_float(_get_attr(strategy, 'wallet_deploy_pct', 100.0), 100.0)))
+        wallet = _get_assigned_wallet(strategy)
+        if wallet is not None and not wallet.is_locked:
+            vault_cash = _safe_float(wallet.balance_thb, 0.0)
+            target = vault_cash * (deploy_pct / 100.0)
+            if not bool(_get_attr(strategy, 'paper_mode', False)):
+                target = min(target, _safe_float(thb_avail, 0.0))
+            return round(max(0.0, target), 2)
+        return round(max(0.0, _safe_float(thb_avail, 0.0) * (deploy_pct / 100.0)), 2)
+    return _safe_float(default_thb, 0.0)
+
+
 def execute_order(client, strategy, side, amount, current_price, label=None, reset_entry_on_sell=True, symbol_override=None, ai_reason=''):
     """
     Unified order execution supporting both Live Bitkub orders and Paper Trading.
@@ -1034,9 +1084,11 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
         return False
 
     paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
+    assigned_wallet = _get_assigned_wallet(strategy)
+    is_dedicated_vault = _is_bot_vault(assigned_wallet)
 
     if side_u == 'BUY':
-        # Enforce Per-Strategy Hard Budget Cap & Assigned Wallet Lock/Balance ONLY for LIVE bots
+        # Enforce Per-Strategy Hard Budget Cap & Assigned Wallet Lock/Balance for LIVE bots
         if not paper_mode:
             try:
                 from app.wallets import check_and_cap_bot_buy
@@ -1047,6 +1099,15 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
                 amt = capped_thb
             except Exception:
                 pass
+        elif is_dedicated_vault:
+            if assigned_wallet.is_locked:
+                _log_guard_block(strategy, f'Dedicated vault "{assigned_wallet.name}" is locked')
+                return False
+            v_bal = _safe_float(assigned_wallet.balance_thb, 0.0)
+            if v_bal < MIN_ORDER_THB:
+                _log_guard_block(strategy, f'Insufficient balance in "{assigned_wallet.name}" (฿{v_bal:,.2f})')
+                return False
+            amt = min(amt, v_bal)
         cost_thb = amt
         asset_qty = cost_thb / price
     elif side_u == 'SELL':
@@ -1068,6 +1129,67 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
         if not cb_ok:
             logger.warning("LIVE BUY blocked (%s): %s", target_symbol, cb_reason)
             return False
+
+    if paper_mode and is_dedicated_vault:
+        # Institutional Net-Fee (0.25%) Dedicated Bot Vault Accounting (isolated per bot)
+        from app.wallets import record_vault_buy_fill, record_vault_sell_fill
+        realized_pnl = 0.0
+        if side_u == 'BUY':
+            gross_thb = round(cost_thb, 4)
+            fee_thb = round(gross_thb * PAPER_FEE_RATE, 4)
+            net_thb = round(max(0.0, gross_thb - fee_thb), 4)
+            asset_qty = net_thb / price
+            record_vault_buy_fill(assigned_wallet, target_symbol, gross_thb, price, asset_qty, fee_thb)
+            old_qty = _safe_float(_get_attr(strategy, 'current_asset_qty', 0.0))
+            old_entry = _safe_float(_get_attr(strategy, 'last_entry_price', 0.0))
+            new_qty = _safe_float(assigned_wallet.held_qty, old_qty + asset_qty)
+            w_avg = (assigned_wallet.cost_basis_thb / new_qty) if (new_qty > 0 and assigned_wallet.cost_basis_thb > 0) else price
+            _set_attr_if_exists(strategy, 'current_asset_qty', new_qty)
+            _set_attr_if_exists(strategy, 'current_cash_qty', _safe_float(assigned_wallet.balance_thb, 0.0))
+            _set_attr_if_exists(strategy, 'last_entry_price', w_avg)
+            _set_attr_if_exists(strategy, 'highest_price_since_entry', max(price, _safe_float(_get_attr(strategy, 'highest_price_since_entry', 0.0))))
+            cost_log = gross_thb
+        else:
+            held_now = _safe_float(assigned_wallet.held_qty, 0.0)
+            sell_qty = min(asset_qty, held_now)
+            if sell_qty * price < MIN_ORDER_THB:
+                return False
+            gross_thb = round(sell_qty * price, 4)
+            fee_thb = round(gross_thb * PAPER_FEE_RATE, 4)
+            net_thb = round(max(0.0, gross_thb - fee_thb), 4)
+            realized_pnl = record_vault_sell_fill(assigned_wallet, target_symbol, sell_qty, price, gross_thb, fee_thb)
+            asset_qty = sell_qty
+            _set_attr_if_exists(strategy, 'current_asset_qty', _safe_float(assigned_wallet.held_qty, 0.0))
+            _set_attr_if_exists(strategy, 'current_cash_qty', _safe_float(assigned_wallet.balance_thb, 0.0))
+            if reset_entry_on_sell and _safe_float(assigned_wallet.held_qty, 0.0) <= 1e-10:
+                _set_attr_if_exists(strategy, 'last_entry_price', 0.0)
+                _set_attr_if_exists(strategy, 'highest_price_since_entry', 0.0)
+                _set_attr_if_exists(strategy, 'safety_orders_filled', 0)
+            cost_log = net_thb
+
+        strategy.last_run = datetime.utcnow()
+        log_trade(
+            strategy,
+            side_u,
+            price,
+            asset_qty,
+            cost_log,
+            label=f'[PAPER] {base_label}',
+            symbol_override=target_symbol,
+            ai_reason=ai_reason,
+            fee=fee_thb,
+            gross_cost=gross_thb,
+            net_cost=net_thb,
+            fee_thb=fee_thb,
+            realized_pnl_thb=realized_pnl,
+        )
+        logger.info("[PAPER-VAULT] %s %s qty=%.6f gross=%.2f fee=%.2f @ %.2f", side_u, target_symbol, asset_qty, gross_thb, fee_thb, price)
+        try:
+            from app.line_bot import notify_trade_execution
+            notify_trade_execution(strategy.user_id, target_symbol, side_u, price, asset_qty, cost_log, True, base_label)
+        except Exception:
+            pass
+        return True
 
     if paper_mode:
         # Update user's virtual Paper Wallet when available; keep strategy state in sync
@@ -1195,9 +1317,20 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
                 _set_attr_if_exists(strategy, 'safety_orders_filled', 0)
 
         strategy.last_run = datetime.utcnow()
+        realized_pnl_live = 0.0
+        eff_fee = fill_fee if fill_fee > 0 else round(cost_thb * PAPER_FEE_RATE, 4)
+        gross_live = cost_thb
+        net_live = max(0.0, gross_live - eff_fee)
         try:
-            from app.wallets import record_bot_wallet_flow
-            record_bot_wallet_flow(strategy, side_u, cost_thb)
+            if is_dedicated_vault:
+                from app.wallets import record_vault_buy_fill, record_vault_sell_fill
+                if side_u == 'BUY':
+                    record_vault_buy_fill(assigned_wallet, order_sym, gross_live, price, asset_qty, eff_fee)
+                else:
+                    realized_pnl_live = record_vault_sell_fill(assigned_wallet, order_sym, asset_qty, price, gross_live, eff_fee)
+            else:
+                from app.wallets import record_bot_wallet_flow
+                record_bot_wallet_flow(strategy, side_u, cost_thb)
         except Exception:
             pass
         log_trade(
@@ -1210,6 +1343,10 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             symbol_override=order_sym,
             ai_reason=ai_reason,
             fee=fill_fee,
+            gross_cost=gross_live,
+            net_cost=net_live,
+            fee_thb=eff_fee,
+            realized_pnl_thb=realized_pnl_live,
         )
         logger.info("LIVE %s %s qty=%.6f cost=%.2f @ %.2f (fee=%.4f)", side_u, order_sym, asset_qty, cost_thb, price, fill_fee)
         try:
@@ -1225,8 +1362,19 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
 
 def _get_position_and_funds(client, strategy, current_price):
     """
-    Returns (thb_avail, asset_avail) respecting paper_mode virtual state when enabled.
+    Returns (thb_avail, asset_avail) respecting Dedicated Bot Vaults (BOT_VAULT) and paper_mode.
     """
+    wallet = _get_assigned_wallet(strategy)
+    if _is_bot_vault(wallet):
+        vault_cash = _safe_float(wallet.balance_thb, 0.0)
+        vault_qty = _safe_float(wallet.held_qty, 0.0)
+        if bool(_get_attr(strategy, 'paper_mode', False)):
+            return vault_cash, vault_qty
+        thb_avail, real_asset = get_available_balances(client, strategy.symbol)
+        if thb_avail is None:
+            return None, None
+        return min(thb_avail, vault_cash), min(real_asset, vault_qty)
+
     if bool(_get_attr(strategy, 'paper_mode', False)):
         cash = _safe_float(_get_attr(strategy, 'current_cash_qty', 0.0), 0.0)
         asset = _safe_float(_get_attr(strategy, 'current_asset_qty', 0.0), 0.0)
@@ -1929,6 +2077,7 @@ def execute_value_avg(strategy_id):
     else:
         buy_amount = base_amount
 
+    buy_amount = _resolve_buy_amount_thb(strategy, buy_amount, thb_avail)
     buy_amount = min(buy_amount, thb_avail)
     if buy_amount < MIN_ORDER_THB:
         return False
@@ -1994,11 +2143,15 @@ def execute_rsi_strategy(strategy_id):
             trend_ok = False
 
     if current_rsi < buy_threshold and trend_ok:
-        if thb_avail >= trade_amount and trade_amount >= MIN_ORDER_THB:
-            return execute_order(client, strategy, 'BUY', trade_amount, current_price, label='RSI')
+        buy_amt = _resolve_buy_amount_thb(strategy, trade_amount, thb_avail)
+        if thb_avail >= buy_amt and buy_amt >= MIN_ORDER_THB:
+            return execute_order(client, strategy, 'BUY', buy_amt, current_price, label='RSI')
 
     elif current_rsi > sell_threshold:
-        sell_amt_asset = min(trade_amount / current_price, asset_avail)
+        if _is_bot_vault(_get_assigned_wallet(strategy)):
+            sell_amt_asset = asset_avail
+        else:
+            sell_amt_asset = min(trade_amount / current_price, asset_avail)
         if sell_amt_asset * current_price >= MIN_ORDER_THB:
             return execute_order(client, strategy, 'SELL', sell_amt_asset, current_price, label='RSI')
 
@@ -2061,10 +2214,13 @@ def execute_trend_ema(strategy_id):
 
     buy_signal = (f[-2] <= s[-2]) and (f[-1] > s[-1])
     sell_signal = (f[-2] >= s[-2]) and (f[-1] < s[-1])
+    is_bull_trend = f[-1] > s[-1]
+    sizing = str(_get_attr(strategy, 'sizing_mode', 'FIXED') or 'FIXED').upper()
+    deploy_topup = bool(_get_attr(strategy, 'deploy_topup_in_trend', True))
 
-    trade_amount = _safe_float(strategy.dca_amount, 1000.0) or 1000.0
+    trade_amount = _resolve_buy_amount_thb(strategy, _safe_float(strategy.dca_amount, 1000.0) or 1000.0, thb_avail)
 
-    if buy_signal and thb_avail >= trade_amount and trade_amount >= MIN_ORDER_THB:
+    if (buy_signal or (sizing == 'FULL_WALLET' and deploy_topup and is_bull_trend)) and thb_avail >= trade_amount and trade_amount >= MIN_ORDER_THB:
         return execute_order(client, strategy, 'BUY', trade_amount, current_price, label='TREND_EMA')
 
     if sell_signal and asset_avail * current_price >= MIN_ORDER_THB:
@@ -2230,7 +2386,7 @@ def execute_breakout(strategy_id):
     curr_upper = upper[-1]
     curr_mid = middle[-1]
 
-    trade_amount = _safe_float(strategy.dca_amount, 1000.0) or 1000.0
+    trade_amount = _resolve_buy_amount_thb(strategy, _safe_float(strategy.dca_amount, 1000.0) or 1000.0, thb_avail)
 
     # Bullish volatility breakout above upper band
     if prev_close <= prev_upper and curr_close > curr_upper:
@@ -2295,7 +2451,7 @@ def execute_momentum(strategy_id):
     curr_rsi = rsi_list[-1]
     prev_rsi = rsi_list[-2]
 
-    trade_amount = _safe_float(strategy.dca_amount, 1000.0) or 1000.0
+    trade_amount = _resolve_buy_amount_thb(strategy, _safe_float(strategy.dca_amount, 1000.0) or 1000.0, thb_avail)
 
     # Momentum entry: uptrend + rising RSI in sweet spot
     if curr_fast > curr_slow and 55.0 <= curr_rsi <= 75.0 and curr_rsi > prev_rsi:
@@ -2351,15 +2507,22 @@ def execute_cdc_action_zone(strategy_id):
 
     buy_signal = (ema12_list[-2] <= ema26_list[-2]) and (ema12_list[-1] > ema26_list[-1])
     sell_signal = (ema12_list[-2] >= ema26_list[-2]) and (ema12_list[-1] < ema26_list[-1])
+    in_green_zone = ema12_list[-1] > ema26_list[-1]
+    in_red_zone = ema12_list[-1] < ema26_list[-1]
+    sizing = str(_get_attr(strategy, 'sizing_mode', 'FIXED') or 'FIXED').upper()
+    deploy_topup = bool(_get_attr(strategy, 'deploy_topup_in_trend', True))
 
-    if buy_signal:
-        buy_amount = thb_avail
-        if strategy.dca_amount and strategy.dca_amount > 0:
-            buy_amount = min(thb_avail, _safe_float(strategy.dca_amount, thb_avail))
+    if buy_signal or (sizing == 'FULL_WALLET' and deploy_topup and in_green_zone and thb_avail >= MIN_ORDER_THB):
+        if sizing == 'FULL_WALLET':
+            buy_amount = _resolve_buy_amount_thb(strategy, thb_avail, thb_avail)
+        else:
+            buy_amount = thb_avail
+            if strategy.dca_amount and strategy.dca_amount > 0:
+                buy_amount = min(thb_avail, _safe_float(strategy.dca_amount, thb_avail))
         if buy_amount >= MIN_ORDER_THB:
             return execute_order(client, strategy, 'BUY', buy_amount, current_price, label='CDC-Zone')
 
-    elif sell_signal:
+    elif sell_signal or (sizing == 'FULL_WALLET' and in_red_zone and asset_avail * current_price >= MIN_ORDER_THB):
         if asset_avail * current_price >= MIN_ORDER_THB:
             return execute_order(client, strategy, 'SELL', asset_avail, current_price, label='CDC-Zone')
 
@@ -2406,7 +2569,7 @@ def execute_macd_trend(strategy_id):
 
     buy_signal = (macd[-2] < signal[-2]) and (macd[-1] > signal[-1])
     sell_signal = (macd[-2] > signal[-2]) and (macd[-1] < signal[-1])
-    trade_amount = _safe_float(strategy.dca_amount, 1000.0) or 1000.0
+    trade_amount = _resolve_buy_amount_thb(strategy, _safe_float(strategy.dca_amount, 1000.0) or 1000.0, thb_avail)
 
     if buy_signal and thb_avail >= trade_amount and trade_amount >= MIN_ORDER_THB:
         return execute_order(client, strategy, 'BUY', trade_amount, current_price, label='MACD')
@@ -2543,7 +2706,7 @@ def execute_llm_ai_strategy(strategy_id):
             db.session.rollback()
         return False
 
-    base_amount = _safe_float(strategy.dca_amount, 1000.0) or 1000.0
+    base_amount = _resolve_buy_amount_thb(strategy, _safe_float(strategy.dca_amount, 1000.0) or 1000.0, thb_avail)
     alloc_pct = _safe_float(decision.get('allocation_pct'), 100.0)
     trade_thb = max(MIN_ORDER_THB, base_amount * (alloc_pct / 100.0))
 

@@ -52,6 +52,17 @@ def run_strategy_cycle(app):
 
     try:
         with app.app_context():
+            # 0. Run due Auto-Save Wallet DCA rules FIRST so topped-up cash is ready for bots this cycle
+            try:
+                from app.wallets import run_wallet_dca_rules_cycle
+                run_wallet_dca_rules_cycle(app)
+            except Exception as exc:
+                logger.warning("Wallet DCA rules cycle error: %s", exc)
+                try:
+                    db.session.rollback()
+                except Exception:
+                    pass
+
             try:
                 strategies = TradeSettings.query.filter_by(is_active=True).all()
             except Exception as exc:
