@@ -311,6 +311,9 @@ def _apply_strategy_fields(strat, form, is_new=False):
         strat.dca_time = dca_time or '09:00'
         strat.timeframe = form.get('timeframe') or '1D'
         strat.buy_threshold = safe_float(form.get('buy_threshold'), 35.0, min_val=0.0, max_val=100.0)
+        strat.safety_order_count = safe_int(form.get('safety_order_count'), 0, min_val=0, max_val=20)
+        strat.safety_order_step_pct = safe_float(form.get('safety_order_step_pct'), 2.0, min_val=0.5, max_val=50.0)
+        strat.safety_order_volume_scale = safe_float(form.get('safety_order_volume_scale'), 1.5, min_val=1.0, max_val=5.0)
 
     elif strat_type == 'REBALANCE':
         thresh = safe_float(form.get('rebalance_threshold'), -1.0)

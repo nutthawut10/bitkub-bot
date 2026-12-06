@@ -303,6 +303,12 @@ class TradeSettings(db.Model):
     max_allocation_thb = db.Column(db.Float, default=0.0)   # 0 = use source wallet available balance
     used_allocation_thb = db.Column(db.Float, default=0.0)  # currently deployed THB
 
+    # 3Commas-Style DCA Safety Orders (averaging-down)
+    safety_order_count = db.Column(db.Integer, default=0)
+    safety_order_step_pct = db.Column(db.Float, default=2.0)
+    safety_order_volume_scale = db.Column(db.Float, default=1.5)
+    safety_orders_filled = db.Column(db.Integer, default=0)
+
     is_active = db.Column(db.Boolean, default=False)
     next_run_time = db.Column(db.DateTime, nullable=True)
     last_run = db.Column(db.DateTime, nullable=True)
@@ -554,6 +560,33 @@ class PriceAlert(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     user = db.relationship('User', backref=db.backref('price_alerts', lazy=True))
+
+
+class SmartTrade(db.Model):
+    """3Commas-style SmartTrade with Split TP1/TP2/TP3, Trailing TP, Stop-Loss & Breakeven."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    symbol = db.Column(db.String(20), nullable=False)
+    is_paper = db.Column(db.Boolean, default=True)
+    status = db.Column(db.String(16), default='ACTIVE', index=True)  # PENDING | ACTIVE | CLOSED | CANCELLED
+    entry_type = db.Column(db.String(12), default='MARKET')          # MARKET | LIMIT
+    entry_price = db.Column(db.Float, default=0.0)
+    filled_entry_price = db.Column(db.Float, default=0.0)
+    amount_thb = db.Column(db.Float, default=0.0)
+    qty_total = db.Column(db.Float, default=0.0)
+    qty_remaining = db.Column(db.Float, default=0.0)
+    tp_targets_json = db.Column(db.Text, default='[]')
+    trailing_tp_pct = db.Column(db.Float, default=0.0)
+    highest_price = db.Column(db.Float, default=0.0)
+    sl_pct = db.Column(db.Float, default=0.0)
+    move_sl_to_breakeven = db.Column(db.Boolean, default=False)
+    sl_moved_to_be = db.Column(db.Boolean, default=False)
+    realized_pnl_thb = db.Column(db.Float, default=0.0)
+    note = db.Column(db.String(200), default='')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    closed_at = db.Column(db.DateTime, nullable=True)
+
+    user = db.relationship('User', backref=db.backref('smart_trades', lazy=True))
 
 
 def log_audit_event(user_id, action: str, detail: str = '', ip: str = '', commit: bool = True):

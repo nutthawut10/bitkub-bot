@@ -1115,6 +1115,7 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             if reset_entry_on_sell and not symbol_override:
                 _set_attr_if_exists(strategy, 'last_entry_price', 0.0)
                 _set_attr_if_exists(strategy, 'highest_price_since_entry', 0.0)
+                _set_attr_if_exists(strategy, 'safety_orders_filled', 0)
 
         strategy.last_run = datetime.utcnow()
         if not logged_via_wallet:
@@ -1191,6 +1192,7 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             elif reset_entry_on_sell:
                 _set_attr_if_exists(strategy, 'last_entry_price', 0.0)
                 _set_attr_if_exists(strategy, 'highest_price_since_entry', 0.0)
+                _set_attr_if_exists(strategy, 'safety_orders_filled', 0)
 
         strategy.last_run = datetime.utcnow()
         try:
@@ -1418,15 +1420,14 @@ def _is_dca_due(strategy, now_utc=None):
 
 def execute_dca(strategy_id):
     """
-    LOW RISK / LONG TERM: Smart DCA
+    LOW RISK / LONG TERM: Smart DCA + 3Commas-style Safety Orders (Averaging Down)
     - Regular interval buy (hourly / daily / weekly / monthly).
     - Optional Dip Boost: if RSI(14) < 35, boosts buy size by 1.25x (capped at available THB).
+    - Optional Safety Orders: when price drops step_pct * (filled + 1) below last_entry_price,
+      buys scaled base_amount * (volume_scale ** filled) and updates weighted-average entry.
     """
     strategy = db.session.get(TradeSettings, strategy_id)
     if not strategy or not strategy.is_active:
-        return False
-
-    if not _is_dca_due(strategy):
         return False
 
     paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
@@ -1444,8 +1445,45 @@ def execute_dca(strategy_id):
     if current_price <= 0:
         return False
 
-    thb_avail, _ = _get_position_and_funds(client, strategy, current_price)
-    if thb_avail is None or thb_avail < MIN_ORDER_THB:
+    thb_avail, asset_avail = _get_position_and_funds(client, strategy, current_price)
+    if thb_avail is None:
+        return False
+
+    # Check SL/TP/Trailing exit if configured
+    if _try_risk_exit(client, strategy, current_price, asset_avail):
+        return True
+
+    # 3Commas-style DCA Safety Orders (averaging down on dip even between scheduled DCA times)
+    so_count = _safe_int(_get_attr(strategy, 'safety_order_count', 0), 0)
+    so_filled = _safe_int(_get_attr(strategy, 'safety_orders_filled', 0), 0)
+    entry_px = _safe_float(_get_attr(strategy, 'last_entry_price', 0.0), 0.0)
+    if so_count > 0 and entry_px > 0 and so_filled < so_count and thb_avail >= MIN_ORDER_THB:
+        step_pct = max(0.5, _safe_float(_get_attr(strategy, 'safety_order_step_pct', 2.0), 2.0))
+        vol_scale = max(1.0, _safe_float(_get_attr(strategy, 'safety_order_volume_scale', 1.5), 1.5))
+        trigger_px = entry_px * (1.0 - (step_pct * (so_filled + 1)) / 100.0)
+        if current_price <= trigger_px:
+            so_amount = min(base_amount * (vol_scale ** so_filled), thb_avail)
+            if so_amount >= MIN_ORDER_THB:
+                ok = execute_order(
+                    client,
+                    strategy,
+                    'BUY',
+                    so_amount,
+                    current_price,
+                    label=f'DCA-SO{so_filled + 1}',
+                )
+                if ok:
+                    _set_attr_if_exists(strategy, 'safety_orders_filled', so_filled + 1)
+                    try:
+                        db.session.commit()
+                    except Exception:
+                        db.session.rollback()
+                    return True
+
+    if not _is_dca_due(strategy):
+        return False
+
+    if thb_avail < MIN_ORDER_THB:
         return False
 
     # Optional Dip Boost when RSI(14) < 35
@@ -2767,7 +2805,12 @@ def dispatch_strategy(strategy):
     """Execute a single non-rebalance strategy with full canonical/legacy alias support."""
     stype = str(getattr(strategy, 'strategy_type', '') or '').strip().upper()
     if stype == 'DCA':
-        if check_time_trigger(strategy):
+        has_pending_so = (
+            _safe_int(_get_attr(strategy, 'safety_order_count', 0), 0) > 0
+            and _safe_float(_get_attr(strategy, 'last_entry_price', 0.0), 0.0) > 0
+            and _safe_int(_get_attr(strategy, 'safety_orders_filled', 0), 0) < _safe_int(_get_attr(strategy, 'safety_order_count', 0), 0)
+        )
+        if has_pending_so or check_time_trigger(strategy):
             return execute_dca(strategy.id)
         return False
 

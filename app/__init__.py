@@ -175,6 +175,9 @@ def create_app(config_class=Config):
     from app.social import bp as social_bp
     app.register_blueprint(social_bp)
 
+    from app.smart_trade import bp as smart_trade_bp
+    app.register_blueprint(smart_trade_bp)
+
     try:
         from app.admin import bp as admin_bp
         app.register_blueprint(admin_bp)

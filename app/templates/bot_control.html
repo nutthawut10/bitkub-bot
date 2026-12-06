@@ -163,6 +163,13 @@
                             </span>
                         </div>
                         <div class="fw-bold small mb-1 bilingual-text" data-th="{{ p.title_th }}" data-en="{{ p.title_en }}">{{ p.title_th }}</div>
+                        {% set spark_pts = '2,22 18,19 34,20 50,15 66,14 82,9 98,6' if p.risk_level == 'LOW' else ('2,24 16,14 32,20 48,11 64,16 80,8 98,5' if p.risk_level == 'MEDIUM' else '2,25 14,12 28,22 44,9 60,18 76,6 98,4') %}
+                        {% set spark_stroke = '#14B8A6' if p.risk_level == 'LOW' else ('#007AFF' if p.risk_level == 'MEDIUM' else '#F59E0B') %}
+                        <div class="tc-sparkline my-2" aria-hidden="true">
+                            <svg viewBox="0 0 100 28" width="100%" height="28" preserveAspectRatio="none">
+                                <polyline fill="none" stroke="{{ spark_stroke }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="{{ spark_pts }}"></polyline>
+                            </svg>
+                        </div>
                         <div class="text-secondary mb-1 bilingual-text" style="font-size: 0.75rem; line-height: 1.4;" data-th="{{ p.description_th }}" data-en="{{ p.description_en }}">{{ p.description_th }}</div>
                         {% if p.reason_th %}
                         <div class="text-primary bilingual-text" style="font-size: 0.7rem; line-height: 1.35;" data-th="💡 {{ p.reason_th }}" data-en="💡 {{ p.reason_en }}">💡 {{ p.reason_th }}</div>
@@ -281,6 +288,30 @@
                     <div class="col-6 col-md-4">
                         <label class="form-label small fw-semibold text-secondary">เวลาดำเนินการ</label>
                         <input type="time" name="dca_time" id="dca_time_val" value="09:00" class="form-control ios-input">
+                    </div>
+                </div>
+
+                <!-- 3Commas-Style Safety Orders (ไม้ถัวเฉลี่ยอัตโนมัติ) -->
+                <div class="mt-3 pt-3 border-top border-secondary-subtle">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <div class="fw-semibold small" style="color: var(--tc-teal, #14B8A6);">
+                            <i class="fas fa-layer-group me-1"></i>Safety Orders (ไม้ถัวเฉลี่ยแบบ 3Commas)
+                        </div>
+                        <span class="text-secondary" style="font-size: 0.72rem;">ใส่ 0 เพื่อปิดไม้ถัวเฉลี่ย</span>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-12 col-sm-4">
+                            <label class="form-label small fw-semibold text-secondary mb-1">จำนวนไม้ถัวสูงสุด (SO)</label>
+                            <input type="number" min="0" max="10" step="1" name="safety_order_count" id="safety_order_count_val" value="0" class="form-control ios-input tabular-nums">
+                        </div>
+                        <div class="col-6 col-sm-4">
+                            <label class="form-label small fw-semibold text-secondary mb-1">ระยะห่างแต่ละไม้ (%)</label>
+                            <input type="number" min="0.5" max="20" step="0.5" name="safety_order_step_pct" id="safety_order_step_val" value="2.0" class="form-control ios-input tabular-nums">
+                        </div>
+                        <div class="col-6 col-sm-4">
+                            <label class="form-label small fw-semibold text-secondary mb-1">ตัวคูณเงินแต่ละไม้ (x)</label>
+                            <input type="number" min="1.0" max="3.0" step="0.1" name="safety_order_volume_scale" id="safety_order_scale_val" value="1.5" class="form-control ios-input tabular-nums">
+                        </div>
                     </div>
                 </div>
             </div>
@@ -597,6 +628,11 @@
 
                         <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                             <span class="ios-pill bg-body-secondary fw-semibold small">{{ s.strategy_type }}</span>
+                            {% if s.strategy_type == 'DCA' and (s.safety_order_count or 0) > 0 %}
+                            <span class="ios-pill fw-semibold tabular-nums" style="font-size: 0.68rem; background: rgba(20, 184, 166, 0.14); color: #0d9488;">
+                                SO {{ s.safety_orders_filled or 0 }}/{{ s.safety_order_count }}
+                            </span>
+                            {% endif %}
                             <span class="text-secondary" style="font-size: 0.72rem;">{{ h_lvl }} TERM</span>
                             <span class="ms-auto small fw-semibold {{ 'text-success' if s.is_active else 'text-secondary' }}"
                                   data-i18n="{{ 'bot.status_running' if s.is_active else 'bot.status_paused' }}">
@@ -784,6 +820,9 @@
                                 </select>
                             </div>
                             <div class="col-6 col-sm-4"><label class="form-label small text-secondary">เวลา</label><input type="time" name="dca_time" id="edit_dca_time" class="form-control ios-input"></div>
+                            <div class="col-4"><label class="form-label small text-secondary">Safety Orders</label><input type="number" min="0" max="10" step="1" name="safety_order_count" id="edit_safety_order_count" value="0" class="form-control ios-input tabular-nums"></div>
+                            <div class="col-4"><label class="form-label small text-secondary">ระยะห่าง (%)</label><input type="number" min="0.5" max="20" step="0.5" name="safety_order_step_pct" id="edit_safety_order_step_pct" value="2.0" class="form-control ios-input tabular-nums"></div>
+                            <div class="col-4"><label class="form-label small text-secondary">ตัวคูณ (x)</label><input type="number" min="1.0" max="3.0" step="0.1" name="safety_order_volume_scale" id="edit_safety_order_volume_scale" value="1.5" class="form-control ios-input tabular-nums"></div>
                         </div>
                     </div>
 
@@ -1508,6 +1547,12 @@
             document.getElementById('edit_dca_amount').value = btn.dataset.dcaAmount || 500;
             document.getElementById('edit_dca_interval').value = btn.dataset.dcaInterval || 'daily';
             document.getElementById('edit_dca_time').value = btn.dataset.dcaTime || '09:00';
+            const soCnt = document.getElementById('edit_safety_order_count');
+            const soStep = document.getElementById('edit_safety_order_step_pct');
+            const soScale = document.getElementById('edit_safety_order_volume_scale');
+            if (soCnt) soCnt.value = btn.dataset.safetyOrderCount || 0;
+            if (soStep) soStep.value = btn.dataset.safetyOrderStepPct || 2.0;
+            if (soScale) soScale.value = btn.dataset.safetyOrderVolumeScale || 1.5;
         } else if (type === 'REBALANCE') {
             setPanelEnabled(document.getElementById('edit_panel_REBALANCE'), true);
             document.getElementById('edit_budget').value = btn.dataset.budget || '';

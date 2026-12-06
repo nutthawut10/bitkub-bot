@@ -104,6 +104,7 @@
     {% set default_page_title = (
         'แดชบอร์ด' if endpoint == 'main.dashboard' else
         'ชุมชนเทรด' if req_path.startswith('/community') else
+        'SmartTrade' if req_path.startswith('/smart-trade') else
         'บอท & กลยุทธ์' if endpoint == 'main.bot_control' else
         'กระเป๋าเงิน' if endpoint == 'main.wallets_page' else
         'พอร์ตจำลอง' if endpoint == 'simulation.simulation_page' else
@@ -120,6 +121,7 @@
     {% set default_page_i18n = (
         'nav.dashboard' if endpoint == 'main.dashboard' else
         'nav.community' if req_path.startswith('/community') else
+        'nav.smart_trade' if req_path.startswith('/smart-trade') else
         'nav.strategies' if endpoint == 'main.bot_control' else
         'nav.wallets' if endpoint == 'main.wallets_page' else
         'nav.simulation' if endpoint == 'simulation.simulation_page' else
@@ -336,6 +338,18 @@
             <span data-i18n="nav.strategies">บอท &amp; กลยุทธ์</span>
         </a>
 
+        <a href="/smart-trade" class="ios-sidebar-link {% if req_path.startswith('/smart-trade') %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <circle cx="12" cy="12" r="4"></circle>
+                <line x1="12" y1="2" x2="12" y2="5"></line>
+                <line x1="12" y1="19" x2="12" y2="22"></line>
+                <line x1="2" y1="12" x2="5" y2="12"></line>
+                <line x1="19" y1="12" x2="22" y2="12"></line>
+            </svg>
+            <span data-i18n="nav.smart_trade">SmartTrade</span>
+        </a>
+
         <a href="{{ url_for('simulation.simulation_page') }}" class="ios-sidebar-link {% if endpoint == 'simulation.simulation_page' %}active{% endif %}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M9 3h6"></path>
@@ -458,7 +472,7 @@
 
     <!-- Native iOS Floating 5-Tab Bottom Bar (< 768px, Fold 7 344px safe) -->
     {% if current_user.is_authenticated %}
-    {% set more_active = endpoint in ['simulation.simulation_page', 'octobot.octobot_hub', 'main.settings'] or req_path.startswith('/pricing') or req_path.startswith('/contact') or req_path.startswith('/admin') or req_path == '/profile' or req_path.startswith('/u/') %}
+    {% set more_active = endpoint in ['simulation.simulation_page', 'octobot.octobot_hub', 'main.settings'] or req_path.startswith('/smart-trade') or req_path.startswith('/pricing') or req_path.startswith('/contact') or req_path.startswith('/admin') or req_path == '/profile' or req_path.startswith('/u/') %}
     <nav class="ios-tab-bar ios-tab-bar-5" aria-label="Mobile Tab Bar">
         <a href="{{ url_for('main.dashboard') }}" class="ios-tab-item {% if endpoint == 'main.dashboard' %}active{% endif %}" data-tab="dashboard">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -573,6 +587,18 @@
 
         <!-- 2-Column Grid of All Remaining Pages -->
         <div class="ios-more-grid mb-3">
+            <a href="/smart-trade" class="ios-more-tile {% if req_path.startswith('/smart-trade') %}active{% endif %}">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="color:var(--tc-teal, #14B8A6);">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <line x1="12" y1="2" x2="12" y2="5"></line>
+                    <line x1="12" y1="19" x2="12" y2="22"></line>
+                    <line x1="2" y1="12" x2="5" y2="12"></line>
+                    <line x1="19" y1="12" x2="22" y2="12"></line>
+                </svg>
+                <span data-i18n="nav.smart_trade">SmartTrade</span>
+            </a>
+
             <a href="{{ url_for('simulation.simulation_page') }}" class="ios-more-tile {% if endpoint == 'simulation.simulation_page' %}active{% endif %}">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M9 3h6"></path>

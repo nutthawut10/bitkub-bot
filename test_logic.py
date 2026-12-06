@@ -1807,5 +1807,207 @@ class TestWave3IsolationSecurityAndTradingFixes(unittest.TestCase):
             self.assertAlmostEqual(v_sum, 60000.0, places=2)
 
 
+class TestSmartTradeAndSafetyOrders(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            u1 = User(username='st_alice', password_hash='x', paper_thb=100000.0)
+            u2 = User(username='st_bob', password_hash='x', paper_thb=100000.0)
+            db.session.add_all([u1, u2])
+            db.session.commit()
+            self.u1_id = u1.id
+            self.u2_id = u2.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _login(self, uid):
+        c = self.app.test_client()
+        with c.session_transaction() as sess:
+            sess['_user_id'] = str(uid)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'st-csrf'
+        return c, {'X-CSRFToken': 'st-csrf'}
+
+    def test_smart_trade_market_split_tp_breakeven_and_idor(self):
+        from app.models import SmartTrade
+        from app.smart_trade import evaluate_smart_trades_cycle
+
+        c1, h1 = self._login(self.u1_id)
+        c2, h2 = self._login(self.u2_id)
+
+        with patch('app.smart_trade.BitkubClient.get_ticker', return_value={'THB_BTC': {'last': 1000000.0}}):
+            r = c1.post(
+                '/api/smart-trade/create',
+                json={
+                    'symbol': 'BTC_THB',
+                    'amount_thb': 10000.0,
+                    'entry_type': 'MARKET',
+                    'is_paper': True,
+                    'tp_targets': [{'pct': 5.0, 'volume_pct': 50.0}, {'pct': 10.0, 'volume_pct': 50.0}],
+                    'sl_pct': 4.0,
+                    'move_sl_to_breakeven': True,
+                },
+                headers=h1,
+            )
+        self.assertEqual(r.status_code, 201)
+        d = r.get_json()
+        self.assertTrue(d['ok'])
+        st_id = d['smart_trade']['id']
+        self.assertEqual(d['smart_trade']['status'], 'ACTIVE')
+
+        # Cross-user IDOR: Bob cannot close or cancel Alice's SmartTrade
+        self.assertEqual(c2.post(f'/api/smart-trade/{st_id}/close', headers=h2).status_code, 404)
+        self.assertEqual(c2.post(f'/api/smart-trade/{st_id}/cancel', headers=h2).status_code, 404)
+
+        # Price rises +6% -> TP1 hits (50% sold) & SL moves to breakeven
+        evaluate_smart_trades_cycle(self.app, tickers={'THB_BTC': {'last': 1060000.0}})
+        with self.app.app_context():
+            st = db.session.get(SmartTrade, st_id)
+            self.assertEqual(st.status, 'ACTIVE')
+            self.assertTrue(st.sl_moved_to_be)
+            self.assertLess(st.qty_remaining, st.qty_total * 0.55)
+
+        # Price drops back to entry (1,000,000) -> breakeven SL closes remaining 50%
+        evaluate_smart_trades_cycle(self.app, tickers={'THB_BTC': {'last': 999000.0}})
+        with self.app.app_context():
+            st = db.session.get(SmartTrade, st_id)
+            self.assertEqual(st.status, 'CLOSED')
+            self.assertAlmostEqual(st.qty_remaining, 0.0, places=7)
+
+    def test_smart_trade_limit_fill_trailing_tp_and_cancel(self):
+        from app.models import SmartTrade
+        from app.smart_trade import evaluate_smart_trades_cycle
+
+        c1, h1 = self._login(self.u1_id)
+        with patch('app.smart_trade.BitkubClient.get_ticker', return_value={'THB_BTC': {'last': 1000000.0}}):
+            r = c1.post(
+                '/api/smart-trade/create',
+                json={
+                    'symbol': 'BTC_THB',
+                    'amount_thb': 10000.0,
+                    'entry_type': 'LIMIT',
+                    'entry_price': 900000.0,
+                    'is_paper': True,
+                    'trailing_tp_pct': 2.0,
+                    'sl_pct': 5.0,
+                },
+                headers=h1,
+            )
+            r_cancel_target = c1.post(
+                '/api/smart-trade/create',
+                json={
+                    'symbol': 'ETH_THB',
+                    'amount_thb': 5000.0,
+                    'entry_type': 'LIMIT',
+                    'entry_price': 40000.0,
+                    'is_paper': True,
+                },
+                headers=h1,
+            )
+        self.assertEqual(r.status_code, 201)
+        st_id = r.get_json()['smart_trade']['id']
+        self.assertEqual(r.get_json()['smart_trade']['status'], 'PENDING')
+
+        # Cancel second pending limit order
+        cid = r_cancel_target.get_json()['smart_trade']['id']
+        rc = c1.post(f'/api/smart-trade/{cid}/cancel', headers=h1)
+        self.assertEqual(rc.status_code, 200)
+        self.assertEqual(rc.get_json()['smart_trade']['status'], 'CANCELLED')
+
+        # Price drops to 890,000 -> limit fills
+        evaluate_smart_trades_cycle(self.app, tickers={'THB_BTC': {'last': 890000.0}})
+        with self.app.app_context():
+            st = db.session.get(SmartTrade, st_id)
+            self.assertEqual(st.status, 'ACTIVE')
+
+        # Price rallies to 1,000,000 (new peak), then pulls back 3% to 970,000 -> Trailing TP (2%) closes
+        evaluate_smart_trades_cycle(self.app, tickers={'THB_BTC': {'last': 1000000.0}})
+        evaluate_smart_trades_cycle(self.app, tickers={'THB_BTC': {'last': 970000.0}})
+        with self.app.app_context():
+            st = db.session.get(SmartTrade, st_id)
+            self.assertEqual(st.status, 'CLOSED')
+            self.assertGreater(st.realized_pnl_thb, 0.0)
+
+    def test_smart_trade_close_at_market_and_stop_loss(self):
+        from app.models import SmartTrade
+        from app.smart_trade import evaluate_smart_trades_cycle
+
+        c1, h1 = self._login(self.u1_id)
+        with patch('app.smart_trade.BitkubClient.get_ticker', return_value={'THB_BTC': {'last': 1000000.0}}):
+            r1 = c1.post(
+                '/api/smart-trade/create',
+                json={'symbol': 'BTC_THB', 'amount_thb': 5000.0, 'entry_type': 'MARKET', 'is_paper': True, 'sl_pct': 5.0},
+                headers=h1,
+            )
+            r2 = c1.post(
+                '/api/smart-trade/create',
+                json={'symbol': 'BTC_THB', 'amount_thb': 5000.0, 'entry_type': 'MARKET', 'is_paper': True},
+                headers=h1,
+            )
+        id1 = r1.get_json()['smart_trade']['id']
+        id2 = r2.get_json()['smart_trade']['id']
+
+        # Stop-loss triggers on -6% drop
+        evaluate_smart_trades_cycle(self.app, tickers={'THB_BTC': {'last': 940000.0}})
+        with self.app.app_context():
+            self.assertEqual(db.session.get(SmartTrade, id1).status, 'CLOSED')
+
+        # Manual 1-click Close at Market
+        with patch('app.smart_trade.BitkubClient.get_ticker', return_value={'THB_BTC': {'last': 1020000.0}}):
+            r_close = c1.post(f'/api/smart-trade/{id2}/close', headers=h1)
+        self.assertEqual(r_close.status_code, 200)
+        self.assertEqual(r_close.get_json()['smart_trade']['status'], 'CLOSED')
+
+    def test_dca_safety_orders_averaging_down_and_reset(self):
+        with self.app.app_context():
+            strat = TradeSettings(
+                user_id=self.u1_id,
+                symbol='BTC_THB',
+                strategy_type='DCA',
+                dca_amount=1000.0,
+                dca_interval='daily',
+                paper_mode=True,
+                is_active=True,
+                current_cash_qty=20000.0,
+                current_asset_qty=0.001,
+                last_entry_price=1000000.0,
+                last_run=datetime.utcnow(),
+                safety_order_count=2,
+                safety_order_step_pct=2.0,
+                safety_order_volume_scale=1.5,
+                safety_orders_filled=0,
+            )
+            db.session.add(strat)
+            db.session.commit()
+            sid = strat.id
+
+            # Drop 2.5% to 975,000 -> SO1 triggers (1000 THB), lowers avg entry, safety_orders_filled=1
+            fake_c = FakeBitkubClient(tickers={'THB_BTC': {'last': 975000.0}})
+            with patch('app.trading.get_client', return_value=fake_c):
+                ok1 = execute_dca(sid)
+            self.assertTrue(ok1)
+            strat = db.session.get(TradeSettings, sid)
+            self.assertEqual(strat.safety_orders_filled, 1)
+            self.assertLess(strat.last_entry_price, 1000000.0)
+
+            # Drop >4% below new avg -> SO2 triggers (1500 THB), safety_orders_filled=2
+            fake_c2 = FakeBitkubClient(tickers={'THB_BTC': {'last': 920000.0}})
+            with patch('app.trading.get_client', return_value=fake_c2):
+                ok2 = execute_dca(sid)
+            self.assertTrue(ok2)
+            strat = db.session.get(TradeSettings, sid)
+            self.assertEqual(strat.safety_orders_filled, 2)
+
+            # Full SELL resets safety_orders_filled to 0
+            ok_sell = execute_order(fake_c2, strat, 'SELL', strat.current_asset_qty, 1050000.0, label='TP', reset_entry_on_sell=True)
+            self.assertTrue(ok_sell)
+            self.assertEqual(strat.safety_orders_filled, 0)
+
+
 if __name__ == '__main__':
     unittest.main()

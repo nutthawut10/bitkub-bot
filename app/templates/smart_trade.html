@@ -1,0 +1,793 @@
+{% extends "base.html" %}
+{% block title %}SmartTrade Terminal — Bitkub Bot{% endblock %}
+{% block page_title %}<span data-i18n="smart.title">SmartTrade</span>{% endblock %}
+
+{% block head_extra %}
+<style>
+    .st-shell { max-width: 1400px; margin: 0 auto; }
+    .st-kpi-card {
+        background: var(--ios-glass-bg);
+        border: 1px solid var(--ios-glass-border);
+        border-radius: 16px;
+        padding: 0.85rem 1rem;
+        box-shadow: var(--ios-glass-shadow);
+        min-width: 0;
+    }
+    .st-chip-btn {
+        border: 1px solid var(--ios-separator);
+        background: var(--ios-glass-bg-subtle);
+        color: var(--ios-text-secondary);
+        border-radius: 999px;
+        padding: 0.22rem 0.62rem;
+        font-size: 0.74rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        white-space: nowrap;
+    }
+    .st-chip-btn:hover, .st-chip-btn.active {
+        border-color: var(--tc-teal, #14B8A6);
+        color: var(--tc-teal, #14B8A6);
+        background: rgba(20, 184, 166, 0.1);
+    }
+    .st-tp-row {
+        display: grid;
+        grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr);
+        gap: 0.45rem;
+        align-items: center;
+    }
+    .st-trade-card {
+        background: var(--ios-glass-bg-subtle);
+        border: 1px solid var(--ios-separator);
+        border-radius: 16px;
+        padding: 0.9rem 1rem;
+        transition: border-color 0.16s ease;
+    }
+    .st-trade-card:hover {
+        border-color: rgba(20, 184, 166, 0.35);
+    }
+    .st-tp-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.16rem 0.52rem;
+        border-radius: 999px;
+        font-size: 0.7rem;
+        font-weight: 600;
+        border: 1px solid var(--ios-separator);
+        background: var(--ios-glass-bg);
+        color: var(--ios-text-secondary);
+        white-space: nowrap;
+    }
+    .st-tp-pill.hit {
+        background: rgba(20, 184, 166, 0.14);
+        border-color: rgba(20, 184, 166, 0.35);
+        color: #0d9488;
+    }
+    [data-bs-theme="dark"] .st-tp-pill.hit { color: #2dd4bf; }
+    .st-chart-wrap {
+        position: relative;
+        height: 330px;
+        width: 100%;
+    }
+    @media (max-width: 767.98px) {
+        .st-chart-wrap { height: 240px; }
+    }
+    @media (max-width: 380px) {
+        .st-kpi-card { padding: 0.7rem 0.8rem; }
+        .st-chart-wrap { height: 215px; }
+        .st-tp-row { grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr); gap: 0.3rem; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="st-shell">
+    <!-- 1. Header + KPI Summary Strip -->
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div class="min-w-0">
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <span class="ios-pill fw-bold" style="font-size:0.68rem; background: rgba(20, 184, 166, 0.14); color: #0d9488;">
+                    <i class="fas fa-crosshairs me-1"></i>3COMMAS-GRADE TERMINAL
+                </span>
+            </div>
+            <h4 class="fw-bold mb-0 ls-tight" data-i18n="smart.title">SmartTrade Terminal</h4>
+            <small class="text-secondary" data-i18n="smart.subtitle">ตั้งซื้อ-ขายพร้อม Split TP 3 ไม้, Trailing TP และเลื่อน SL เป็นจุดคุ้มทุนอัตโนมัติ</small>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold" onclick="refreshSmartTrades(true)">
+                <i class="fas fa-rotate me-1"></i>รีเฟรช
+            </button>
+            <a href="{{ url_for('main.bot_control') }}" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold text-decoration-none">
+                <i class="fas fa-robot me-1"></i>บอทอัตโนมัติ
+            </a>
+        </div>
+    </div>
+
+    <section class="row g-2 g-md-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="st-kpi-card h-100">
+                <div class="text-secondary small">SmartTrade ที่เปิดอยู่</div>
+                <div class="fw-bold fs-4 tabular-nums" id="stKpiActive">{{ active_trades|length }}</div>
+                <div class="text-secondary" style="font-size:0.71rem;" id="stKpiPending">รอแมตช์ Limit: 0</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="st-kpi-card h-100">
+                <div class="text-secondary small">กำไร/ขาดทุนยังไม่ปิด</div>
+                <div class="fw-bold fs-4 tabular-nums" id="stKpiUnrealized">฿0.00</div>
+                <div class="text-secondary" style="font-size:0.71rem;">Live Bitkub Price</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="st-kpi-card h-100">
+                <div class="text-secondary small">กำไรที่ปิดแล้ว</div>
+                <div class="fw-bold fs-4 tabular-nums" id="stKpiRealized">฿0.00</div>
+                <div class="text-secondary" style="font-size:0.71rem;">{{ history_trades|length }} ออเดอร์</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="st-kpi-card h-100">
+                <div class="text-secondary small" id="stBalanceLabel">ยอดเงินจำลอง (Paper)</div>
+                <div class="fw-bold fs-4 tabular-nums" id="stKpiBalance">฿{{ "{:,.2f}".format(paper_thb or 0) }}</div>
+                <div class="text-secondary" style="font-size:0.71rem;" id="stBalanceSub">
+                    {% if has_api_keys %}Bitkub จริง: ฿{{ "{:,.0f}".format(live_thb or 0) }}{% else %}ยังไม่ได้เชื่อม Bitkub API{% endif %}
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 2. Main 2-Column Workspace: Chart (7 cols) + Order Builder (5 cols) -->
+    <section class="row g-3 g-lg-4 mb-4 align-items-start">
+        <!-- Left: Live Price Chart with Entry / TP / SL Target Lines -->
+        <div class="col-12 col-lg-7 min-w-0">
+            <div class="ios-card p-3 p-md-4">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <div class="d-flex flex-wrap align-items-center gap-2 min-w-0">
+                        <h6 class="fw-bold mb-0"><i class="fas fa-chart-line me-2" style="color: var(--tc-teal, #14B8A6);"></i><span id="stChartSym">BTC/THB</span></h6>
+                        <span class="fw-bold tabular-nums" id="stChartPrice">-</span>
+                        <span class="ios-pill tabular-nums fw-semibold" id="stChartPct" style="font-size:0.72rem;">0.00%</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-1 flex-wrap" id="stTfGroup">
+                        <button type="button" class="st-chip-btn" data-days="2" data-tf="15" onclick="setStTimeframe(2, '15', this)">15m</button>
+                        <button type="button" class="st-chip-btn active" data-days="7" data-tf="60" onclick="setStTimeframe(7, '60', this)">1H</button>
+                        <button type="button" class="st-chip-btn" data-days="30" data-tf="240" onclick="setStTimeframe(30, '240', this)">4H</button>
+                        <button type="button" class="st-chip-btn" data-days="90" data-tf="1D" onclick="setStTimeframe(90, '1D', this)">1D</button>
+                    </div>
+                </div>
+
+                <div class="st-chart-wrap mb-3">
+                    <canvas id="stPriceChart"></canvas>
+                </div>
+
+                <!-- Target Price Legend Pills -->
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 border-top">
+                    <div class="d-flex flex-wrap align-items-center gap-2 small tabular-nums" id="stTargetPreviewPills">
+                        <span class="ios-pill bg-primary-subtle text-primary" style="font-size:0.7rem;">Entry: <strong id="lblEntryPrice">-</strong></span>
+                        <span class="ios-pill bg-success-subtle text-success" style="font-size:0.7rem;">TP1: <strong id="lblTp1Price">-</strong></span>
+                        <span class="ios-pill bg-danger-subtle text-danger" style="font-size:0.7rem;">SL: <strong id="lblSlPrice">-</strong></span>
+                    </div>
+
+                    <button type="button" id="btnAiSuggest" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold" onclick="runAiSuggestTargets(this)">
+                        <i class="fas fa-wand-magic-sparkles text-primary me-1"></i><span data-i18n="smart.ai_suggest">Groq AI แนะนำจุดเข้า + TP/SL</span>
+                    </button>
+                </div>
+
+                <!-- AI Suggestion Result Banner -->
+                <div id="stAiResultBox" class="d-none mt-3 p-3 rounded-4 small" style="background: rgba(var(--bs-primary-rgb), 0.08); border: 1px solid rgba(var(--bs-primary-rgb), 0.2);"></div>
+            </div>
+        </div>
+
+        <!-- Right: SmartTrade Order Builder -->
+        <div class="col-12 col-lg-5 min-w-0">
+            <div class="ios-card ios-glass p-3 p-md-4">
+                <form id="smartTradeForm" novalidate>
+                    <!-- Mode Switch (Paper / Live) -->
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                        <h6 class="fw-bold mb-0"><i class="fas fa-sliders me-2" style="color: var(--tc-teal, #14B8A6);"></i>ตั้งค่า SmartTrade</h6>
+                        <div class="ios-segmented" style="width: auto;" id="stModeSeg">
+                            <button type="button" class="ios-segmented-btn active px-3 py-1" style="font-size:0.75rem;" data-paper="1" onclick="setStPaperMode(true, this)">
+                                <i class="fas fa-flask text-info me-1"></i>จำลอง
+                            </button>
+                            <button type="button" class="ios-segmented-btn px-3 py-1" style="font-size:0.75rem;" data-paper="0" onclick="setStPaperMode(false, this)">
+                                เงินจริง
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Coin Picker -->
+                    <div class="mb-3">
+                        <label for="stSymbol" class="form-label small fw-semibold text-secondary mb-1">คู่เหรียญ (Bitkub THB)</label>
+                        <select id="stSymbol" class="form-select ios-select fw-semibold" data-coin-picker>
+                            {% for sym in available_symbols %}
+                            <option value="{{ sym }}" data-price="{{ symbol_prices.get(sym, 0) }}" {% if sym == 'BTC_THB' %}selected{% endif %}>{{ sym }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <!-- Entry Type + Limit Price -->
+                    <div class="mb-3">
+                        <div class="d-flex align-items-center justify-content-between mb-1">
+                            <label class="form-label small fw-semibold text-secondary mb-0">รูปแบบการเข้าซื้อ</label>
+                            <div class="ios-segmented" style="width: auto;">
+                                <button type="button" class="ios-segmented-btn active px-2 py-1" style="font-size:0.73rem;" onclick="setStEntryType('MARKET', this)">Market</button>
+                                <button type="button" class="ios-segmented-btn px-2 py-1" style="font-size:0.73rem;" onclick="setStEntryType('LIMIT', this)">Limit</button>
+                            </div>
+                        </div>
+                        <div id="stEntryPriceWrap" class="d-none mt-2">
+                            <label for="stEntryPrice" class="form-label small text-secondary mb-1">ราคาตั้งรอซื้อ (THB)</label>
+                            <input type="number" step="any" min="0" id="stEntryPrice" class="form-control ios-input tabular-nums" placeholder="ระบุราคา Limit">
+                        </div>
+                    </div>
+
+                    <!-- Amount THB + Quick Chips -->
+                    <div class="mb-3">
+                        <label for="stAmountThb" class="form-label small fw-semibold text-secondary mb-1">จำนวนเงินลงทุน (บาท)</label>
+                        <input type="number" step="10" min="10" id="stAmountThb" value="1000" class="form-control ios-input tabular-nums fw-bold mb-2">
+                        <div class="d-flex flex-wrap gap-1">
+                            <button type="button" class="st-chip-btn" onclick="setStAmount(500)">฿500</button>
+                            <button type="button" class="st-chip-btn active" onclick="setStAmount(1000)">฿1,000</button>
+                            <button type="button" class="st-chip-btn" onclick="setStAmount(5000)">฿5,000</button>
+                            <button type="button" class="st-chip-btn" onclick="setStAmount(10000)">฿10,000</button>
+                        </div>
+                    </div>
+
+                    <!-- Multi-Step Split TP Builder (TP1 / TP2 / TP3) -->
+                    <div class="p-3 rounded-4 mb-3" style="background: rgba(20, 184, 166, 0.06); border: 1px solid rgba(20, 184, 166, 0.18);">
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <span class="small fw-bold" style="color: #0d9488;"><i class="fas fa-bullseye me-1"></i>Split Take-Profit (3 ไม้)</span>
+                            <span id="stTpVolSum" class="ios-pill ios-badge-low tabular-nums" style="font-size:0.68rem;">รวม 100%</span>
+                        </div>
+                        <div class="d-flex flex-column gap-2">
+                            <div class="st-tp-row">
+                                <span class="small fw-bold text-secondary">TP1</span>
+                                <input type="number" step="0.5" min="0" max="500" id="stTp1Pct" value="3" class="form-control form-control-sm ios-input tabular-nums" placeholder="+% กำไร" aria-label="TP1 เปอร์เซ็นต์">
+                                <input type="number" step="5" min="0" max="100" id="stTp1Vol" value="40" class="form-control form-control-sm ios-input tabular-nums" placeholder="% ขาย" aria-label="TP1 สัดส่วนขาย">
+                            </div>
+                            <div class="st-tp-row">
+                                <span class="small fw-bold text-secondary">TP2</span>
+                                <input type="number" step="0.5" min="0" max="500" id="stTp2Pct" value="6" class="form-control form-control-sm ios-input tabular-nums" placeholder="+% กำไร" aria-label="TP2 เปอร์เซ็นต์">
+                                <input type="number" step="5" min="0" max="100" id="stTp2Vol" value="30" class="form-control form-control-sm ios-input tabular-nums" placeholder="% ขาย" aria-label="TP2 สัดส่วนขาย">
+                            </div>
+                            <div class="st-tp-row">
+                                <span class="small fw-bold text-secondary">TP3</span>
+                                <input type="number" step="0.5" min="0" max="500" id="stTp3Pct" value="10" class="form-control form-control-sm ios-input tabular-nums" placeholder="+% กำไร" aria-label="TP3 เปอร์เซ็นต์">
+                                <input type="number" step="5" min="0" max="100" id="stTp3Vol" value="30" class="form-control form-control-sm ios-input tabular-nums" placeholder="% ขาย" aria-label="TP3 สัดส่วนขาย">
+                            </div>
+                        </div>
+                        <div class="text-secondary mt-1" style="font-size:0.68rem;">ช่องซ้าย: +% กำไรเป้าหมาย · ช่องขวา: % ของเหรียญที่จะแบ่งขาย (ใส่ 0 เพื่อไม่ใช้)</div>
+                    </div>
+
+                    <!-- Trailing TP + Stop Loss + Breakeven -->
+                    <div class="row g-2 mb-3">
+                        <div class="col-6">
+                            <label for="stTrailingTp" class="form-label small fw-semibold text-secondary mb-1">Trailing TP (%)</label>
+                            <input type="number" step="0.2" min="0" max="30" id="stTrailingTp" value="0" class="form-control ios-input tabular-nums" placeholder="0 = ปิด">
+                        </div>
+                        <div class="col-6">
+                            <label for="stSlPct" class="form-label small fw-semibold text-danger mb-1">Stop-Loss (%)</label>
+                            <input type="number" step="0.5" min="0" max="80" id="stSlPct" value="3" class="form-control ios-input tabular-nums" placeholder="0 = ปิด">
+                        </div>
+                    </div>
+
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-3 p-2 px-3 rounded-3" style="background: var(--ios-glass-bg-subtle); border: 1px solid var(--ios-separator);">
+                        <div class="small fw-semibold" data-i18n="smart.breakeven">เลื่อน SL เป็นจุดคุ้มทุนหลัง TP1</div>
+                        <input type="checkbox" class="ios-toggle" id="stMoveBe" checked aria-label="เลื่อน SL เป็นจุดคุ้มทุนหลัง TP1">
+                    </div>
+
+                    <!-- Live Risk / Reward Visual Bar -->
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center small mb-1 tabular-nums">
+                            <span class="text-danger fw-semibold" id="stRrLossTxt">เสี่ยง: -฿30</span>
+                            <span class="fw-bold text-body" id="stRrRatioTxt">R:R 1 : 2.0</span>
+                            <span class="text-success fw-semibold" id="stRrProfitTxt">เป้า: +฿60</span>
+                        </div>
+                        <div class="smart-rr-bar">
+                            <div class="smart-rr-loss" id="stRrLossBar" style="width: 33%;"></div>
+                            <div class="smart-rr-reward" id="stRrRewardBar" style="width: 67%;"></div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <input type="text" id="stNote" maxlength="160" class="form-control ios-input small" placeholder="หมายเหตุสั้นๆ (ไม่บังคับ)">
+                    </div>
+
+                    <button type="submit" id="btnOpenSmartTrade" class="tc-btn-teal w-100 py-2 fw-bold">
+                        <i class="fas fa-bolt me-1"></i><span data-i18n="smart.open_btn">เปิด SmartTrade</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- 3. Active SmartTrades & History Monitor -->
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+            <div class="ios-segmented" style="width: auto;">
+                <button type="button" class="ios-segmented-btn active px-3 py-1" onclick="switchStListTab('active', this)">
+                    <span data-i18n="smart.active_title">กำลังทำงาน</span> (<span id="stTabActiveCnt">{{ active_trades|length }}</span>)
+                </button>
+                <button type="button" class="ios-segmented-btn px-3 py-1" onclick="switchStListTab('history', this)">
+                    <span data-i18n="smart.history_title">ประวัติ</span> (<span id="stTabHistCnt">{{ history_trades|length }}</span>)
+                </button>
+            </div>
+            <span class="text-secondary small" id="stLastSync">อัปเดตอัตโนมัติทุก 20 วินาที</span>
+        </div>
+
+        <div id="stActiveList" class="d-flex flex-column gap-2"></div>
+        <div id="stHistoryList" class="d-flex flex-column gap-2 d-none"></div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const INITIAL_ACTIVE = {{ active_trades | tojson }};
+    const INITIAL_HISTORY = {{ history_trades | tojson }};
+    const SYMBOL_PRICES = {{ symbol_prices | tojson }};
+    const INITIAL_PAPER_THB = {{ (paper_thb or 0) | tojson }};
+    const INITIAL_LIVE_THB = {{ (live_thb or 0) | tojson }};
+
+    let currentPaperMode = true;
+    let currentEntryType = 'MARKET';
+    let currentTfDays = 7;
+    let currentTfRes = '60';
+    let liveLastPrice = 0;
+    let stChartInstance = null;
+    let lastOhlcData = null;
+
+    function esc(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function fmtThb(n) {
+        const v = Number(n || 0);
+        return '฿' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function fmtPrice(n) {
+        const v = Number(n || 0);
+        if (v >= 1000) return '฿' + v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+        if (v >= 1) return '฿' + v.toLocaleString('en-US', { maximumFractionDigits: 4 });
+        return '฿' + v.toLocaleString('en-US', { maximumFractionDigits: 6 });
+    }
+
+    function toast(msg, type) {
+        if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast(msg, type || 'info');
+    }
+
+    async function apiCall(url, opts) {
+        if (window.IOSUI && typeof window.IOSUI.apiFetch === 'function') {
+            return await window.IOSUI.apiFetch(url, opts);
+        }
+        const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+        const res = await fetch(url, {
+            method: (opts && opts.method) || 'GET',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+            body: opts && opts.body ? JSON.stringify(opts.body) : undefined
+        });
+        return await res.json();
+    }
+
+    function getSelectedSymbol() {
+        return (document.getElementById('stSymbol')?.value || 'BTC_THB').toUpperCase();
+    }
+
+    function getEntryPriceForCalc() {
+        if (currentEntryType === 'LIMIT') {
+            const p = parseFloat(document.getElementById('stEntryPrice').value || '0');
+            if (p > 0) return p;
+        }
+        return liveLastPrice || Number(SYMBOL_PRICES[getSelectedSymbol()] || 0);
+    }
+
+    function collectTpTargets() {
+        const out = [];
+        [1, 2, 3].forEach((i) => {
+            const pct = parseFloat(document.getElementById(`stTp${i}Pct`)?.value || '0');
+            const vol = parseFloat(document.getElementById(`stTp${i}Vol`)?.value || '0');
+            if (pct > 0 && vol > 0) {
+                out.push({ pct, volume_pct: vol });
+            }
+        });
+        return out;
+    }
+
+    function updateRiskRewardAndTargets() {
+        const entry = getEntryPriceForCalc();
+        const amt = parseFloat(document.getElementById('stAmountThb').value || '0');
+        const slPct = parseFloat(document.getElementById('stSlPct').value || '0');
+        const tps = collectTpTargets();
+        const volSum = tps.reduce((acc, t) => acc + t.volume_pct, 0);
+
+        const sumBadge = document.getElementById('stTpVolSum');
+        if (sumBadge) {
+            sumBadge.textContent = `รวม ${Math.round(volSum)}%`;
+            sumBadge.className = volSum > 100 ? 'ios-pill ios-badge-high tabular-nums' : 'ios-pill ios-badge-low tabular-nums';
+            sumBadge.style.fontSize = '0.68rem';
+        }
+
+        // Weighted profit %
+        const weightedTpPct = tps.reduce((acc, t) => acc + (t.pct * (t.volume_pct / 100.0)), 0);
+        const estProfit = amt * (weightedTpPct / 100.0);
+        const estLoss = amt * (slPct / 100.0);
+
+        document.getElementById('stRrLossTxt').textContent = `เสี่ยง: -฿${Math.round(estLoss).toLocaleString()}`;
+        document.getElementById('stRrProfitTxt').textContent = `เป้า: +฿${Math.round(estProfit).toLocaleString()}`;
+        const ratio = estLoss > 0 ? (estProfit / estLoss) : 0;
+        document.getElementById('stRrRatioTxt').textContent = estLoss > 0 ? `R:R 1 : ${ratio.toFixed(1)}` : 'R:R (ไม่ตั้ง SL)';
+
+        const totalSpan = estLoss + estProfit;
+        const lossW = totalSpan > 0 ? Math.max(10, Math.min(90, (estLoss / totalSpan) * 100)) : 50;
+        document.getElementById('stRrLossBar').style.width = `${lossW}%`;
+        document.getElementById('stRrRewardBar').style.width = `${100 - lossW}%`;
+
+        document.getElementById('lblEntryPrice').textContent = entry > 0 ? fmtPrice(entry) : '-';
+        document.getElementById('lblTp1Price').textContent = (entry > 0 && tps.length) ? fmtPrice(entry * (1 + tps[0].pct / 100)) : '-';
+        document.getElementById('lblSlPrice').textContent = (entry > 0 && slPct > 0) ? fmtPrice(entry * (1 - slPct / 100)) : '-';
+
+        if (lastOhlcData) renderStChart(lastOhlcData);
+    }
+
+    function renderStChart(data) {
+        const canvas = document.getElementById('stPriceChart');
+        if (!canvas || typeof Chart === 'undefined') return;
+        const dark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
+        const textColor = dark ? '#E2E8F0' : '#334155';
+        const gridColor = dark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)';
+        const labels = data.labels || [];
+        const prices = data.prices || [];
+        const n = labels.length;
+
+        const entry = getEntryPriceForCalc();
+        const slPct = parseFloat(document.getElementById('stSlPct').value || '0');
+        const tps = collectTpTargets();
+
+        const datasets = [
+            {
+                label: data.symbol || 'Price',
+                data: prices,
+                borderColor: '#007AFF',
+                backgroundColor: 'rgba(0,122,255,0.10)',
+                fill: true,
+                borderWidth: 2.2,
+                tension: 0.25,
+                pointRadius: 0
+            }
+        ];
+
+        if (entry > 0 && n > 0) {
+            datasets.push({
+                label: 'Entry',
+                data: Array(n).fill(entry),
+                borderColor: '#6366F1',
+                borderDash: [5, 5],
+                borderWidth: 1.4,
+                pointRadius: 0,
+                fill: false
+            });
+            tps.forEach((tp, idx) => {
+                datasets.push({
+                    label: `TP${idx + 1} (+${tp.pct}%)`,
+                    data: Array(n).fill(Number((entry * (1 + tp.pct / 100)).toFixed(4))),
+                    borderColor: '#14B8A6',
+                    borderDash: [4, 4],
+                    borderWidth: 1.3,
+                    pointRadius: 0,
+                    fill: false
+                });
+            });
+            if (slPct > 0) {
+                datasets.push({
+                    label: `SL (-${slPct}%)`,
+                    data: Array(n).fill(Number((entry * (1 - slPct / 100)).toFixed(4))),
+                    borderColor: '#FF3B30',
+                    borderDash: [4, 4],
+                    borderWidth: 1.4,
+                    pointRadius: 0,
+                    fill: false
+                });
+            }
+        }
+
+        if (stChartInstance) stChartInstance.destroy();
+        stChartInstance = new Chart(canvas.getContext('2d'), {
+            type: 'line',
+            data: { labels, datasets },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        labels: { color: textColor, boxWidth: 10, padding: 8, font: { size: 10 } }
+                    },
+                    datalabels: { display: false }
+                },
+                scales: {
+                    x: { grid: { display: false }, ticks: { color: textColor, maxTicksLimit: 6, font: { size: 10 } } },
+                    y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 10 }, callback: (v) => '฿' + Number(v).toLocaleString() } }
+                }
+            }
+        });
+    }
+
+    async function loadStChart() {
+        const sym = getSelectedSymbol();
+        document.getElementById('stChartSym').textContent = sym.replace('_', '/');
+        try {
+            const data = await apiCall(`/api/market/ohlc?symbol=${encodeURIComponent(sym)}&days=${currentTfDays}&tf=${encodeURIComponent(currentTfRes)}`, { silent: true });
+            if (data && data.ok) {
+                lastOhlcData = data;
+                liveLastPrice = Number(data.last_price || 0);
+                document.getElementById('stChartPrice').textContent = fmtPrice(liveLastPrice);
+                const pct = Number(data.pct_change || 0);
+                const pctEl = document.getElementById('stChartPct');
+                pctEl.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+                pctEl.className = `ios-pill tabular-nums fw-semibold ${pct >= 0 ? 'ios-badge-low' : 'ios-badge-high'}`;
+                const entryInput = document.getElementById('stEntryPrice');
+                if (entryInput && !entryInput.value && liveLastPrice > 0) {
+                    entryInput.value = liveLastPrice;
+                }
+                updateRiskRewardAndTargets();
+            }
+        } catch (e) {}
+    }
+
+    window.setStTimeframe = function (days, tf, btn) {
+        currentTfDays = days;
+        currentTfRes = tf;
+        document.querySelectorAll('#stTfGroup .st-chip-btn').forEach((b) => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        loadStChart();
+    };
+
+    window.setStPaperMode = function (isPaper, btn) {
+        currentPaperMode = !!isPaper;
+        document.querySelectorAll('#stModeSeg .ios-segmented-btn').forEach((b) => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        document.getElementById('stBalanceLabel').textContent = currentPaperMode ? 'ยอดเงินจำลอง (Paper)' : 'ยอดเงินสด Bitkub (Live)';
+        document.getElementById('stKpiBalance').textContent = fmtThb(currentPaperMode ? INITIAL_PAPER_THB : INITIAL_LIVE_THB);
+    };
+
+    window.setStEntryType = function (etype, btn) {
+        currentEntryType = etype;
+        btn.parentElement.querySelectorAll('.ios-segmented-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const wrap = document.getElementById('stEntryPriceWrap');
+        wrap.classList.toggle('d-none', etype !== 'LIMIT');
+        if (etype === 'LIMIT' && liveLastPrice > 0) {
+            document.getElementById('stEntryPrice').value = liveLastPrice;
+        }
+        updateRiskRewardAndTargets();
+    };
+
+    window.setStAmount = function (val) {
+        document.getElementById('stAmountThb').value = val;
+        updateRiskRewardAndTargets();
+    };
+
+    window.switchStListTab = function (tab, btn) {
+        btn.parentElement.querySelectorAll('.ios-segmented-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('stActiveList').classList.toggle('d-none', tab !== 'active');
+        document.getElementById('stHistoryList').classList.toggle('d-none', tab !== 'history');
+    };
+
+    window.runAiSuggestTargets = async function (btn) {
+        const sym = getSelectedSymbol();
+        btn.disabled = true;
+        const box = document.getElementById('stAiResultBox');
+        box.classList.remove('d-none');
+        box.innerHTML = '<div class="text-secondary"><span class="spinner-border spinner-border-sm me-2"></span>Groq AI กำลังวิเคราะห์จุดเข้าและ TP/SL...</div>';
+        try {
+            const data = await apiCall('/api/ai-analyze', { method: 'POST', body: { symbol: sym, risk_level: 'MEDIUM' } });
+            if (data && data.ok && data.analysis) {
+                const a = data.analysis;
+                const sl = Number(a.suggested_sl_pct || 3.0);
+                const tp = Number(a.suggested_tp_pct || 6.0);
+                document.getElementById('stSlPct').value = sl.toFixed(1);
+                document.getElementById('stTp1Pct').value = Math.max(1.5, Number((tp * 0.5).toFixed(1)));
+                document.getElementById('stTp2Pct').value = Math.max(3.0, Number(tp.toFixed(1)));
+                document.getElementById('stTp3Pct').value = Math.max(5.0, Number((tp * 1.6).toFixed(1)));
+                updateRiskRewardAndTargets();
+                box.innerHTML = `
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                        <strong><i class="fas fa-brain text-primary me-1"></i>Groq AI: ${esc(a.action || 'HOLD')} (${esc(a.confidence || 0)}%)</strong>
+                        <span class="ios-pill ios-badge-low" style="font-size:0.68rem;">ตั้ง SL ${sl.toFixed(1)}% / TP ${tp.toFixed(1)}% อัตโนมัติแล้ว</span>
+                    </div>
+                    <div class="text-secondary">${esc(a.reasoning_th || a.reasoning || '')}</div>
+                `;
+                toast('นำค่าแนะนำ TP/SL จาก Groq AI มาเติมให้แล้ว!', 'success');
+            } else {
+                box.innerHTML = `<div class="text-warning">${esc((data && data.error) || 'ไม่สามารถวิเคราะห์ได้ในขณะนี้')}</div>`;
+            }
+        } catch (err) {
+            box.innerHTML = '<div class="text-danger">เชื่อมต่อ Groq AI ไม่สำเร็จ</div>';
+        } finally {
+            btn.disabled = false;
+        }
+    };
+
+    function renderTradeCard(t, isActive) {
+        const pnl = isActive ? Number(t.unrealized_pnl_thb || 0) : Number(t.realized_pnl_thb || 0);
+        const pnlPct = Number(t.unrealized_pnl_pct || 0);
+        const pnlCls = pnl >= 0 ? 'text-success' : 'text-danger';
+        const tpPills = (t.tp_targets || []).map((tp) =>
+            `<span class="st-tp-pill ${tp.hit ? 'hit' : ''}">${tp.hit ? '✓ ' : ''}TP${tp.step} +${tp.pct}% (${tp.volume_pct}%)</span>`
+        ).join('');
+        const beBadge = t.sl_moved_to_be
+            ? '<span class="ios-pill ios-badge-low" style="font-size:0.68rem;"><i class="fas fa-shield-check me-1"></i>SL @ Breakeven</span>'
+            : (t.move_sl_to_breakeven ? '<span class="ios-pill bg-body-secondary text-secondary" style="font-size:0.68rem;">Auto BE</span>' : '');
+        const trailBadge = Number(t.trailing_tp_pct || 0) > 0
+            ? `<span class="ios-pill bg-info-subtle text-info" style="font-size:0.68rem;">Trail ${t.trailing_tp_pct}%</span>`
+            : '';
+
+        const actionBtn = isActive
+            ? (t.status === 'PENDING'
+                ? `<button type="button" class="ios-btn-secondary ios-btn-sm px-3 text-danger fw-semibold" onclick="cancelSmartTrade(${t.id})">ยกเลิก Limit</button>`
+                : `<button type="button" class="ios-btn-secondary ios-btn-sm px-3 text-danger fw-semibold" onclick="closeSmartTrade(${t.id})"><i class="fas fa-xmark me-1"></i>ปิดออเดอร์ (Market)</button>`)
+            : `<span class="ios-pill bg-body-secondary text-secondary" style="font-size:0.7rem;">${esc(t.status)}</span>`;
+
+        return `
+            <div class="st-trade-card">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2 min-w-0">
+                        <span class="fw-bold">${esc(t.symbol)}</span>
+                        <span class="ios-pill ${t.is_paper ? 'bg-info-subtle text-info' : 'bg-primary-subtle text-primary'}" style="font-size:0.66rem;">${t.is_paper ? 'PAPER' : 'LIVE'}</span>
+                        <span class="ios-pill ${t.status === 'ACTIVE' ? 'ios-badge-low' : 'ios-badge-medium'}" style="font-size:0.66rem;">${esc(t.status)}</span>
+                        ${beBadge}${trailBadge}
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="text-end tabular-nums">
+                            <div class="fw-bold ${pnlCls}">${pnl >= 0 ? '+' : ''}${fmtThb(pnl)}</div>
+                            ${isActive ? `<div class="${pnlCls}" style="font-size:0.72rem;">${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%</div>` : ''}
+                        </div>
+                        ${actionBtn}
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-3 small text-secondary tabular-nums mb-2" style="font-size:0.76rem;">
+                    <span>ทุน: <strong class="text-body">${fmtThb(t.amount_thb)}</strong></span>
+                    <span>เข้า: <strong class="text-body">${fmtPrice(t.filled_entry_price || t.entry_price)}</strong></span>
+                    ${t.current_price ? `<span>สด: <strong class="text-body">${fmtPrice(t.current_price)}</strong></span>` : ''}
+                    ${t.sl_price ? `<span class="text-danger">SL: ${fmtPrice(t.sl_price)}</span>` : ''}
+                    <span>${esc(t.created_at || '')}</span>
+                </div>
+                ${tpPills ? `<div class="d-flex flex-wrap gap-1">${tpPills}</div>` : ''}
+                ${t.note ? `<div class="text-secondary mt-1" style="font-size:0.74rem;"><i class="far fa-note-sticky me-1"></i>${esc(t.note)}</div>` : ''}
+            </div>
+        `;
+    }
+
+    function renderLists(active, history, summary) {
+        const aList = document.getElementById('stActiveList');
+        const hList = document.getElementById('stHistoryList');
+        document.getElementById('stTabActiveCnt').textContent = String(active.length);
+        document.getElementById('stTabHistCnt').textContent = String(history.length);
+
+        aList.innerHTML = active.length
+            ? active.map((t) => renderTradeCard(t, true)).join('')
+            : '<div class="text-center text-secondary py-4 small">ยังไม่มี SmartTrade ที่เปิดอยู่ — สร้างออเดอร์แรกด้านบนได้เลย</div>';
+
+        hList.innerHTML = history.length
+            ? history.map((t) => renderTradeCard(t, false)).join('')
+            : '<div class="text-center text-secondary py-4 small">ยังไม่มีประวัติ SmartTrade ที่ปิดแล้ว</div>';
+
+        if (summary) {
+            document.getElementById('stKpiActive').textContent = String(summary.active_count || 0);
+            document.getElementById('stKpiPending').textContent = `รอแมตช์ Limit: ${summary.pending_count || 0}`;
+            const un = Number(summary.unrealized_pnl_thb || 0);
+            const re = Number(summary.realized_pnl_thb || 0);
+            const unEl = document.getElementById('stKpiUnrealized');
+            const reEl = document.getElementById('stKpiRealized');
+            unEl.textContent = `${un >= 0 ? '+' : ''}${fmtThb(un)}`;
+            unEl.className = `fw-bold fs-4 tabular-nums ${un >= 0 ? 'text-success' : 'text-danger'}`;
+            reEl.textContent = `${re >= 0 ? '+' : ''}${fmtThb(re)}`;
+            reEl.className = `fw-bold fs-4 tabular-nums ${re >= 0 ? 'text-success' : 'text-danger'}`;
+            if (currentPaperMode && typeof summary.paper_thb === 'number') {
+                document.getElementById('stKpiBalance').textContent = fmtThb(summary.paper_thb);
+            }
+        }
+    }
+
+    window.refreshSmartTrades = async function (showMsg) {
+        try {
+            const data = await apiCall('/api/smart-trade/list', { silent: !showMsg });
+            if (data && data.ok) {
+                renderLists(data.active || [], data.history || [], data.summary);
+                document.getElementById('stLastSync').textContent = 'อัปเดตล่าสุด ' + new Date().toLocaleTimeString('th-TH');
+                if (showMsg) toast('อัปเดตข้อมูล SmartTrade แล้ว', 'success');
+            }
+        } catch (e) {}
+    };
+
+    window.closeSmartTrade = async function (id) {
+        const ok = (window.IOSUI && typeof window.IOSUI.confirm === 'function')
+            ? await window.IOSUI.confirm('ปิด SmartTrade ทันที', 'ต้องการขายเหรียญที่เหลือในราคาตลาด (Market) ทันทีใช่หรือไม่?', null, { danger: true, confirmText: 'ปิดออเดอร์' })
+            : true;
+        if (!ok) return;
+        const data = await apiCall(`/api/smart-trade/${id}/close`, { method: 'POST', body: {} });
+        if (data && data.ok) {
+            toast('ปิด SmartTrade เรียบร้อยแล้ว!', 'success');
+            refreshSmartTrades(false);
+        }
+    };
+
+    window.cancelSmartTrade = async function (id) {
+        const ok = (window.IOSUI && typeof window.IOSUI.confirm === 'function')
+            ? await window.IOSUI.confirm('ยกเลิกออเดอร์ Limit', 'ต้องการยกเลิกคำสั่งรอซื้อ (Limit) นี้ใช่หรือไม่?', null, { danger: true, confirmText: 'ยกเลิก' })
+            : true;
+        if (!ok) return;
+        const data = await apiCall(`/api/smart-trade/${id}/cancel`, { method: 'POST', body: {} });
+        if (data && data.ok) {
+            toast('ยกเลิกออเดอร์ Limit เรียบร้อยแล้ว', 'info');
+            refreshSmartTrades(false);
+        }
+    };
+
+    document.getElementById('smartTradeForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById('btnOpenSmartTrade');
+        const tps = collectTpTargets();
+        const volSum = tps.reduce((a, t) => a + t.volume_pct, 0);
+        if (volSum > 100) {
+            toast('ผลรวมสัดส่วนขาย TP1–TP3 ต้องไม่เกิน 100%', 'warning');
+            return;
+        }
+        const payload = {
+            symbol: getSelectedSymbol(),
+            amount_thb: parseFloat(document.getElementById('stAmountThb').value || '0'),
+            entry_type: currentEntryType,
+            entry_price: currentEntryType === 'LIMIT' ? parseFloat(document.getElementById('stEntryPrice').value || '0') : 0,
+            is_paper: currentPaperMode,
+            tp_targets: tps,
+            trailing_tp_pct: parseFloat(document.getElementById('stTrailingTp').value || '0'),
+            sl_pct: parseFloat(document.getElementById('stSlPct').value || '0'),
+            move_sl_to_breakeven: document.getElementById('stMoveBe').checked,
+            note: (document.getElementById('stNote').value || '').trim()
+        };
+        if (payload.amount_thb < 10) {
+            toast('ยอดลงทุนขั้นต่ำ 10 บาท', 'warning');
+            return;
+        }
+        btn.disabled = true;
+        try {
+            const data = await apiCall('/api/smart-trade/create', { method: 'POST', body: payload });
+            if (data && data.ok) {
+                toast(`เปิด SmartTrade ${payload.symbol} เรียบร้อยแล้ว!`, 'success');
+                document.getElementById('stNote').value = '';
+                refreshSmartTrades(false);
+            }
+        } finally {
+            btn.disabled = false;
+        }
+    });
+
+    // Live listeners
+    ['stAmountThb', 'stEntryPrice', 'stTp1Pct', 'stTp1Vol', 'stTp2Pct', 'stTp2Vol', 'stTp3Pct', 'stTp3Vol', 'stSlPct'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', updateRiskRewardAndTargets);
+    });
+    document.getElementById('stSymbol').addEventListener('change', () => {
+        document.getElementById('stEntryPrice').value = '';
+        loadStChart();
+    });
+    window.addEventListener('themechange', () => {
+        if (lastOhlcData) renderStChart(lastOhlcData);
+    });
+
+    document.addEventListener('DOMContentLoaded', () => {
+        renderLists(INITIAL_ACTIVE, INITIAL_HISTORY, null);
+        loadStChart();
+        refreshSmartTrades(false);
+        setInterval(() => refreshSmartTrades(false), 20000);
+    });
+})();
+</script>
+{% endblock %}

@@ -383,7 +383,16 @@
             'notif.title': 'การแจ้งเตือน',
             'notif.loading': 'กำลังโหลด...',
             'notif.empty': 'ยังไม่มีการแจ้งเตือน',
-            'settings.clear_keys': 'ลบ / ตัดการเชื่อมต่อ API Key'
+            'settings.clear_keys': 'ลบ / ตัดการเชื่อมต่อ API Key',
+            'nav.smart_trade': 'SmartTrade',
+            'smart.title': 'SmartTrade Terminal',
+            'smart.subtitle': 'ตั้งจุดเข้า Split TP 3 ขั้น, Trailing Take Profit และ Stop-Loss อัตโนมัติแบบ 3Commas',
+            'smart.open_btn': 'เปิด SmartTrade',
+            'smart.ai_suggest': 'Groq AI แนะนำจุดเข้า + TP/SL',
+            'smart.active_title': 'SmartTrade ที่กำลังเปิดอยู่',
+            'smart.history_title': 'ประวัติ SmartTrade',
+            'smart.breakeven': 'เลื่อน SL ไปจุดคุ้มทุนหลังชน TP1',
+            'smart.close_market': 'ปิดออเดอร์ (Market)'
         },
 
         en: {
@@ -761,7 +770,16 @@
             'notif.title': 'Notifications',
             'notif.loading': 'Loading...',
             'notif.empty': 'No notifications yet',
-            'settings.clear_keys': 'Disconnect / Clear API Keys'
+            'settings.clear_keys': 'Disconnect / Clear API Keys',
+            'nav.smart_trade': 'SmartTrade',
+            'smart.title': 'SmartTrade Terminal',
+            'smart.subtitle': 'Multi-step Split TP1/TP2/TP3, Trailing Take Profit & Breakeven Stop-Loss',
+            'smart.open_btn': 'Create SmartTrade',
+            'smart.ai_suggest': 'Groq AI Entry + TP/SL',
+            'smart.active_title': 'Active SmartTrades',
+            'smart.history_title': 'SmartTrade History',
+            'smart.breakeven': 'Move SL to Breakeven after TP1',
+            'smart.close_market': 'Close at Market'
         }
     };
 

@@ -76,6 +76,10 @@ TRADE_SETTINGS_COLUMNS = {
     'wallet_id': ('INTEGER', 'INT'),
     'max_allocation_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
     'used_allocation_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'safety_order_count': ('INTEGER DEFAULT 0', 'INT DEFAULT 0'),
+    'safety_order_step_pct': ('FLOAT DEFAULT 2.0', 'DOUBLE DEFAULT 2.0'),
+    'safety_order_volume_scale': ('FLOAT DEFAULT 1.5', 'DOUBLE DEFAULT 1.5'),
+    'safety_orders_filled': ('INTEGER DEFAULT 0', 'INT DEFAULT 0'),
     'next_run_time': ('DATETIME', 'DATETIME'),
     'last_run': ('DATETIME', 'DATETIME'),
 }

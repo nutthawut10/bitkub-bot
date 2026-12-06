@@ -153,5 +153,17 @@ def run_scheduler(app=None):
         coalesce=True,
         replace_existing=True,
     )
+
+    from app.smart_trade import evaluate_smart_trades_cycle
+    scheduler.add_job(
+        func=evaluate_smart_trades_cycle,
+        args=[flask_app],
+        trigger='interval',
+        minutes=1,
+        id='smart_trade_evaluator',
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
     scheduler.start()
     return scheduler
