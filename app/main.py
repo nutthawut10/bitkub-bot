@@ -1,5 +1,6 @@
 import json
 import math
+import os
 import traceback
 from datetime import datetime, timedelta
 
@@ -22,6 +23,21 @@ from app.bitkub_client import BitkubClient
 bp = Blueprint('main', __name__)
 
 
+def _compute_asset_version() -> str:
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    mtimes = []
+    for rel in ('static/css/modern.css', 'static/js/app.js', 'static/js/i18n.js'):
+        p = os.path.join(base_dir, rel)
+        try:
+            mtimes.append(int(os.path.getmtime(p)))
+        except OSError:
+            pass
+    return str(max(mtimes)) if mtimes else '20261206'
+
+
+_ASSET_VER = _compute_asset_version()
+
+
 @bp.app_context_processor
 def inject_social_globals():
     unread = 0
@@ -31,7 +47,7 @@ def inject_social_globals():
             unread = SocialNotification.query.filter_by(user_id=current_user.id, is_read=False).count()
     except Exception:
         unread = 0
-    return {'social_unread_count': unread}
+    return {'social_unread_count': unread, 'asset_ver': _ASSET_VER}
 
 DEFAULT_SYMBOLS = [
     'BTC_THB', 'ETH_THB', 'USDT_THB', 'KUB_THB',

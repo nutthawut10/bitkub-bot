@@ -74,7 +74,7 @@
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-    <link href="{{ url_for('static', filename='css/modern.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/modern.css') }}?v={{ asset_ver|default('20261206') }}" rel="stylesheet">
 
     <script>
         (function () {
@@ -511,8 +511,8 @@
     </nav>
 
     <!-- Mobile iOS Frosted Glass More Bottom Sheet Drawer -->
-    <div class="ios-more-backdrop" id="iosMoreBackdrop" data-close-more-sheet></div>
-    <div class="ios-more-sheet" id="iosMoreSheet" role="dialog" aria-modal="true" aria-label="All Menus" aria-hidden="true">
+    <div class="ios-more-backdrop d-lg-none" id="iosMoreBackdrop" data-close-more-sheet></div>
+    <div class="ios-more-sheet d-lg-none" id="iosMoreSheet" role="dialog" aria-modal="true" aria-label="All Menus" aria-hidden="true">
         <div class="ios-more-handle" data-close-more-sheet></div>
 
         <div class="d-flex align-items-center justify-content-between mb-3">
@@ -574,7 +574,7 @@
         <!-- 2-Column Grid of All Remaining Pages -->
         <div class="ios-more-grid mb-3">
             <a href="{{ url_for('simulation.simulation_page') }}" class="ios-more-tile {% if endpoint == 'simulation.simulation_page' %}active{% endif %}">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M9 3h6"></path>
                     <path d="M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"></path>
                     <path d="M8 15h8"></path>
@@ -583,7 +583,7 @@
             </a>
 
             <a href="{{ url_for('octobot.octobot_hub') }}" class="ios-more-tile {% if endpoint == 'octobot.octobot_hub' %}active{% endif %}">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="3"></circle>
                     <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
                 </svg>
@@ -591,7 +591,7 @@
             </a>
 
             <a href="{{ url_for('main.settings') }}" class="ios-more-tile {% if endpoint == 'main.settings' %}active{% endif %}">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="3"></circle>
                     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
                 </svg>
@@ -599,14 +599,14 @@
             </a>
 
             <a href="/pricing" class="ios-more-tile {% if req_path.startswith('/pricing') %}active{% endif %}">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
                 </svg>
                 <span data-i18n="nav.pricing">แพ็กเกจ</span>
             </a>
 
             <a href="/contact" class="ios-more-tile {% if req_path.startswith('/contact') %}active{% endif %}">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
                 </svg>
                 <span data-i18n="nav.contact">ติดต่อเรา</span>
@@ -614,7 +614,7 @@
 
             {% if user_is_admin %}
             <a href="/admin" class="ios-more-tile {% if req_path.startswith('/admin') %}active{% endif %}">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                 </svg>
                 <span data-i18n="nav.admin">แอดมิน</span>
@@ -666,11 +666,11 @@
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
-    <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/coin_picker.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/strategy_guide.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/backtest_modal.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/i18n.js') }}?v={{ asset_ver|default('20261206') }}"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}?v={{ asset_ver|default('20261206') }}"></script>
+    <script src="{{ url_for('static', filename='js/coin_picker.js') }}?v={{ asset_ver|default('20261206') }}"></script>
+    <script src="{{ url_for('static', filename='js/strategy_guide.js') }}?v={{ asset_ver|default('20261206') }}"></script>
+    <script src="{{ url_for('static', filename='js/backtest_modal.js') }}?v={{ asset_ver|default('20261206') }}"></script>
 
     {% block scripts %}{% endblock %}
 </body>
