@@ -12,6 +12,8 @@ from app.models import (
     PaymentOrder,
     ContactMessage,
     PlatformSetting,
+    ContentReport,
+    SocialPost,
     get_platform_setting,
     set_platform_setting,
 )
@@ -74,6 +76,13 @@ def index():
 
     user_map = {u.id: u.username for u in users}
 
+    reports = ContentReport.query.order_by(ContentReport.created_at.desc()).limit(100).all()
+    post_ids = [r.target_id for r in reports if (r.target_type or '').strip().upper() == 'POST' and r.target_id]
+    report_posts = {}
+    if post_ids:
+        for p in SocialPost.query.filter(SocialPost.id.in_(post_ids)).all():
+            report_posts[p.id] = p
+
     return render_template(
         'admin.html',
         stats=stats,
@@ -82,8 +91,30 @@ def index():
         bot_counts=bot_counts,
         orders=orders,
         messages=messages,
+        reports=reports,
+        report_posts=report_posts,
         platform_cfg=platform_cfg,
     )
+
+
+@bp.route('/reports/<int:report_id>/resolve', methods=['POST'])
+@admin_required
+def resolve_report(report_id):
+    report = ContentReport.query.get_or_404(report_id)
+    action = (request.form.get('action') or 'dismiss').strip().lower()
+    if action == 'delete_post':
+        if (report.target_type or '').strip().upper() == 'POST' and report.target_id:
+            post = SocialPost.query.get(report.target_id)
+            if post:
+                db.session.delete(post)
+        report.status = 'RESOLVED'
+        db.session.commit()
+        flash(f'ลบโพสต์และปิดรายงาน #{report.id} เรียบร้อยแล้ว', 'success')
+    else:
+        report.status = 'DISMISSED'
+        db.session.commit()
+        flash(f'ยกฟ้องรายงาน #{report.id} เรียบร้อยแล้ว', 'info')
+    return redirect(url_for('admin.index'))
 
 
 @bp.route('/users/<int:user_id>/update', methods=['POST'])

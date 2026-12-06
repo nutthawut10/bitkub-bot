@@ -31,7 +31,9 @@ USER_COLUMNS = {
     'display_name': ("VARCHAR(80) DEFAULT ''", "VARCHAR(80) DEFAULT ''"),
     'bio': ("VARCHAR(280) DEFAULT ''", "VARCHAR(280) DEFAULT ''"),
     'avatar_color': ("VARCHAR(24) DEFAULT '#007AFF'", "VARCHAR(24) DEFAULT '#007AFF'"),
+    'avatar_url': ("VARCHAR(255) DEFAULT ''", "VARCHAR(255) DEFAULT ''"),
     'cover_theme': ("VARCHAR(32) DEFAULT 'ocean'", "VARCHAR(32) DEFAULT 'ocean'"),
+    'cover_url': ("VARCHAR(255) DEFAULT ''", "VARCHAR(255) DEFAULT ''"),
     'trading_style': ("VARCHAR(48) DEFAULT 'Smart DCA'", "VARCHAR(48) DEFAULT 'Smart DCA'"),
     'location': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
     'is_public_profile': ('BOOLEAN DEFAULT 1', 'TINYINT(1) DEFAULT 1'),
@@ -93,6 +95,8 @@ TRADE_HISTORY_COLUMNS = {
 
 # Columns on social_post (name -> (sqlite_def, mysql_def))
 SOCIAL_POST_COLUMNS = {
+    'image_url': ("VARCHAR(255) DEFAULT ''", "VARCHAR(255) DEFAULT ''"),
+    'is_pinned': ('BOOLEAN DEFAULT 0', 'TINYINT(1) DEFAULT 0'),
     'shared_strategy_json': ("TEXT DEFAULT ''", 'TEXT'),
     'edited_at': ('DATETIME', 'DATETIME'),
 }

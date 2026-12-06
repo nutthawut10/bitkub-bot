@@ -142,7 +142,9 @@ class User(UserMixin, db.Model):
     display_name = db.Column(db.String(80), default='')
     bio = db.Column(db.String(280), default='')
     avatar_color = db.Column(db.String(24), default='#007AFF')
+    avatar_url = db.Column(db.String(255), default='')
     cover_theme = db.Column(db.String(32), default='ocean')
+    cover_url = db.Column(db.String(255), default='')
     trading_style = db.Column(db.String(48), default='Smart DCA')
     location = db.Column(db.String(64), default='')
     is_public_profile = db.Column(db.Boolean, default=True)
@@ -438,6 +440,7 @@ class SocialPost(db.Model):
     symbol_tag = db.Column(db.String(20), default='')
     sentiment = db.Column(db.String(16), default='NEUTRAL')  # BULLISH | BEARISH | NEUTRAL
     strategy_tag = db.Column(db.String(24), default='')
+    image_url = db.Column(db.String(255), default='')
     is_pinned = db.Column(db.Boolean, default=False)
     shared_strategy_json = db.Column(db.Text, default='')
     edited_at = db.Column(db.DateTime, nullable=True)

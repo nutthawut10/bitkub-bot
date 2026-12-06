@@ -190,6 +190,66 @@
         padding: 0.7rem 0.9rem;
         margin-bottom: 0.75rem;
     }
+    .fb-avatar-ring img, .fb-avatar-sm img, .fb-avatar-xs img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: 50%;
+        display: block;
+    }
+    .fb-avatar-wrap {
+        position: relative;
+        display: inline-flex;
+        flex-shrink: 0;
+    }
+    .fb-avatar-cam-btn {
+        position: absolute;
+        right: 2px;
+        bottom: 2px;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: 2px solid var(--ios-glass-bg);
+        background: var(--ios-text);
+        color: var(--ios-glass-bg);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.72rem;
+        cursor: pointer;
+        z-index: 4;
+    }
+    .social-post-img-wrap {
+        margin-bottom: 0.75rem;
+    }
+    .social-post-img-wrap img {
+        width: 100%;
+        max-height: 440px;
+        object-fit: cover;
+        border-radius: 12px;
+        border: 1px solid var(--ios-separator);
+        cursor: zoom-in;
+        display: block;
+    }
+    .post-pinned-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.14rem 0.5rem;
+        border-radius: 999px;
+        font-size: 0.68rem;
+        font-weight: 600;
+        background: var(--ios-glass-bg-subtle);
+        border: 1px solid var(--ios-separator);
+        color: var(--ios-text-secondary);
+        margin-bottom: 0.45rem;
+    }
+    .social-autolink {
+        color: var(--ios-blue);
+        font-weight: 600;
+        text-decoration: none;
+    }
+    .social-autolink:hover { text-decoration: underline; }
     @media (max-width: 380px) {
         .social-select-compact { font-size: 0.73rem; padding: 0.3rem 0.5rem; }
         .sentiment-opt { font-size: 0.7rem; padding: 0.22rem 0.46rem; }
@@ -201,15 +261,23 @@
 <div class="container-fluid px-0 mx-auto" style="max-width: 1040px;">
     <!-- 1. Facebook-Style Profile Header Card -->
     <section class="fb-profile-bar mb-4">
-        <div id="profile-cover-banner" class="fb-cover fb-cover-{{ profile.cover_theme or 'ocean' }}">
+        <div id="profile-cover-banner"
+             class="fb-cover fb-cover-{{ profile.cover_theme or 'ocean' }}"
+             {% if profile.cover_url %}style="background-image: url('{{ profile.cover_url }}'); background-size: cover; background-position: center;"{% endif %}>
             <div class="fb-cover-actions">
                 <a href="{{ url_for('social.community') }}" class="fb-cover-pill">
                     <i class="fas fa-arrow-left"></i> ชุมชน
                 </a>
                 {% if is_own_profile %}
-                <button type="button" class="fb-cover-pill" data-bs-toggle="modal" data-bs-target="#editProfileModal">
-                    <i class="fas fa-palette"></i> ปรับแต่งปก
-                </button>
+                <div class="d-flex align-items-center gap-1">
+                    <input type="file" id="coverFileInput" accept="image/*" class="d-none">
+                    <button type="button" class="fb-cover-pill" onclick="document.getElementById('coverFileInput').click()">
+                        <i class="fas fa-camera"></i> เปลี่ยนภาพปก
+                    </button>
+                    <button type="button" id="btnRemoveCover" class="fb-cover-pill {% if not profile.cover_url %}d-none{% endif %}" onclick="removeProfileCover()" title="ลบภาพปก">
+                        <i class="fas fa-xmark"></i>
+                    </button>
+                </div>
                 {% endif %}
             </div>
         </div>
@@ -217,10 +285,22 @@
         <div class="fb-profile-body">
             <div class="fb-profile-top">
                 <div class="d-flex flex-wrap align-items-end gap-3 min-w-0">
-                    <div id="profile-avatar-ring"
-                         class="fb-avatar-ring"
-                         style="background: {{ profile.avatar_color }};">
-                        {{ profile.avatar_initials }}
+                    <div class="fb-avatar-wrap">
+                        <div id="profile-avatar-ring"
+                             class="fb-avatar-ring"
+                             style="background: {{ profile.avatar_color }};">
+                            {% if profile.avatar_url %}
+                            <img src="{{ profile.avatar_url }}" alt="{{ profile.public_name }}">
+                            {% else %}
+                            {{ profile.avatar_initials }}
+                            {% endif %}
+                        </div>
+                        {% if is_own_profile %}
+                        <input type="file" id="avatarFileInput" accept="image/*" class="d-none">
+                        <button type="button" class="fb-avatar-cam-btn" onclick="document.getElementById('avatarFileInput').click()" title="เปลี่ยนรูปโปรไฟล์" aria-label="เปลี่ยนรูปโปรไฟล์">
+                            <i class="fas fa-camera"></i>
+                        </button>
+                        {% endif %}
                     </div>
                     <div class="min-w-0 pt-1">
                         <div class="d-flex flex-wrap align-items-center gap-2">
@@ -392,12 +472,15 @@
             {% if posts %}
                 {% for post in posts %}
                 <article class="social-post-card" data-post-id="{{ post.id }}">
+                    <div class="js-pinned-wrap {% if not post.is_pinned %}d-none{% endif %}">
+                        <span class="post-pinned-badge"><i class="fas fa-thumbtack"></i> ปักหมุด</span>
+                    </div>
                     <div class="social-post-header">
                         <div class="d-flex align-items-center gap-2 min-w-0">
                             <a href="{{ post.author.profile_url }}"
                                class="fb-avatar-sm js-timeline-author-avatar"
                                style="background: {{ post.author.avatar_color }};">
-                                {{ post.author.avatar_initials }}
+                                {% if post.author.avatar_url %}<img src="{{ post.author.avatar_url }}" alt="{{ post.author.public_name }}">{% else %}{{ post.author.avatar_initials }}{% endif %}
                             </a>
                             <div class="min-w-0">
                                 <div class="d-flex flex-wrap align-items-center gap-1">
@@ -421,6 +504,11 @@
 
                         {% if post.can_edit or post.can_delete %}
                         <div class="d-flex align-items-center gap-1">
+                            {% if is_own_profile %}
+                            <button type="button" class="btn btn-sm btn-link p-1 js-pin-post {{ 'text-primary' if post.is_pinned else 'text-secondary' }}" data-post-id="{{ post.id }}" title="{{ 'เลิกปักหมุด' if post.is_pinned else 'ปักหมุดโพสต์' }}" aria-label="ปักหมุดโพสต์">
+                                <i class="fas fa-thumbtack"></i>
+                            </button>
+                            {% endif %}
                             {% if post.can_edit %}
                             <button type="button" class="btn btn-sm btn-link text-secondary p-1 js-edit-post" data-post-id="{{ post.id }}" title="แก้ไขโพสต์" aria-label="แก้ไขโพสต์">
                                 <i class="fas fa-pen"></i>
@@ -456,6 +544,12 @@
                     {% endif %}
 
                     <div class="social-post-body js-post-content">{{ post.content }}</div>
+
+                    {% if post.image_url %}
+                    <div class="social-post-img-wrap">
+                        <img src="{{ post.image_url }}" alt="รูปประกอบโพสต์" loading="lazy" class="js-lightbox-img">
+                    </div>
+                    {% endif %}
 
                     {% if post.shared_strategy %}
                     <div class="shared-strategy-card d-flex flex-wrap align-items-center justify-content-between gap-2">
@@ -513,6 +607,9 @@
                         </div>
 
                         <div class="d-flex align-items-center gap-1">
+                            <button type="button" class="reaction-pill js-share-post" data-post-id="{{ post.id }}" title="คัดลอกลิงก์โพสต์" aria-label="คัดลอกลิงก์">
+                                <i class="fas fa-link"></i>
+                            </button>
                             {% if not is_guest %}
                             <button type="button"
                                     class="reaction-pill js-bookmark-post {% if post.bookmarked %}active{% endif %}"
@@ -541,7 +638,7 @@
                                 <a href="{{ c.author.profile_url }}"
                                    class="fb-avatar-xs"
                                    style="background: {{ c.author.avatar_color }};">
-                                    {{ c.author.avatar_initials }}
+                                    {% if c.author.avatar_url %}<img src="{{ c.author.avatar_url }}" alt="{{ c.author.public_name }}">{% else %}{{ c.author.avatar_initials }}{% endif %}
                                 </a>
                                 <div class="comment-bubble flex-grow-1">
                                     <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
@@ -550,6 +647,9 @@
                                                 {{ c.author.public_name }}
                                             </a>
                                             <span class="text-secondary" style="font-size: 0.68rem;">{{ c.time_ago }}</span>
+                                            {% if not is_guest %}
+                                            <button type="button" class="btn btn-link p-0 text-secondary text-decoration-none js-reply-comment" data-post-id="{{ post.id }}" data-username="{{ c.author.username }}" style="font-size: 0.68rem;">ตอบกลับ</button>
+                                            {% endif %}
                                         </div>
                                         {% if c.can_delete %}
                                         <button type="button"
@@ -598,6 +698,18 @@
             {% endif %}
         </div>
     {% endif %}
+</div>
+
+<!-- Image Lightbox Modal -->
+<div class="modal fade" id="socialLightboxModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content bg-transparent border-0 shadow-none">
+            <div class="text-end mb-2">
+                <button type="button" class="btn btn-sm btn-dark rounded-circle" data-bs-dismiss="modal" aria-label="Close"><i class="fas fa-xmark"></i></button>
+            </div>
+            <img id="socialLightboxImg" src="" alt="Preview" class="img-fluid rounded-4" style="max-height: 82vh; object-fit: contain; margin: 0 auto;">
+        </div>
+    </div>
 </div>
 
 <!-- Followers / Following Connections Modal -->
@@ -1247,6 +1359,71 @@
             return;
         }
 
+        const pinBtn = e.target.closest('.js-pin-post');
+        if (pinBtn) {
+            const postId = pinBtn.dataset.postId;
+            pinBtn.disabled = true;
+            try {
+                const data = await apiPost(`/api/social/posts/${postId}/pin`, {});
+                document.querySelectorAll('.js-pin-post').forEach((b) => {
+                    b.classList.remove('text-primary');
+                    b.classList.add('text-secondary');
+                });
+                document.querySelectorAll('.js-pinned-wrap').forEach((w) => w.classList.add('d-none'));
+                if (data.is_pinned) {
+                    pinBtn.classList.remove('text-secondary');
+                    pinBtn.classList.add('text-primary');
+                    const card = pinBtn.closest('.social-post-card');
+                    const pw = card ? card.querySelector('.js-pinned-wrap') : null;
+                    if (pw) pw.classList.remove('d-none');
+                    showNotice('ปักหมุดโพสต์เรียบร้อยแล้ว', 'success');
+                } else {
+                    showNotice('เลิกปักหมุดโพสต์แล้ว', 'info');
+                }
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            } finally {
+                pinBtn.disabled = false;
+            }
+            return;
+        }
+
+        const shareBtn = e.target.closest('.js-share-post');
+        if (shareBtn) {
+            const postId = shareBtn.dataset.postId;
+            const url = `${window.location.origin}/community?post=${postId}`;
+            if (navigator.clipboard) navigator.clipboard.writeText(url);
+            showNotice('คัดลอกลิงก์โพสต์แล้ว', 'success');
+            return;
+        }
+
+        const replyBtn = e.target.closest('.js-reply-comment');
+        if (replyBtn) {
+            const postId = replyBtn.dataset.postId;
+            const uname = replyBtn.dataset.username || '';
+            const wrap = document.getElementById(`comments-wrap-${postId}`);
+            if (wrap) {
+                wrap.classList.remove('d-none');
+                const inp = wrap.querySelector('.social-comment-input');
+                if (inp) {
+                    inp.value = `@${uname} `;
+                    inp.focus();
+                }
+            }
+            return;
+        }
+
+        const lbImg = e.target.closest('.js-lightbox-img');
+        if (lbImg) {
+            const target = document.getElementById('socialLightboxImg');
+            if (target) target.src = lbImg.src;
+            const modalEl = document.getElementById('socialLightboxModal');
+            if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+                window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            }
+            return;
+        }
+
         const toggleCommentsBtn = e.target.closest('.js-toggle-comments');
         if (toggleCommentsBtn) {
             const postId = toggleCommentsBtn.dataset.postId;
@@ -1331,6 +1508,110 @@
             submitBtn.disabled = false;
         }
     });
+    // Avatar & Cover Photo Upload Handlers + Auto-Link $COIN / @user
+    function linkifyText(raw) {
+        let html = escapeHtml(raw);
+        html = html.replace(/(^|\s)([#$]([A-Za-z0-9_]{2,20}))/g, (m, sp, full, coin) =>
+            `${sp}<a href="/community?q=${encodeURIComponent(coin.toUpperCase())}" class="social-autolink">${full}</a>`
+        );
+        html = html.replace(/(^|\s)(@([A-Za-z0-9_.-]{3,64}))/g, (m, sp, full, uname) =>
+            `${sp}<a href="/u/${encodeURIComponent(uname)}" class="social-autolink">${full}</a>`
+        );
+        return html;
+    }
+
+    document.querySelectorAll('.js-post-content').forEach((el) => {
+        el.innerHTML = linkifyText(el.textContent || '');
+    });
+
+    const avatarInput = document.getElementById('avatarFileInput');
+    if (avatarInput) {
+        avatarInput.addEventListener('change', async () => {
+            const file = avatarInput.files && avatarInput.files[0];
+            if (!file) return;
+            const fd = new FormData();
+            fd.append('file', file);
+            try {
+                const res = await fetch('/api/social/profile/avatar', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'X-CSRFToken': CSRF_TOKEN },
+                    body: fd
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || 'อัปโหลดรูปโปรไฟล์ไม่สำเร็จ');
+                const url = data.avatar_url;
+                const ring = document.getElementById('profile-avatar-ring');
+                if (ring) ring.innerHTML = `<img src="${escapeHtml(url)}" alt="Avatar">`;
+                const compAv = document.getElementById('composer-avatar-sm');
+                if (compAv) compAv.innerHTML = `<img src="${escapeHtml(url)}" alt="Avatar">`;
+                document.querySelectorAll('.js-timeline-author-avatar').forEach((el) => {
+                    el.innerHTML = `<img src="${escapeHtml(url)}" alt="Avatar">`;
+                });
+                if (typeof window.updateGlobalAvatars === 'function') window.updateGlobalAvatars(url);
+                showNotice('อัปเดตรูปโปรไฟล์เรียบร้อยแล้ว', 'success');
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            } finally {
+                avatarInput.value = '';
+            }
+        });
+    }
+
+    const coverInput = document.getElementById('coverFileInput');
+    if (coverInput) {
+        coverInput.addEventListener('change', async () => {
+            const file = coverInput.files && coverInput.files[0];
+            if (!file) return;
+            const fd = new FormData();
+            fd.append('file', file);
+            try {
+                const res = await fetch('/api/social/profile/cover', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'X-CSRFToken': CSRF_TOKEN },
+                    body: fd
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || 'อัปโหลดภาพปกไม่สำเร็จ');
+                const banner = document.getElementById('profile-cover-banner');
+                if (banner) {
+                    banner.style.backgroundImage = `url('${data.cover_url}')`;
+                    banner.style.backgroundSize = 'cover';
+                    banner.style.backgroundPosition = 'center';
+                }
+                const remBtn = document.getElementById('btnRemoveCover');
+                if (remBtn) remBtn.classList.remove('d-none');
+                showNotice('อัปเดตภาพปกเรียบร้อยแล้ว', 'success');
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            } finally {
+                coverInput.value = '';
+            }
+        });
+    }
+
+    window.removeProfileCover = async function () {
+        const fd = new FormData();
+        fd.append('remove', '1');
+        try {
+            const res = await fetch('/api/social/profile/cover', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'X-CSRFToken': CSRF_TOKEN },
+                body: fd
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'ลบภาพปกไม่สำเร็จ');
+            const banner = document.getElementById('profile-cover-banner');
+            if (banner) banner.style.backgroundImage = '';
+            const remBtn = document.getElementById('btnRemoveCover');
+            if (remBtn) remBtn.classList.add('d-none');
+            showNotice('ลบภาพปกแล้ว', 'info');
+        } catch (err) {
+            showNotice(err.message, 'danger');
+        }
+    };
 })();
 </script>
 {% endblock %}

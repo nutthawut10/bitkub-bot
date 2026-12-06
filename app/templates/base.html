@@ -98,7 +98,8 @@
     {% set user_plan = (current_user.plan if current_user.is_authenticated and current_user.plan is defined and current_user.plan else 'TRIAL') %}
     {% set user_days = (current_user.plan_days_left if current_user.is_authenticated and current_user.plan_days_left is defined else 0) %}
     {% set user_display_name = (current_user.display_name if current_user.is_authenticated and current_user.display_name is defined and current_user.display_name else (current_user.username if current_user.is_authenticated else '')) %}
-    {% set user_avatar_color = (current_user.avatar_color if current_user.is_authenticated and current_user.avatar_color is defined and current_user.avatar_color else '#0071e3') %}
+    {% set user_avatar_color = (current_user.avatar_color if current_user.is_authenticated and current_user.avatar_color is defined and current_user.avatar_color else '#1652F0') %}
+    {% set user_avatar_url = (current_user.avatar_url if current_user.is_authenticated and current_user.avatar_url is defined and current_user.avatar_url else '') %}
     {% set user_initials = (user_display_name[:2]|upper if user_display_name else 'U') %}
 
     {% set default_page_title = (
@@ -208,7 +209,10 @@
                     </div>
 
                     <a href="/profile" class="user-pill" title="โปรไฟล์ของฉัน">
-                        <span class="user-avatar-dot" style="background: {{ user_avatar_color }};">{{ user_initials }}</span>
+                        <span class="user-avatar-dot" style="background: {{ user_avatar_color }}; overflow: hidden; padding: 0;">
+                            <img src="{{ user_avatar_url }}" alt="{{ user_display_name }}" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
+                            <span data-user-avatar-initials style="display:{{ 'none' if user_avatar_url else 'inline' }};">{{ user_initials }}</span>
+                        </span>
                         <span class="text-truncate">{{ user_display_name }}</span>
                     </a>
                     <a class="nav-icon-btn nav-icon-btn-danger" href="{{ url_for('auth.logout') }}" data-i18n-title="nav.logout" title="ออกจากระบบ" aria-label="Logout">
@@ -278,7 +282,10 @@
                 </div>
 
                 <!-- Circular Glass Profile Avatar (36x36) -->
-                <a href="/profile" class="ios-mob-avatar-btn" style="background: {{ user_avatar_color }};" data-i18n-title="nav.my_profile" title="โปรไฟล์ของฉัน" aria-label="Profile">{{ user_initials }}</a>
+                <a href="/profile" class="ios-mob-avatar-btn" style="background: {{ user_avatar_color }}; overflow: hidden; padding: 0;" data-i18n-title="nav.my_profile" title="โปรไฟล์ของฉัน" aria-label="Profile">
+                    <img src="{{ user_avatar_url }}" alt="{{ user_display_name }}" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
+                    <span data-user-avatar-initials style="display:{{ 'none' if user_avatar_url else 'inline' }};">{{ user_initials }}</span>
+                </a>
             {% else %}
                 <div class="ios-lang-switch" role="group" aria-label="Language Switcher">
                     <button type="button" data-lang-switch="th" class="active">TH</button>
@@ -421,7 +428,10 @@
         <!-- Compact User Mini-Profile Card -->
         <div class="mt-auto pt-3">
             <a href="/profile" class="ios-sidebar-profile">
-                <span class="ios-sidebar-avatar" style="background: {{ user_avatar_color }};">{{ user_initials }}</span>
+                <span class="ios-sidebar-avatar" style="background: {{ user_avatar_color }}; overflow: hidden; padding: 0;">
+                    <img src="{{ user_avatar_url }}" alt="{{ user_display_name }}" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
+                    <span data-user-avatar-initials style="display:{{ 'none' if user_avatar_url else 'inline' }};">{{ user_initials }}</span>
+                </span>
                 <div class="min-w-0 flex-grow-1">
                     <div class="fw-semibold text-truncate" style="font-size:0.82rem;line-height:1.25;">{{ user_display_name }}</div>
                     <div class="d-flex align-items-center gap-1 mt-1">
@@ -562,7 +572,10 @@
 
         <!-- User Profile Card -->
         <a href="/profile" class="ios-sidebar-profile mb-3">
-            <span class="ios-sidebar-avatar" style="background: {{ user_avatar_color }};">{{ user_initials }}</span>
+            <span class="ios-sidebar-avatar" style="background: {{ user_avatar_color }}; overflow: hidden; padding: 0;">
+                <img src="{{ user_avatar_url }}" alt="{{ user_display_name }}" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
+                <span data-user-avatar-initials style="display:{{ 'none' if user_avatar_url else 'inline' }};">{{ user_initials }}</span>
+            </span>
             <div class="min-w-0 flex-grow-1">
                 <div class="fw-semibold text-truncate" style="font-size:0.88rem;">{{ user_display_name }}</div>
                 <div class="d-flex align-items-center gap-1 mt-1">
@@ -697,6 +710,23 @@
     <script src="{{ url_for('static', filename='js/coin_picker.js') }}?v={{ asset_ver|default('20261206') }}"></script>
     <script src="{{ url_for('static', filename='js/strategy_guide.js') }}?v={{ asset_ver|default('20261206') }}"></script>
     <script src="{{ url_for('static', filename='js/backtest_modal.js') }}?v={{ asset_ver|default('20261206') }}"></script>
+    <script>
+        window.updateGlobalAvatars = function (avatarUrl) {
+            var url = (avatarUrl || '').trim();
+            document.querySelectorAll('[data-user-avatar-img]').forEach(function (img) {
+                if (url) {
+                    img.src = url + (url.indexOf('?') === -1 ? '?t=' + Date.now() : '');
+                    img.style.display = 'block';
+                } else {
+                    img.removeAttribute('src');
+                    img.style.display = 'none';
+                }
+            });
+            document.querySelectorAll('[data-user-avatar-initials]').forEach(function (sp) {
+                sp.style.display = url ? 'none' : 'inline';
+            });
+        };
+    </script>
 
     {% block scripts %}{% endblock %}
 </body>

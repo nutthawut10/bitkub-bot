@@ -178,6 +178,57 @@
         padding: 0.7rem 0.9rem;
         margin-bottom: 0.75rem;
     }
+    .fb-avatar-sm img, .fb-avatar-xs img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: 50%;
+        display: block;
+    }
+    .social-post-img-wrap { margin-bottom: 0.75rem; }
+    .social-post-img-wrap img {
+        width: 100%;
+        max-height: 440px;
+        object-fit: cover;
+        border-radius: 12px;
+        border: 1px solid var(--ios-separator);
+        cursor: zoom-in;
+        display: block;
+    }
+    .composer-img-preview {
+        position: relative;
+        display: inline-block;
+        margin-top: 0.55rem;
+    }
+    .composer-img-preview img {
+        max-height: 140px;
+        border-radius: 10px;
+        border: 1px solid var(--ios-separator);
+        display: block;
+    }
+    .composer-img-remove {
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        border: none;
+        background: rgba(15, 23, 42, 0.72);
+        color: #fff;
+        font-size: 0.7rem;
+        cursor: pointer;
+    }
+    .social-post-card.highlight-post {
+        border-color: var(--ios-blue);
+        box-shadow: 0 0 0 2px rgba(var(--bs-primary-rgb), 0.16);
+    }
+    .social-autolink {
+        color: var(--ios-blue);
+        font-weight: 600;
+        text-decoration: none;
+    }
+    .social-autolink:hover { text-decoration: underline; }
     @media (max-width: 380px) {
         .social-filter-pill { padding: 0.34rem 0.66rem; font-size: 0.75rem; }
         .social-sidebar-card { padding: 0.85rem; border-radius: 15px; }
@@ -214,7 +265,7 @@
                            class="fb-avatar-sm"
                            style="background: {{ current_profile.avatar_color }};"
                            title="{{ current_profile.public_name }}">
-                            {{ current_profile.avatar_initials }}
+                            {% if current_profile.avatar_url %}<img src="{{ current_profile.avatar_url }}" alt="{{ current_profile.public_name }}">{% else %}{{ current_profile.avatar_initials }}{% endif %}
                         </a>
                         <div class="flex-grow-1 min-w-0">
                             <textarea id="composer-content"
@@ -222,6 +273,12 @@
                                       rows="3"
                                       maxlength="2000"
                                       placeholder="แชร์ไอเดียเทรด กลยุทธ์ หรือมุมมองตลาด..."></textarea>
+                            <div id="composer-img-preview-wrap" class="composer-img-preview d-none">
+                                <img id="composer-img-preview" src="" alt="Preview">
+                                <button type="button" class="composer-img-remove" onclick="clearComposerImage()" title="ลบรูป" aria-label="ลบรูป">
+                                    <i class="fas fa-xmark"></i>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -255,6 +312,11 @@
                                 <button type="button" class="sentiment-opt active" data-sentiment="NEUTRAL">เป็นกลาง</button>
                                 <button type="button" class="sentiment-opt" data-sentiment="BEARISH"><i class="fas fa-arrow-trend-down me-1"></i>ขาลง</button>
                             </div>
+
+                            <input type="file" id="composerImageInput" accept="image/*" class="d-none">
+                            <button type="button" id="btnAttachPostImg" class="social-select-compact" onclick="document.getElementById('composerImageInput').click()" title="แนบรูปหรือกราฟประกอบโพสต์">
+                                <i class="far fa-image me-1"></i>แนบรูป / กราฟ
+                            </button>
                         </div>
 
                         <button type="submit" id="btn-submit-post" class="ios-btn-primary ios-btn-sm px-3 fw-semibold">
@@ -324,17 +386,39 @@
                 {% endif %}
             </div>
 
+            {% if search_q and matched_users is defined and matched_users %}
+            <section class="social-sidebar-card mb-3">
+                <div class="small fw-semibold text-secondary mb-2">สมาชิกที่ตรงกับ "{{ search_q }}"</div>
+                <div class="d-flex flex-column">
+                    {% for mu in matched_users %}
+                    <div class="trader-rank-row">
+                        <div class="d-flex align-items-center gap-2 min-w-0">
+                            <a href="{{ mu.profile_url }}" class="fb-avatar-sm" style="background: {{ mu.avatar_color }};">
+                                {% if mu.avatar_url %}<img src="{{ mu.avatar_url }}" alt="{{ mu.public_name }}">{% else %}{{ mu.avatar_initials }}{% endif %}
+                            </a>
+                            <div class="min-w-0">
+                                <a href="{{ mu.profile_url }}" class="fw-semibold text-body text-decoration-none d-block text-truncate" style="font-size: 0.85rem;">{{ mu.public_name }}</a>
+                                <div class="text-secondary text-truncate" style="font-size: 0.72rem;">@{{ mu.username }} · {{ mu.trading_style }}</div>
+                            </div>
+                        </div>
+                        <a href="{{ mu.profile_url }}" class="follow-mini-btn text-decoration-none">ดูโปรไฟล์</a>
+                    </div>
+                    {% endfor %}
+                </div>
+            </section>
+            {% endif %}
+
             <!-- 3. Feed Post Cards -->
             <div id="social-feed-list" class="d-flex flex-column gap-3">
                 {% if posts %}
                     {% for post in posts %}
-                    <article class="social-post-card" id="post-{{ post.id }}" data-post-id="{{ post.id }}" data-author-id="{{ post.author.id }}">
+                    <article class="social-post-card {% if highlight_post_id is defined and highlight_post_id == post.id %}highlight-post{% endif %}" id="post-{{ post.id }}" data-post-id="{{ post.id }}" data-author-id="{{ post.author.id }}">
                         <div class="social-post-header">
                             <div class="d-flex align-items-center gap-2 min-w-0">
                                 <a href="{{ post.author.profile_url }}"
                                    class="fb-avatar-sm"
                                    style="background: {{ post.author.avatar_color }};">
-                                    {{ post.author.avatar_initials }}
+                                    {% if post.author.avatar_url %}<img src="{{ post.author.avatar_url }}" alt="{{ post.author.public_name }}">{% else %}{{ post.author.avatar_initials }}{% endif %}
                                 </a>
                                 <div class="min-w-0">
                                     <div class="d-flex flex-wrap align-items-center gap-1">
@@ -429,6 +513,12 @@
 
                         <div class="social-post-body js-post-content">{{ post.content }}</div>
 
+                        {% if post.image_url %}
+                        <div class="social-post-img-wrap">
+                            <img src="{{ post.image_url }}" alt="รูปประกอบโพสต์" loading="lazy" class="js-lightbox-img">
+                        </div>
+                        {% endif %}
+
                         {% if post.shared_strategy %}
                         <div class="shared-strategy-card d-flex flex-wrap align-items-center justify-content-between gap-2">
                             <div class="min-w-0">
@@ -486,6 +576,9 @@
                             </div>
 
                             <div class="d-flex align-items-center gap-1">
+                                <button type="button" class="reaction-pill js-share-post" data-post-id="{{ post.id }}" title="คัดลอกลิงก์โพสต์" aria-label="คัดลอกลิงก์">
+                                    <i class="fas fa-link"></i>
+                                </button>
                                 {% if not is_guest %}
                                 <button type="button"
                                         class="reaction-pill js-bookmark-post {% if post.bookmarked %}active{% endif %}"
@@ -514,7 +607,7 @@
                                     <a href="{{ c.author.profile_url }}"
                                        class="fb-avatar-xs"
                                        style="background: {{ c.author.avatar_color }};">
-                                        {{ c.author.avatar_initials }}
+                                        {% if c.author.avatar_url %}<img src="{{ c.author.avatar_url }}" alt="{{ c.author.public_name }}">{% else %}{{ c.author.avatar_initials }}{% endif %}
                                     </a>
                                     <div class="comment-bubble flex-grow-1">
                                         <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
@@ -523,6 +616,9 @@
                                                     {{ c.author.public_name }}
                                                 </a>
                                                 <span class="text-secondary" style="font-size: 0.68rem;">{{ c.time_ago }}</span>
+                                                {% if not is_guest %}
+                                                <button type="button" class="btn btn-link p-0 text-secondary text-decoration-none js-reply-comment" data-post-id="{{ post.id }}" data-username="{{ c.author.username }}" style="font-size: 0.68rem;">ตอบกลับ</button>
+                                                {% endif %}
                                             </div>
                                             {% if c.can_delete %}
                                             <button type="button"
@@ -598,7 +694,7 @@
                             <a href="{{ t.profile_url }}"
                                class="fb-avatar-sm"
                                style="background: {{ t.avatar_color }};">
-                                {{ t.avatar_initials }}
+                                {% if t.avatar_url %}<img src="{{ t.avatar_url }}" alt="{{ t.public_name }}">{% else %}{{ t.avatar_initials }}{% endif %}
                             </a>
                             <div class="min-w-0">
                                 <a href="{{ t.profile_url }}"
@@ -661,6 +757,18 @@
 </div>
 
 {% if not is_guest %}
+<!-- Image Lightbox Modal -->
+<div class="modal fade" id="socialLightboxModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content bg-transparent border-0 shadow-none">
+            <div class="text-end mb-2">
+                <button type="button" class="btn btn-sm btn-dark rounded-circle" data-bs-dismiss="modal" aria-label="Close"><i class="fas fa-xmark"></i></button>
+            </div>
+            <img id="socialLightboxImg" src="" alt="Preview" class="img-fluid rounded-4" style="max-height: 82vh; object-fit: contain; margin: 0 auto;">
+        </div>
+    </div>
+</div>
+
 <!-- Edit Post Modal -->
 <div class="modal fade" id="editPostModal" tabindex="-1" aria-labelledby="editPostModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -823,11 +931,14 @@
             ? `<button type="button" class="reaction-pill js-bookmark-post ${post.bookmarked ? 'active' : ''}" data-post-id="${post.id}" title="บันทึกโพสต์" aria-label="บันทึกโพสต์"><i class="${post.bookmarked ? 'fas' : 'far'} fa-bookmark"></i></button>`
             : '';
 
+        const avatarInner = a.avatar_url ? `<img src="${escapeHtml(a.avatar_url)}" alt="${escapeHtml(a.public_name || a.username)}">` : escapeHtml(a.avatar_initials || 'U');
+        const imgHtml = post.image_url ? `<div class="social-post-img-wrap"><img src="${escapeHtml(post.image_url)}" alt="รูปประกอบโพสต์" loading="lazy" class="js-lightbox-img"></div>` : '';
+
         return `
             <article class="social-post-card" id="post-${post.id}" data-post-id="${post.id}" data-author-id="${a.id}">
                 <div class="social-post-header">
                     <div class="d-flex align-items-center gap-2 min-w-0">
-                        <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-sm" style="background:${escapeHtml(a.avatar_color || '#007AFF')};">${escapeHtml(a.avatar_initials || 'U')}</a>
+                        <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-sm" style="background:${escapeHtml(a.avatar_color || '#007AFF')};">${avatarInner}</a>
                         <div class="min-w-0">
                             <div class="d-flex flex-wrap align-items-center gap-1">
                                 <a href="${escapeHtml(a.profile_url)}" class="fw-bold text-body text-decoration-none text-truncate" style="font-size:0.92rem;max-width:170px;">${escapeHtml(a.public_name || a.username)}</a>
@@ -840,7 +951,8 @@
                     <div class="d-flex align-items-center gap-1 flex-shrink-0">${followBtn}${menuHtml}</div>
                 </div>
                 <div class="social-post-tags">${coinTag}${renderSentimentPill(post.sentiment)}${stratTag}</div>
-                <div class="social-post-body js-post-content">${escapeHtml(post.content)}</div>
+                <div class="social-post-body js-post-content">${linkifyText(post.content)}</div>
+                ${imgHtml}
                 ${sharedCard}
                 <div class="reaction-bar">
                     <div class="d-flex flex-wrap align-items-center gap-1">
@@ -851,6 +963,7 @@
                         </span>
                     </div>
                     <div class="d-flex align-items-center gap-1">
+                        <button type="button" class="reaction-pill js-share-post" data-post-id="${post.id}" title="คัดลอกลิงก์โพสต์"><i class="fas fa-link"></i></button>
                         ${bookmarkHtml}
                         <button type="button" class="reaction-pill js-toggle-comments" data-post-id="${post.id}">
                             <i class="far fa-comment"></i>
@@ -875,6 +988,69 @@
         });
     });
 
+    let uploadedPostImageUrl = '';
+
+    function linkifyText(raw) {
+        let html = escapeHtml(raw);
+        html = html.replace(/(^|\s)([#$]([A-Za-z0-9_]{2,20}))/g, (m, sp, full, coin) =>
+            `${sp}<a href="/community?q=${encodeURIComponent(coin.toUpperCase())}" class="social-autolink">${full}</a>`
+        );
+        html = html.replace(/(^|\s)(@([A-Za-z0-9_.-]{3,64}))/g, (m, sp, full, uname) =>
+            `${sp}<a href="/u/${encodeURIComponent(uname)}" class="social-autolink">${full}</a>`
+        );
+        return html;
+    }
+
+    document.querySelectorAll('.js-post-content').forEach((el) => {
+        el.innerHTML = linkifyText(el.textContent || '');
+    });
+
+    const hiPost = document.querySelector('.social-post-card.highlight-post');
+    if (hiPost) {
+        setTimeout(() => hiPost.scrollIntoView({ behavior: 'smooth', block: 'center' }), 180);
+    }
+
+    window.clearComposerImage = function () {
+        uploadedPostImageUrl = '';
+        const wrap = document.getElementById('composer-img-preview-wrap');
+        if (wrap) wrap.classList.add('d-none');
+        const img = document.getElementById('composer-img-preview');
+        if (img) img.src = '';
+    };
+
+    const composerImgInput = document.getElementById('composerImageInput');
+    if (composerImgInput) {
+        composerImgInput.addEventListener('change', async () => {
+            const file = composerImgInput.files && composerImgInput.files[0];
+            if (!file) return;
+            const btn = document.getElementById('btnAttachPostImg');
+            if (btn) btn.disabled = true;
+            const fd = new FormData();
+            fd.append('file', file);
+            try {
+                const res = await fetch('/api/social/posts/upload-image', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'X-CSRFToken': CSRF_TOKEN },
+                    body: fd
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) throw new Error(data.error || 'อัปโหลดรูปไม่สำเร็จ');
+                uploadedPostImageUrl = data.image_url;
+                const img = document.getElementById('composer-img-preview');
+                const wrap = document.getElementById('composer-img-preview-wrap');
+                if (img) img.src = uploadedPostImageUrl;
+                if (wrap) wrap.classList.remove('d-none');
+                showNotice('แนบรูปภาพเรียบร้อยแล้ว', 'success');
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            } finally {
+                if (btn) btn.disabled = false;
+                composerImgInput.value = '';
+            }
+        });
+    }
+
     // Create post
     const composerForm = document.getElementById('social-composer-form');
     if (composerForm) {
@@ -896,6 +1072,7 @@
                     symbol_tag: document.getElementById('composer-symbol').value || '',
                     strategy_tag: document.getElementById('composer-strategy').value || '',
                     shared_strategy_id: sharedSel ? (sharedSel.value || '') : '',
+                    image_url: uploadedPostImageUrl,
                     sentiment: selectedSentiment
                 });
                 const feedList = document.getElementById('social-feed-list');
@@ -904,6 +1081,7 @@
                 feedList.insertAdjacentHTML('afterbegin', renderPostCardHtml(data.post));
                 textarea.value = '';
                 if (sharedSel) sharedSel.value = '';
+                clearComposerImage();
                 const totalPostsEl = document.getElementById('community-total-posts');
                 if (totalPostsEl) totalPostsEl.textContent = String((parseInt(totalPostsEl.textContent, 10) || 0) + 1);
                 showNotice('โพสต์เรียบร้อยแล้ว', 'success');
@@ -1135,6 +1313,42 @@
                     const inp = wrap.querySelector('.social-comment-input');
                     if (inp) inp.focus();
                 }
+            }
+            return;
+        }
+
+        const shareBtn = e.target.closest('.js-share-post');
+        if (shareBtn) {
+            const postId = shareBtn.dataset.postId;
+            const url = `${window.location.origin}/community?post=${postId}`;
+            if (navigator.clipboard) navigator.clipboard.writeText(url);
+            showNotice('คัดลอกลิงก์โพสต์แล้ว', 'success');
+            return;
+        }
+
+        const replyBtn = e.target.closest('.js-reply-comment');
+        if (replyBtn) {
+            const postId = replyBtn.dataset.postId;
+            const uname = replyBtn.dataset.username || '';
+            const wrap = document.getElementById(`comments-wrap-${postId}`);
+            if (wrap) {
+                wrap.classList.remove('d-none');
+                const inp = wrap.querySelector('.social-comment-input');
+                if (inp) {
+                    inp.value = `@${uname} `;
+                    inp.focus();
+                }
+            }
+            return;
+        }
+
+        const lbImg = e.target.closest('.js-lightbox-img');
+        if (lbImg) {
+            const target = document.getElementById('socialLightboxImg');
+            if (target) target.src = lbImg.src;
+            const modalEl = document.getElementById('socialLightboxModal');
+            if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+                window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
             }
             return;
         }

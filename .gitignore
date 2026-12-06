@@ -24,3 +24,11 @@ Thumbs.db
 .vscode/
 .idea/
 app/templates/test_write.txt
+
+# User-uploaded social images (keep .gitkeep)
+app/static/uploads/avatars/*
+!app/static/uploads/avatars/.gitkeep
+app/static/uploads/covers/*
+!app/static/uploads/covers/.gitkeep
+app/static/uploads/posts/*
+!app/static/uploads/posts/.gitkeep

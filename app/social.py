@@ -25,10 +25,14 @@ AJAX JSON APIs:
 """
 
 from datetime import datetime, timedelta, timezone
+import io
 import json
+import os
 import re
-from flask import Blueprint, jsonify, redirect, render_template, request, url_for
+import secrets
+from flask import Blueprint, current_app, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from PIL import Image, ImageOps
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, selectinload
@@ -81,7 +85,110 @@ TRADING_STYLES = [
 _HEX_COLOR_RE = re.compile(r'^#[0-9A-Fa-f]{6}$')
 _SYMBOL_TAG_RE = re.compile(r'^[A-Z0-9_]{2,20}$')
 _STRATEGY_TAG_RE = re.compile(r'^[A-Z0-9_]{2,24}$')
+_MENTION_RE = re.compile(r'(?<![A-Za-z0-9_.-])@([A-Za-z0-9_.-]{2,64})')
 _BKK_OFFSET = timedelta(hours=7)
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+_ALLOWED_UPLOAD_SUBDIRS = {'avatars', 'covers', 'posts'}
+
+
+def _uploads_root() -> str:
+    return os.path.join(current_app.root_path, 'static', 'uploads')
+
+
+def _remove_local_upload(url_path: str):
+    """Safely delete a previously uploaded image strictly under app/static/uploads/."""
+    if not url_path or not isinstance(url_path, str):
+        return
+    clean = url_path.strip()
+    if not clean.startswith('/static/uploads/') or '..' in clean:
+        return
+    rel = clean[len('/static/uploads/'):].replace('\\', '/')
+    parts = rel.split('/')
+    if len(parts) != 2 or parts[0] not in _ALLOWED_UPLOAD_SUBDIRS:
+        return
+    full = os.path.abspath(os.path.join(_uploads_root(), parts[0], parts[1]))
+    root_abs = os.path.abspath(_uploads_root())
+    if full.startswith(root_abs + os.sep) and os.path.isfile(full):
+        try:
+            os.remove(full)
+        except OSError:
+            pass
+
+
+def _save_uploaded_image(file_storage, subdir: str, max_dim: int, crop_ratio=None) -> tuple:
+    """
+    Validate, strip EXIF, resize/center-crop, and save an uploaded image safely.
+    Returns (ok: bool, url_or_error: str).
+    """
+    if subdir not in _ALLOWED_UPLOAD_SUBDIRS:
+        return False, 'Invalid upload directory'
+    if file_storage is None or not getattr(file_storage, 'filename', ''):
+        return False, 'กรุณาเลือกไฟล์รูปภาพ'
+
+    raw = file_storage.read(MAX_UPLOAD_BYTES + 1)
+    if not raw:
+        return False, 'ไฟล์รูปภาพว่างเปล่า'
+    if len(raw) > MAX_UPLOAD_BYTES:
+        return False, 'ขนาดไฟล์ต้องไม่เกิน 5 MB'
+
+    # 1. Verify genuine image via Pillow
+    try:
+        img_verify = Image.open(io.BytesIO(raw))
+        img_verify.verify()
+    except Exception:
+        return False, 'ไฟล์ไม่ใช่รูปภาพที่ถูกต้อง (รองรับ JPG, PNG, WebP)'
+
+    # 2. Reopen, apply EXIF orientation, strip metadata by converting to RGB
+    try:
+        img = Image.open(io.BytesIO(raw))
+        img = ImageOps.exif_transpose(img)
+        if img.mode in ('RGBA', 'LA') or (img.mode == 'P' and 'transparency' in img.info):
+            bg = Image.new('RGB', img.size, (255, 255, 255))
+            rgba = img.convert('RGBA')
+            bg.paste(rgba, mask=rgba.split()[3])
+            img = bg
+        else:
+            img = img.convert('RGB')
+
+        if crop_ratio:
+            target_w, target_h = crop_ratio
+            img = ImageOps.fit(img, (target_w, target_h), method=Image.Resampling.LANCZOS)
+        else:
+            img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+
+        out_dir = os.path.join(_uploads_root(), subdir)
+        os.makedirs(out_dir, exist_ok=True)
+        fname = f'{subdir[:-1]}_{secrets.token_hex(12)}.jpg'
+        out_path = os.path.join(out_dir, fname)
+        img.save(out_path, format='JPEG', quality=86, optimize=True)
+        return True, f'/static/uploads/{subdir}/{fname}'
+    except Exception:
+        return False, 'ไม่สามารถประมวลผลรูปภาพได้ กรุณาลองไฟล์อื่น'
+
+
+def _sanitize_post_image_url(raw) -> str:
+    val = str(raw or '').strip()[:255]
+    if not val:
+        return ''
+    if val.startswith('/static/uploads/posts/') and '..' not in val and '/' not in val[len('/static/uploads/posts/'):]:
+        return val
+    return ''
+
+
+def _search_matched_users(search_q: str, viewer_id=None, following_ids=None, blocked_ids=None, limit: int = 5) -> list:
+    if not search_q:
+        return []
+    like_pat = f'%{search_q}%'
+    q = (
+        User.query
+        .filter((User.is_active_account == True) | (User.is_active_account == None))  # noqa: E711, E712
+        .filter((User.is_public_profile == True) | (User.is_public_profile == None))  # noqa: E711, E712
+        .filter(or_(User.username.ilike(like_pat), User.display_name.ilike(like_pat)))
+    )
+    if blocked_ids:
+        q = q.filter(~User.id.in_(blocked_ids))
+    rows = q.order_by(User.id.asc()).limit(limit).all()
+    return [serialize_user_mini(u, viewer_id=viewer_id, following_ids=following_ids) for u in rows]
 
 
 def _utcnow() -> datetime:
@@ -260,8 +367,10 @@ def serialize_user_mini(user: User, viewer_id=None, following_ids=None, redact_p
         'display_name': (user.display_name or '').strip(),
         'public_name': user.public_name,
         'avatar_color': user.avatar_color or '#007AFF',
+        'avatar_url': (getattr(user, 'avatar_url', '') or '').strip(),
         'avatar_initials': user.avatar_initials,
         'cover_theme': user.cover_theme or 'ocean',
+        'cover_url': '' if redact_private else (getattr(user, 'cover_url', '') or '').strip(),
         'trading_style': '' if redact_private else (user.trading_style or 'Smart DCA'),
         'location': '' if redact_private else (user.location or ''),
         'bio': '' if redact_private else (user.bio or ''),
@@ -321,6 +430,7 @@ def serialize_post(post: SocialPost, viewer=None, following_ids=None, bookmarked
         'symbol_tag': post.symbol_tag or '',
         'sentiment': (post.sentiment or 'NEUTRAL').upper(),
         'strategy_tag': post.strategy_tag or '',
+        'image_url': (getattr(post, 'image_url', '') or '').strip(),
         'shared_strategy': _parse_shared_strategy(getattr(post, 'shared_strategy_json', '')),
         'is_pinned': bool(post.is_pinned),
         'is_edited': bool(edited_at),
@@ -509,6 +619,10 @@ def community():
 
     active_symbol = _sanitize_symbol_tag(request.args.get('symbol'))
     search_q = (request.args.get('q') or '').strip()[:80]
+    try:
+        highlight_post_id = int(request.args.get('post') or 0) or None
+    except ValueError:
+        highlight_post_id = None
 
     following_ids = set()
     bookmarked_ids = set()
@@ -540,6 +654,19 @@ def community():
         bookmarked_ids=bookmarked_ids,
     )
 
+    # If ?post=<id> is requested and visible but not on page 1, prepend it for highlight
+    if highlight_post_id and not any(p['id'] == highlight_post_id for p in posts):
+        hp = db.session.get(SocialPost, highlight_post_id)
+        if (
+            hp is not None
+            and _is_user_active(hp.user)
+            and not _is_profile_private_for(hp.user, viewer)
+            and hp.user_id not in blocked_ids
+        ):
+            posts.insert(0, serialize_post(hp, viewer=viewer, following_ids=following_ids, bookmarked_ids=bookmarked_ids))
+
+    matched_users = _search_matched_users(search_q, viewer_id=viewer_id, following_ids=following_ids, blocked_ids=blocked_ids, limit=5) if search_q else []
+
     trending_symbols = _build_trending_symbols(limit=6)
 
     # Community overview stats (only public active posts/members)
@@ -566,6 +693,8 @@ def community():
         active_filter=active_filter,
         active_symbol=active_symbol,
         search_q=search_q,
+        highlight_post_id=highlight_post_id,
+        matched_users=matched_users,
         top_traders=top_traders,
         trending_symbols=trending_symbols,
         popular_symbols=POPULAR_SYMBOLS,
@@ -703,6 +832,10 @@ def api_list_posts():
     active_symbol = _sanitize_symbol_tag(request.args.get('symbol'))
     search_q = (request.args.get('q') or '').strip()[:80]
     try:
+        highlight_post_id = int(request.args.get('post') or 0) or None
+    except ValueError:
+        highlight_post_id = None
+    try:
         cursor = int(request.args.get('cursor') or 0) or None
     except ValueError:
         cursor = None
@@ -734,9 +867,11 @@ def api_list_posts():
         blocked_ids=blocked_ids,
         bookmarked_ids=bookmarked_ids,
     )
+    matched_users = _search_matched_users(search_q, viewer_id=viewer_id, following_ids=following_ids, blocked_ids=blocked_ids, limit=5) if search_q else []
     return jsonify({
         'ok': True,
         'posts': posts,
+        'matched_users': matched_users,
         'next_cursor': next_cursor,
         'has_more': has_more,
     })
@@ -759,6 +894,7 @@ def api_create_post():
     if sentiment not in VALID_SENTIMENTS:
         sentiment = 'NEUTRAL'
     strategy_tag = _sanitize_strategy_tag(data.get('strategy_tag'))
+    image_url = _sanitize_post_image_url(data.get('image_url'))
     shared_strategy_json = _sanitize_shared_strategy(data.get('shared_strategy'))
 
     # Optional: attach one of current user's own bots by strategy_id
@@ -788,6 +924,7 @@ def api_create_post():
         symbol_tag=symbol_tag,
         sentiment=sentiment,
         strategy_tag=strategy_tag,
+        image_url=image_url,
         shared_strategy_json=shared_strategy_json,
         created_at=_utcnow(),
     )
@@ -845,9 +982,95 @@ def api_delete_post(post_id):
     if post.user_id != current_user.id and not current_user.is_admin:
         return jsonify({'ok': False, 'error': 'Permission denied'}), 403
 
+    old_img = getattr(post, 'image_url', '') or ''
     db.session.delete(post)
     db.session.commit()
+    if old_img:
+        _remove_local_upload(old_img)
     return jsonify({'ok': True, 'deleted_post_id': post_id})
+
+
+@bp.route('/api/social/posts/<int:post_id>/pin', methods=['POST'])
+@login_required
+def api_pin_post(post_id):
+    post = db.session.get(SocialPost, post_id)
+    if post is None:
+        return jsonify({'ok': False, 'error': 'Post not found'}), 404
+    if post.user_id != current_user.id:
+        return jsonify({'ok': False, 'error': 'Only the post owner can pin/unpin'}), 403
+
+    new_state = not bool(post.is_pinned)
+    if new_state:
+        SocialPost.query.filter(SocialPost.user_id == current_user.id, SocialPost.id != post.id, SocialPost.is_pinned == True).update({'is_pinned': False})  # noqa: E712
+    post.is_pinned = new_state
+    db.session.commit()
+    return jsonify({'ok': True, 'post_id': post.id, 'is_pinned': bool(post.is_pinned)})
+
+
+@bp.route('/api/social/profile/avatar', methods=['POST'])
+@login_required
+def api_upload_avatar():
+    if not check_rate_limit('social_avatar', str(current_user.id), limit=15, window_sec=300):
+        return jsonify({'ok': False, 'error': 'อัปโหลดถี่เกินไป กรุณารอสักครู่'}), 429
+
+    remove_flag = str(request.form.get('remove') or (request.get_json(silent=True) or {}).get('remove') or '').strip().lower()
+    if remove_flag in ('1', 'true', 'yes'):
+        old_url = getattr(current_user, 'avatar_url', '') or ''
+        current_user.avatar_url = ''
+        db.session.commit()
+        if old_url:
+            _remove_local_upload(old_url)
+        return jsonify({'ok': True, 'avatar_url': ''})
+
+    ok, res = _save_uploaded_image(request.files.get('file'), 'avatars', max_dim=400, crop_ratio=(400, 400))
+    if not ok:
+        return jsonify({'ok': False, 'error': res}), 400
+
+    old_url = getattr(current_user, 'avatar_url', '') or ''
+    current_user.avatar_url = res
+    db.session.commit()
+    if old_url and old_url != res:
+        _remove_local_upload(old_url)
+    return jsonify({'ok': True, 'avatar_url': res})
+
+
+@bp.route('/api/social/profile/cover', methods=['POST'])
+@login_required
+def api_upload_cover():
+    if not check_rate_limit('social_cover', str(current_user.id), limit=15, window_sec=300):
+        return jsonify({'ok': False, 'error': 'อัปโหลดถี่เกินไป กรุณารอสักครู่'}), 429
+
+    remove_flag = str(request.form.get('remove') or (request.get_json(silent=True) or {}).get('remove') or '').strip().lower()
+    if remove_flag in ('1', 'true', 'yes'):
+        old_url = getattr(current_user, 'cover_url', '') or ''
+        current_user.cover_url = ''
+        db.session.commit()
+        if old_url:
+            _remove_local_upload(old_url)
+        return jsonify({'ok': True, 'cover_url': ''})
+
+    ok, res = _save_uploaded_image(request.files.get('file'), 'covers', max_dim=1200, crop_ratio=(1200, 400))
+    if not ok:
+        return jsonify({'ok': False, 'error': res}), 400
+
+    old_url = getattr(current_user, 'cover_url', '') or ''
+    current_user.cover_url = res
+    db.session.commit()
+    if old_url and old_url != res:
+        _remove_local_upload(old_url)
+    return jsonify({'ok': True, 'cover_url': res})
+
+
+@bp.route('/api/social/posts/upload-image', methods=['POST'])
+@login_required
+def api_upload_post_image():
+    if not check_rate_limit('social_post_img', str(current_user.id), limit=20, window_sec=300):
+        return jsonify({'ok': False, 'error': 'อัปโหลดรูปภาพถี่เกินไป กรุณารอสักครู่'}), 429
+
+    ok, res = _save_uploaded_image(request.files.get('file'), 'posts', max_dim=1280, crop_ratio=None)
+    if not ok:
+        return jsonify({'ok': False, 'error': res}), 400
+    return jsonify({'ok': True, 'image_url': res})
 
 
 @bp.route('/api/social/posts/<int:post_id>/react', methods=['POST'])
@@ -942,6 +1165,25 @@ def api_comment_post(post_id):
         post_id=post.id,
         message=f'{current_user.public_name} แสดงความคิดเห็นบนโพสต์ของคุณ',
     )
+
+    # Detect @username mentions in comment and notify mentioned active users
+    mentioned_names = {m.strip() for m in _MENTION_RE.findall(content)}
+    if mentioned_names:
+        mentioned_users = User.query.filter(User.username.in_(mentioned_names)).limit(5).all()
+        for mu in mentioned_users:
+            if (
+                mu.id != current_user.id
+                and mu.id != post.user_id
+                and _is_user_active(mu)
+                and not _is_blocked_between(current_user.id, mu.id)
+            ):
+                _create_notification(
+                    mu.id,
+                    current_user,
+                    'MENTION',
+                    post_id=post.id,
+                    message=f'{current_user.public_name} กล่าวถึงคุณในความคิดเห็น',
+                )
     db.session.commit()
 
     comments_count = PostComment.query.filter_by(post_id=post_id).count()

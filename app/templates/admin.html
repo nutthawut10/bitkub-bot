@@ -54,6 +54,9 @@
         <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('inbox', this)">
             <i class="fas fa-inbox me-1"></i>ข้อความ ({{ messages|length }})
         </button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('reports', this)">
+            <i class="fas fa-flag me-1"></i>รายงานชุมชน ({{ (reports|length) if reports is defined else 0 }})
+        </button>
         <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('platform', this)">
             <i class="fas fa-gear me-1"></i>ตั้งค่าระบบ
         </button>
@@ -285,6 +288,71 @@
             </button>
         </form>
     </section>
+
+    <!-- 5. Community Moderation Reports -->
+    <section id="adminTab_reports" class="ios-card p-3 p-md-4 mb-4 d-none">
+        <h6 class="fw-bold mb-3"><i class="fas fa-flag text-secondary me-2"></i>รายงานเนื้อหาชุมชน (Content Reports)</h6>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 ios-table">
+                <thead>
+                    <tr>
+                        <th scope="col">#</th>
+                        <th scope="col">ผู้แจ้ง</th>
+                        <th scope="col">เป้าหมาย / เนื้อหา</th>
+                        <th scope="col">เหตุผล</th>
+                        <th scope="col">สถานะ</th>
+                        <th scope="col" class="text-end">จัดการ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in (reports if reports is defined else []) %}
+                    {% set is_post_report = (r.target_type or '')|upper == 'POST' %}
+                    {% set rpost = report_posts.get(r.target_id) if (report_posts is defined and is_post_report) else None %}
+                    <tr>
+                        <td class="small text-secondary tabular-nums">#{{ r.id }}</td>
+                        <td class="small fw-semibold">{{ user_map.get(r.reporter_id, '#' ~ r.reporter_id) }}</td>
+                        <td class="small" style="max-width: 280px;">
+                            <span class="ios-pill bg-body-secondary text-secondary me-1" style="font-size:0.65rem;">{{ r.target_type }} #{{ r.target_id }}</span>
+                            {% if rpost %}
+                            <div class="text-truncate text-secondary mt-1" style="font-size:0.76rem;">{{ rpost.content }}</div>
+                            {% elif is_post_report %}
+                            <div class="text-secondary mt-1" style="font-size:0.74rem;">(โพสต์ถูกลบแล้ว)</div>
+                            {% endif %}
+                        </td>
+                        <td class="small text-secondary">{{ r.reason or '-' }}</td>
+                        <td>
+                            <span class="ios-pill {{ 'ios-badge-medium' if r.status == 'OPEN' else ('ios-badge-low' if r.status == 'RESOLVED' else 'bg-body-secondary text-secondary') }}">
+                                {{ r.status }}
+                            </span>
+                        </td>
+                        <td class="text-end">
+                            {% if r.status == 'OPEN' %}
+                            <div class="d-inline-flex gap-1">
+                                <form method="POST" action="{{ url_for('admin.resolve_report', report_id=r.id) }}" class="d-inline m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="action" value="dismiss">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:0.72rem;">ยกฟ้อง</button>
+                                </form>
+                                {% if is_post_report and rpost %}
+                                <form method="POST" action="{{ url_for('admin.resolve_report', report_id=r.id) }}" class="d-inline m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="action" value="delete_post">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2" style="font-size:0.72rem;">ลบโพสต์</button>
+                                </form>
+                                {% endif %}
+                            </div>
+                            {% else %}
+                            <span class="small text-secondary">-</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6" class="text-center text-secondary py-4 small">ยังไม่มีรายงานเนื้อหาชุมชน</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
 </div>
 {% endblock %}
 
@@ -293,7 +361,7 @@
     function switchAdminTab(tab, btn) {
         document.querySelectorAll('#adminTabs .ios-segmented-btn').forEach(b => b.classList.remove('active'));
         if (btn) btn.classList.add('active');
-        ['users', 'payments', 'inbox', 'platform'].forEach(t => {
+        ['users', 'payments', 'inbox', 'reports', 'platform'].forEach(t => {
             document.getElementById(`adminTab_${t}`)?.classList.toggle('d-none', t !== tab);
         });
     }

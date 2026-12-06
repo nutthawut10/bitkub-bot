@@ -2009,5 +2009,179 @@ class TestSmartTradeAndSafetyOrders(unittest.TestCase):
             self.assertEqual(strat.safety_orders_filled, 0)
 
 
+class TestSocialMediaUploadsPinMentionAndModeration(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            adm = User(username='soc_adm', password_hash='x', is_admin=True, is_public_profile=True)
+            u1 = User(username='soc_alice', password_hash='x', is_admin=False, is_public_profile=True)
+            u2 = User(username='soc_bob', password_hash='x', display_name='Bob Trader', is_admin=False, is_public_profile=True)
+            db.session.add_all([adm, u1, u2])
+            db.session.commit()
+            self.adm_id = adm.id
+            self.u1_id = u1.id
+            self.u2_id = u2.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _login(self, uid):
+        c = self.app.test_client()
+        with c.session_transaction() as sess:
+            sess['_user_id'] = str(uid)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'soc-csrf'
+        return c, {'X-CSRFToken': 'soc-csrf'}
+
+    @staticmethod
+    def _make_png_bytes(w=120, h=120, color=(22, 82, 240)):
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new('RGB', (w, h), color).save(buf, format='PNG')
+        buf.seek(0)
+        return buf
+
+    def test_avatar_cover_post_image_upload_and_reject_non_image(self):
+        import io
+        c1, h1 = self._login(self.u1_id)
+
+        # Reject non-image bytes
+        r_bad = c1.post(
+            '/api/social/profile/avatar',
+            data={'file': (io.BytesIO(b'not-a-real-image'), 'fake.png')},
+            headers=h1,
+            content_type='multipart/form-data',
+        )
+        self.assertEqual(r_bad.status_code, 400)
+
+        # Valid avatar upload + remove cleanup
+        r_av = c1.post(
+            '/api/social/profile/avatar',
+            data={'file': (self._make_png_bytes(500, 500), 'avatar.png')},
+            headers=h1,
+            content_type='multipart/form-data',
+        )
+        self.assertEqual(r_av.status_code, 200)
+        av_url = r_av.get_json()['avatar_url']
+        self.assertTrue(av_url.startswith('/static/uploads/avatars/'))
+        r_av_rm = c1.post('/api/social/profile/avatar', data={'remove': '1'}, headers=h1)
+        self.assertEqual(r_av_rm.status_code, 200)
+        self.assertEqual(r_av_rm.get_json()['avatar_url'], '')
+
+        # Valid cover upload + remove cleanup
+        r_cv = c1.post(
+            '/api/social/profile/cover',
+            data={'file': (self._make_png_bytes(1200, 400), 'cover.png')},
+            headers=h1,
+            content_type='multipart/form-data',
+        )
+        self.assertEqual(r_cv.status_code, 200)
+        self.assertTrue(r_cv.get_json()['cover_url'].startswith('/static/uploads/covers/'))
+        r_cv_rm = c1.post('/api/social/profile/cover', data={'remove': '1'}, headers=h1)
+        self.assertEqual(r_cv_rm.status_code, 200)
+        self.assertEqual(r_cv_rm.get_json()['cover_url'], '')
+
+        # Valid post image upload -> attach to post -> delete post cleans up file
+        r_pi = c1.post(
+            '/api/social/posts/upload-image',
+            data={'file': (self._make_png_bytes(800, 600), 'chart.png')},
+            headers=h1,
+            content_type='multipart/form-data',
+        )
+        self.assertEqual(r_pi.status_code, 200)
+        img_url = r_pi.get_json()['image_url']
+        self.assertTrue(img_url.startswith('/static/uploads/posts/'))
+
+        r_post = c1.post(
+            '/api/social/posts',
+            json={'content': 'BTC chart setup', 'symbol_tag': 'BTC_THB', 'image_url': img_url},
+            headers=h1,
+        )
+        self.assertEqual(r_post.status_code, 201)
+        pid = r_post.get_json()['post']['id']
+        self.assertEqual(r_post.get_json()['post']['image_url'], img_url)
+        # Clean up post & image file
+        self.assertEqual(c1.post(f'/api/social/posts/{pid}/delete', headers=h1).status_code, 200)
+
+    def test_pin_unpin_post_and_single_pinned_enforced(self):
+        c1, h1 = self._login(self.u1_id)
+        c2, h2 = self._login(self.u2_id)
+
+        p1 = c1.post('/api/social/posts', json={'content': 'First post'}, headers=h1).get_json()['post']['id']
+        p2 = c1.post('/api/social/posts', json={'content': 'Second post'}, headers=h1).get_json()['post']['id']
+
+        # Non-owner cannot pin
+        self.assertEqual(c2.post(f'/api/social/posts/{p1}/pin', headers=h2).status_code, 403)
+
+        # Owner pins p1, then pins p2 (p1 auto-unpins)
+        r1 = c1.post(f'/api/social/posts/{p1}/pin', headers=h1)
+        self.assertEqual(r1.status_code, 200)
+        self.assertTrue(r1.get_json()['is_pinned'])
+
+        r2 = c1.post(f'/api/social/posts/{p2}/pin', headers=h1)
+        self.assertEqual(r2.status_code, 200)
+        self.assertTrue(r2.get_json()['is_pinned'])
+        with self.app.app_context():
+            from app.models import SocialPost
+            self.assertFalse(db.session.get(SocialPost, p1).is_pinned)
+            self.assertTrue(db.session.get(SocialPost, p2).is_pinned)
+
+        # Toggle off p2
+        r2_off = c1.post(f'/api/social/posts/{p2}/pin', headers=h1)
+        self.assertFalse(r2_off.get_json()['is_pinned'])
+
+    def test_comment_mention_notification_and_member_search(self):
+        from app.models import SocialNotification
+        c1, h1 = self._login(self.u1_id)
+        p1 = c1.post('/api/social/posts', json={'content': 'Market check'}, headers=h1).get_json()['post']['id']
+
+        r_c = c1.post(
+            f'/api/social/posts/{p1}/comment',
+            json={'content': 'Hey @soc_bob what do you think?'},
+            headers=h1,
+        )
+        self.assertEqual(r_c.status_code, 201)
+        with self.app.app_context():
+            notifs = SocialNotification.query.filter_by(user_id=self.u2_id, notif_type='MENTION').all()
+            self.assertEqual(len(notifs), 1)
+
+        # Member search via /api/social/posts?q=Bob
+        r_q = c1.get('/api/social/posts?q=Bob')
+        self.assertEqual(r_q.status_code, 200)
+        matched = r_q.get_json().get('matched_users', [])
+        self.assertTrue(any(u['username'] == 'soc_bob' for u in matched))
+
+    def test_admin_content_report_resolve_delete_post(self):
+        from app.models import ContentReport, SocialPost
+        c_adm, h_adm = self._login(self.adm_id)
+        c1, h1 = self._login(self.u1_id)
+        c2, h2 = self._login(self.u2_id)
+
+        pid = c2.post('/api/social/posts', json={'content': 'Spam promo link'}, headers=h2).get_json()['post']['id']
+        r_rep = c1.post('/api/social/report', json={'target_type': 'POST', 'target_id': pid, 'reason': 'Spam'}, headers=h1)
+        self.assertEqual(r_rep.status_code, 201)
+
+        with self.app.app_context():
+            rep = ContentReport.query.filter_by(target_id=pid).first()
+            self.assertIsNotNone(rep)
+            rep_id = rep.id
+
+        # Non-admin blocked
+        r_forb = c1.post(f'/admin/reports/{rep_id}/resolve', data={'csrf_token': 'soc-csrf', 'action': 'dismiss'})
+        self.assertIn(r_forb.status_code, (302, 403))
+
+        # Admin resolves with delete_post
+        r_ok = c_adm.post(f'/admin/reports/{rep_id}/resolve', data={'csrf_token': 'soc-csrf', 'action': 'delete_post'})
+        self.assertIn(r_ok.status_code, (200, 302))
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(SocialPost, pid))
+            self.assertNotEqual(db.session.get(ContentReport, rep_id).status, 'OPEN')
+
+
 if __name__ == '__main__':
     unittest.main()

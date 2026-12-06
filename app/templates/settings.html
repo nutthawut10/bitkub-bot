@@ -7,15 +7,17 @@
 
     <!-- Per-User Identity & Isolation Banner -->
     {% set s_display = current_user.display_name or current_user.username %}
-    {% set s_color = current_user.avatar_color or '#0071e3' %}
+    {% set s_color = current_user.avatar_color or '#1652F0' %}
+    {% set s_avatar_url = (current_user.avatar_url if current_user.avatar_url is defined and current_user.avatar_url else '') %}
     {% set s_initials = (s_display[:2]|upper if s_display else 'U') %}
     {% set s_plan = (current_user.plan or 'TRIAL')|upper %}
     <div class="ios-card ios-glass p-3 p-md-4 mb-3">
         <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
             <div class="d-flex align-items-center gap-3 min-w-0">
-                <div class="d-flex align-items-center justify-content-center rounded-circle text-white fw-bold flex-shrink-0"
-                     style="width:52px;height:52px;font-size:1.05rem;background:{{ s_color }};box-shadow:0 4px 14px rgba(0,122,255,0.25);">
-                    {{ s_initials }}
+                <div class="d-flex align-items-center justify-content-center rounded-circle text-white fw-bold flex-shrink-0 overflow-hidden"
+                     style="width:52px;height:52px;font-size:1.05rem;background:{{ s_color }};">
+                    <img src="{{ s_avatar_url }}" alt="{{ s_display }}" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;display:{{ 'block' if s_avatar_url else 'none' }};">
+                    <span data-user-avatar-initials style="display:{{ 'none' if s_avatar_url else 'inline' }};">{{ s_initials }}</span>
                 </div>
                 <div class="min-w-0">
                     <div class="d-flex flex-wrap align-items-center gap-2">
@@ -36,6 +38,10 @@
                 </div>
             </div>
             <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                <input type="file" id="settingsAvatarInput" accept="image/png,image/jpeg,image/webp,image/gif" class="d-none" onchange="uploadSettingsAvatar(this)">
+                <button type="button" id="btnSettingsAvatar" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="document.getElementById('settingsAvatarInput').click()">
+                    <i class="fas fa-camera me-1"></i>เปลี่ยนรูปโปรไฟล์
+                </button>
                 <a href="/profile" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold">
                     <i class="fas fa-user me-1"></i>โปรไฟล์ของฉัน
                 </a>
@@ -523,6 +529,35 @@
 {% endblock %}
 
 {% block scripts %}
+<script>
+async function uploadSettingsAvatar(input) {
+    if (!input || !input.files || !input.files[0]) return;
+    const btn = document.getElementById('btnSettingsAvatar');
+    if (btn) btn.disabled = true;
+    try {
+        const fd = new FormData();
+        fd.append('file', input.files[0]);
+        const csrf = (window.IOSUI && window.IOSUI.getCsrfToken) ? window.IOSUI.getCsrfToken() : (document.getElementById('settingsCsrfToken')?.value || '');
+        const r = await fetch('/api/social/profile/avatar', {
+            method: 'POST',
+            headers: { 'X-CSRFToken': csrf },
+            body: fd
+        });
+        const data = await r.json().catch(() => ({}));
+        if (r.ok && data.ok) {
+            if (window.updateGlobalAvatars) window.updateGlobalAvatars(data.avatar_url || '');
+            if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast('อัปเดตรูปโปรไฟล์เรียบร้อยแล้ว', 'success');
+        } else if (window.IOSUI && window.IOSUI.toast) {
+            window.IOSUI.toast(data.error || 'อัปโหลดรูปโปรไฟล์ไม่สำเร็จ', 'danger');
+        }
+    } catch (e) {
+        if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้', 'danger');
+    } finally {
+        input.value = '';
+        if (btn) btn.disabled = false;
+    }
+}
+</script>
 <script>
     function switchSettingsTab(tabName) {
         const valid = ['api', 'account', 'alerts', 'general'];
