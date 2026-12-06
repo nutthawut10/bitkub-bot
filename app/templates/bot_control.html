@@ -3,23 +3,81 @@
 {% block page_title %}<span data-i18n="bot.title">กลยุทธ์บอทอัตโนมัติ</span>{% endblock %}
 
 {% block content %}
-<div class="bot-shell mx-auto" style="max-width: 1440px;">
+<div class="bot-shell mx-auto" style="max-width: 1360px;">
 
-    <!-- Header & Risk Filter -->
-    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+    <!-- Compact Header + Quick CTA -->
+    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
         <div>
-            <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em;" data-i18n="bot.title">กลยุทธ์บอทอัตโนมัติ</h2>
-            <p class="text-secondary mb-0 small" data-i18n="bot.subtitle">ตั้งค่าบอทออมระยะยาว กองทุนหลายเหรียญ หรือเก็งกำไรระยะสั้น พร้อมระบบจำกัดความเสี่ยง</p>
+            <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em; font-size: clamp(1.3rem, 2.2vw, 1.65rem);" data-i18n="bot.title">กลยุทธ์บอทอัตโนมัติ</h2>
+            <p class="text-secondary mb-0 small" data-i18n="bot.subtitle">จัดการบอท สร้างกลยุทธ์ใหม่ หรือให้ Groq AI วิเคราะห์จังหวะเข้าซื้อ-ขายในที่เดียว</p>
         </div>
-        <div class="ios-segmented" style="max-width: 520px; width: 100%;" id="riskFilterBar">
-            <button type="button" class="ios-segmented-btn active" onclick="filterByRisk('ALL', this)" data-i18n="risk.all">ทั้งหมด</button>
-            <button type="button" class="ios-segmented-btn" onclick="filterByRisk('LOW', this)" data-i18n="risk.low">เสี่ยงต่ำ</button>
-            <button type="button" class="ios-segmented-btn" onclick="filterByRisk('MEDIUM', this)" data-i18n="risk.medium">ปานกลาง</button>
-            <button type="button" class="ios-segmented-btn" onclick="filterByRisk('HIGH', this)" data-i18n="risk.high">เสี่ยงสูง</button>
+        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+            <button type="button" class="ios-btn-secondary ios-btn-sm py-2 px-3 fw-semibold" onclick="openGuideForStrategy('DCA')">
+                <i class="fas fa-circle-play text-primary me-1"></i><span>คู่มือ 9 กลยุทธ์</span>
+            </button>
+            <button type="button" class="ios-btn-primary ios-btn-sm py-2 px-3 fw-semibold" onclick="switchBotTab('create')">
+                <i class="fas fa-plus me-1"></i><span>สร้างบอทใหม่</span>
+            </button>
         </div>
     </div>
 
-    <!-- 0. Live Groq AI Market Analyzer Card -->
+    <!-- Compact KPI Summary Strip -->
+    {% set active_cnt = strategies|selectattr('is_active')|list|length %}
+    {% set paper_cnt = strategies|selectattr('paper_mode')|list|length %}
+    {% set total_bot_pnl = bot_pnl.total_pnl_thb if (bot_pnl is defined and bot_pnl.total_pnl_thb is defined) else 0.0 %}
+    <div class="row g-2 mb-3">
+        <div class="col-6 col-md-3">
+            <div class="ios-card px-3 py-2 d-flex align-items-center justify-content-between">
+                <span class="small text-secondary">บอททั้งหมด</span>
+                <span class="fw-bold tabular-nums">{{ strategies|length }}</span>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="ios-card px-3 py-2 d-flex align-items-center justify-content-between">
+                <span class="small text-secondary">กำลังทำงาน</span>
+                <span class="fw-bold tabular-nums text-success">{{ active_cnt }}</span>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="ios-card px-3 py-2 d-flex align-items-center justify-content-between">
+                <span class="small text-secondary">โหมดจำลอง</span>
+                <span class="fw-bold tabular-nums text-info">{{ paper_cnt }}</span>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="ios-card px-3 py-2 d-flex align-items-center justify-content-between">
+                <span class="small text-secondary">กำไรรวมบอท</span>
+                <span class="fw-bold tabular-nums {{ 'text-success' if total_bot_pnl > 0 else ('text-danger' if total_bot_pnl < 0 else 'text-secondary') }}">
+                    {{ '+' if total_bot_pnl > 0 else '' }}฿{{ "{:,.0f}".format(total_bot_pnl) }}
+                </span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modern 3-Tab Workspace Switcher -->
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center gap-2 mb-3">
+        <div class="ios-segmented bot-main-tabs" id="botWorkspaceTabs" style="max-width: 520px; width: 100%;">
+            <button type="button" class="ios-segmented-btn active" data-bot-tab="mybots" onclick="switchBotTab('mybots', this)">
+                <i class="fas fa-robot me-1"></i><span>บอทของฉัน ({{ strategies|length }})</span>
+            </button>
+            <button type="button" class="ios-segmented-btn" data-bot-tab="create" onclick="switchBotTab('create', this)">
+                <i class="fas fa-wand-magic-sparkles me-1"></i><span>สร้าง &amp; แนะนำ</span>
+            </button>
+            <button type="button" class="ios-segmented-btn" data-bot-tab="ai" onclick="switchBotTab('ai', this)">
+                <i class="fas fa-brain me-1"></i><span>วิเคราะห์ AI</span>
+            </button>
+        </div>
+
+        <div class="ios-segmented" style="max-width: 340px; width: 100%;" id="riskFilterBar">
+            <button type="button" class="ios-segmented-btn active" onclick="filterByRisk('ALL', this)" data-i18n="risk.all">ทั้งหมด</button>
+            <button type="button" class="ios-segmented-btn" onclick="filterByRisk('LOW', this)" data-i18n="risk.low">ต่ำ</button>
+            <button type="button" class="ios-segmented-btn" onclick="filterByRisk('MEDIUM', this)" data-i18n="risk.medium">กลาง</button>
+            <button type="button" class="ios-segmented-btn" onclick="filterByRisk('HIGH', this)" data-i18n="risk.high">สูง</button>
+        </div>
+    </div>
+
+    <!-- TAB 3: Live Groq AI Market Analyzer Card -->
+    <div id="botTab_ai" class="bot-tab-pane d-none">
     <section class="ios-card ai-glow-card p-3 p-md-4 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
@@ -65,7 +123,10 @@
 
         <div id="aiAnalyzeResult" class="d-none mt-3 p-3 rounded-4 risk-box"></div>
     </section>
+    </div>
 
+    <!-- TAB 2: Recommended Presets + Create New Strategy -->
+    <div id="botTab_create" class="bot-tab-pane d-none">
     <!-- 1. Recommended Presets + Animated Strategy Guide -->
     <section class="mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
@@ -125,7 +186,7 @@
     </section>
 
     <!-- 2. Create New Strategy Card -->
-    <section class="ios-card ios-glass p-4 mb-4" id="createStrategyCard">
+    <section class="ios-card ios-glass p-3 p-md-4 mb-4" id="createStrategyCard">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
                 <h5 class="fw-bold mb-0"><i class="fas fa-plus-circle text-primary me-2"></i><span data-i18n="bot.create_title">สร้างกลยุทธ์บอทใหม่</span></h5>
@@ -228,11 +289,11 @@
             <div id="panel_REBALANCE" class="strat-panel p-3 p-md-4 rounded-4 mb-4 d-none">
                 <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
                     <div class="fw-bold small text-info"><i class="fas fa-scale-balanced me-2"></i>ตั้งค่า Rebalance</div>
-                    <div class="ios-segmented flex-shrink-0" style="width: auto; max-width: 100%;" id="createRebalScopeSeg">
-                        <button type="button" class="ios-segmented-btn active text-nowrap px-3" style="flex: 0 1 auto;" data-scope="basket" onclick="setRebalScope('create', 'basket')">
+                    <div class="ios-segmented w-100 w-sm-auto" style="max-width: 340px;" id="createRebalScopeSeg">
+                        <button type="button" class="ios-segmented-btn active px-2 px-sm-3" data-scope="basket" onclick="setRebalScope('create', 'basket')">
                             <i class="fas fa-chart-pie me-1"></i><span data-i18n="bot.rebalance_fund">กองทุนหลายเหรียญ</span>
                         </button>
-                        <button type="button" class="ios-segmented-btn text-nowrap px-3" style="flex: 0 1 auto;" data-scope="single" onclick="setRebalScope('create', 'single')">
+                        <button type="button" class="ios-segmented-btn px-2 px-sm-3" data-scope="single" onclick="setRebalScope('create', 'single')">
                             <span data-i18n="bot.rebalance_single">เหรียญเดียว</span>
                         </button>
                     </div>
@@ -495,12 +556,15 @@
             </button>
         </form>
     </section>
+    </div>
 
+    <!-- TAB 1: Active Bots Cards Grid + History (Default View) -->
+    <div id="botTab_mybots" class="bot-tab-pane">
     <!-- 4. Active Bots Cards Grid -->
     <section class="mb-4">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h5 class="fw-bold mb-0"><i class="fas fa-robot text-primary me-2"></i><span data-i18n="bot.active_title">บอทของคุณ</span> ({{ strategies|length }})</h5>
-            <small class="text-secondary">{{ strategies|selectattr('is_active')|list|length }} กำลังทำงาน</small>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h5 class="fw-bold mb-0" style="font-size: 1.05rem;"><i class="fas fa-robot text-primary me-2"></i><span data-i18n="bot.active_title">บอทของคุณ</span> ({{ strategies|length }})</h5>
+            <span class="ios-pill bg-success-subtle text-success fw-semibold" style="font-size: 0.72rem;">{{ strategies|selectattr('is_active')|list|length }} กำลังทำงาน</span>
         </div>
 
         {% if strategies %}
@@ -577,8 +641,8 @@
                         {% include 'partials/strategy_config.html' %}
                     </div>
 
-                    <div class="d-flex justify-content-between align-items-center pt-2 border-top border-secondary-subtle">
-                        <small class="text-secondary" style="font-size: 0.72rem;">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top border-secondary-subtle">
+                        <small class="text-secondary text-nowrap" style="font-size: 0.72rem;">
                             {% if s.last_run %}
                             รันล่าสุด: {{ s.last_run.strftime('%d %b %H:%M') }}
                             {% else %}
@@ -592,51 +656,54 @@
             {% endfor %}
         </div>
         {% else %}
-        <div class="ios-card p-5 text-center text-secondary">
-            <i class="fas fa-robot fa-3x mb-3 opacity-50"></i>
-            <div class="fw-semibold mb-1" data-i18n="bot.no_bots">ยังไม่มีบอทกลยุทธ์ที่ตั้งค่าไว้</div>
-            <small>เลือกจากกลยุทธ์แนะนำด้านบน หรือตั้งค่าเองเพื่อเริ่มใช้งาน</small>
+        <div class="ios-card p-4 p-md-5 text-center text-secondary">
+            <i class="fas fa-robot fa-3x mb-3 opacity-50 text-primary"></i>
+            <div class="fw-bold mb-1 text-body" data-i18n="bot.no_bots">ยังไม่มีบอทกลยุทธ์ที่ตั้งค่าไว้</div>
+            <small class="d-block mb-3">เลือกจากกลยุทธ์แนะนำพร้อมใช้ หรือตั้งค่าเองเพื่อเริ่มเทรดอัตโนมัติ (ทดลองโหมดจำลองได้ฟรี)</small>
+            <button type="button" class="ios-btn-primary ios-btn-sm px-4 py-2 fw-semibold" onclick="switchBotTab('create')">
+                <i class="fas fa-wand-magic-sparkles me-1"></i>เลือกกลยุทธ์แนะนำ / สร้างบอทแรก
+            </button>
         </div>
         {% endif %}
     </section>
 
     <!-- 5. Bot Execution History -->
-    <section class="ios-card p-4 mb-4">
-        <div class="d-flex justify-content-between align-items-center mb-3">
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
                 <h6 class="fw-bold mb-0"><i class="fas fa-history text-primary me-2"></i><span data-i18n="bot.history_title">ประวัติการทำงานของบอท</span></h6>
                 <small class="text-secondary">คำสั่งซื้อ-ขายจริงและโหมดจำลองล่าสุด</small>
             </div>
             <span class="ios-pill bg-body-secondary text-secondary small">{{ bot_logs|length }} รายการ</span>
         </div>
-        <div class="table-responsive" style="max-height: 420px; overflow-y: auto;">
+        <div class="table-responsive bot-history-scroll" style="max-height: 400px; overflow-y: auto;">
             <table class="table table-hover align-middle mb-0 ios-table">
                 <thead>
                     <tr>
-                        <th>เวลา</th>
-                        <th>กลยุทธ์</th>
-                        <th>คู่เหรียญ</th>
-                        <th>ฝั่ง</th>
-                        <th class="text-end">ราคา</th>
-                        <th class="text-end">จำนวน</th>
-                        <th class="text-end">มูลค่า (THB)</th>
+                        <th scope="col">เวลา</th>
+                        <th scope="col">กลยุทธ์</th>
+                        <th scope="col">คู่เหรียญ</th>
+                        <th scope="col">ฝั่ง</th>
+                        <th scope="col" class="text-end">ราคา</th>
+                        <th scope="col" class="text-end d-none d-md-table-cell">จำนวน</th>
+                        <th scope="col" class="text-end">มูลค่า (THB)</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for log in bot_logs %}
                     <tr>
-                        <td class="text-secondary small tabular-nums text-nowrap">{{ log.timestamp.strftime('%Y-%m-%d %H:%M') }}</td>
+                        <td class="text-secondary small tabular-nums text-nowrap">{{ log.timestamp.strftime('%m-%d %H:%M') }}</td>
                         <td>
                             {% set lbl = log.strategy_label or 'Bot' %}
-                            <span class="ios-pill {{ 'bg-info-subtle text-info' if '[PAPER]' in lbl else 'bg-body-secondary text-secondary' }}">{{ lbl }}</span>
+                            <span class="ios-pill {{ 'bg-info-subtle text-info' if '[PAPER]' in lbl else 'bg-body-secondary text-secondary' }}" style="font-size: 0.7rem;">{{ lbl }}</span>
                         </td>
-                        <td class="fw-bold">{{ log.symbol }}</td>
+                        <td class="fw-bold text-nowrap">{{ log.symbol.replace('_THB', '') }}</td>
                         <td>
-                            <span class="ios-pill {{ 'ios-badge-low' if log.side == 'BUY' else 'ios-badge-high' }}">{{ log.side }}</span>
+                            <span class="ios-pill {{ 'ios-badge-low' if log.side == 'BUY' else 'ios-badge-high' }}" style="font-size: 0.7rem;">{{ log.side }}</span>
                         </td>
-                        <td class="text-end tabular-nums">฿{{ "{:,.2f}".format(log.price or 0) }}</td>
-                        <td class="text-end tabular-nums">{{ "{:,.6f}".format(log.amount or 0) }}</td>
-                        <td class="text-end fw-bold tabular-nums">฿{{ "{:,.2f}".format(log.cost or 0) }}</td>
+                        <td class="text-end tabular-nums text-nowrap">฿{{ "{:,.2f}".format(log.price or 0) }}</td>
+                        <td class="text-end tabular-nums d-none d-md-table-cell">{{ "{:,.6f}".format(log.amount or 0) }}</td>
+                        <td class="text-end fw-bold tabular-nums text-nowrap">฿{{ "{:,.2f}".format(log.cost or 0) }}</td>
                     </tr>
                     {% else %}
                     <tr>
@@ -647,17 +714,18 @@
             </table>
         </div>
     </section>
+    </div>
 </div>
 
 <!-- Edit Strategy Modal -->
 <div class="modal fade" id="editStrategyModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content ios-card border-0 shadow-lg" style="border-radius: 24px;">
-            <div class="modal-header border-0 pb-0 pt-4 px-4">
+            <div class="modal-header border-0 pb-0 pt-3 pt-sm-4 px-3 px-sm-4">
                 <h5 class="modal-title fw-bold" data-i18n="bot.edit_title">แก้ไขกลยุทธ์</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body p-4">
+            <div class="modal-body p-3 p-sm-4">
                 <form id="editStrategyForm" method="POST" onsubmit="return syncBeforeEditSubmit()">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
@@ -670,11 +738,11 @@
                                 {% endfor %}
                             </select>
                         </div>
-                        <div class="col-6 col-md-4">
+                        <div class="col-12 col-sm-6 col-md-4">
                             <label class="form-label small fw-semibold text-secondary" data-i18n="bot.strategy_type">กลยุทธ์</label>
                             <input type="text" id="edit_strategy_type_display" class="form-control ios-input fw-semibold" readonly>
                         </div>
-                        <div class="col-3 col-md-2">
+                        <div class="col-6 col-sm-3 col-md-2">
                             <label class="form-label small fw-semibold text-secondary">ความเสี่ยง</label>
                             <select name="risk_level" id="edit_risk_level" class="form-select ios-select">
                                 <option value="LOW">Low</option>
@@ -682,7 +750,7 @@
                                 <option value="HIGH">High</option>
                             </select>
                         </div>
-                        <div class="col-3 col-md-2">
+                        <div class="col-6 col-sm-3 col-md-2">
                             <label class="form-label small fw-semibold text-secondary">ระยะ</label>
                             <select name="timeframe_horizon" id="edit_horizon" class="form-select ios-select">
                                 <option value="LONG">Long</option>
@@ -705,8 +773,8 @@
                     <!-- Edit DCA -->
                     <div id="edit_panel_DCA" class="edit-panel p-3 rounded-4 mb-3 d-none risk-box">
                         <div class="row g-3">
-                            <div class="col-4"><label class="form-label small text-secondary">จำนวน (THB)</label><input type="number" step="0.01" name="dca_amount" id="edit_dca_amount" class="form-control ios-input"></div>
-                            <div class="col-4">
+                            <div class="col-12 col-sm-4"><label class="form-label small text-secondary">จำนวน (THB)</label><input type="number" step="0.01" name="dca_amount" id="edit_dca_amount" class="form-control ios-input"></div>
+                            <div class="col-6 col-sm-4">
                                 <label class="form-label small text-secondary">ความถี่</label>
                                 <select name="dca_interval" id="edit_dca_interval" class="form-select ios-select">
                                     <option value="hourly">Hourly</option>
@@ -715,15 +783,15 @@
                                     <option value="monthly">Monthly</option>
                                 </select>
                             </div>
-                            <div class="col-4"><label class="form-label small text-secondary">เวลา</label><input type="time" name="dca_time" id="edit_dca_time" class="form-control ios-input"></div>
+                            <div class="col-6 col-sm-4"><label class="form-label small text-secondary">เวลา</label><input type="time" name="dca_time" id="edit_dca_time" class="form-control ios-input"></div>
                         </div>
                     </div>
 
                     <!-- Edit Rebalance (Single or Multi-Coin Fund) -->
                     <div id="edit_panel_REBALANCE" class="edit-panel p-3 rounded-4 mb-3 d-none risk-box">
-                        <div class="ios-segmented mb-3" style="width: auto; max-width: 100%;" id="editRebalScopeSeg">
-                            <button type="button" class="ios-segmented-btn active text-nowrap px-3" style="flex: 0 1 auto;" data-scope="basket" onclick="setRebalScope('edit', 'basket')">กองทุนหลายเหรียญ</button>
-                            <button type="button" class="ios-segmented-btn text-nowrap px-3" style="flex: 0 1 auto;" data-scope="single" onclick="setRebalScope('edit', 'single')">เหรียญเดียว</button>
+                        <div class="ios-segmented mb-3 w-100 w-sm-auto" style="max-width: 340px;" id="editRebalScopeSeg">
+                            <button type="button" class="ios-segmented-btn active px-2 px-sm-3" data-scope="basket" onclick="setRebalScope('edit', 'basket')">กองทุนหลายเหรียญ</button>
+                            <button type="button" class="ios-segmented-btn px-2 px-sm-3" data-scope="single" onclick="setRebalScope('edit', 'single')">เหรียญเดียว</button>
                         </div>
                         <input type="hidden" name="rebalance_scope" id="edit_rebal_scope" value="single">
                         <input type="hidden" name="rebalance_basket" id="edit_rebal_basket" value="">
@@ -745,15 +813,15 @@
                         </div>
 
                         <div class="row g-3">
-                            <div class="col-4"><label class="form-label small text-secondary">งบ (THB)</label><input type="number" step="0.01" name="budget" id="edit_budget" class="form-control ios-input"></div>
-                            <div class="col-4">
+                            <div class="col-12 col-sm-4"><label class="form-label small text-secondary">งบ (THB)</label><input type="number" step="0.01" name="budget" id="edit_budget" class="form-control ios-input"></div>
+                            <div class="col-6 col-sm-4">
                                 <label class="form-label small text-secondary">โหมด</label>
                                 <select name="rebalance_mode" id="edit_rebalance_mode" class="form-select ios-select">
                                     <option value="percent">Percent (%)</option>
                                     <option value="amount">Amount (THB)</option>
                                 </select>
                             </div>
-                            <div class="col-4"><label class="form-label small text-secondary">Threshold</label><input type="number" step="0.1" name="rebalance_threshold" id="edit_rebalance_threshold" class="form-control ios-input"></div>
+                            <div class="col-6 col-sm-4"><label class="form-label small text-secondary">Threshold</label><input type="number" step="0.1" name="rebalance_threshold" id="edit_rebalance_threshold" class="form-control ios-input"></div>
                         </div>
                     </div>
 
@@ -845,6 +913,26 @@
 
 <style>
     .tabular-nums { font-variant-numeric: tabular-nums; }
+    .bot-history-scroll thead th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--ios-card-bg, #fff);
+    }
+    @media (max-width: 420px) {
+        .bot-main-tabs .ios-segmented-btn {
+            font-size: 0.69rem;
+            padding: 6px 4px;
+            white-space: nowrap;
+        }
+        .bot-main-tabs .ios-segmented-btn i {
+            display: none;
+        }
+        #riskFilterBar .ios-segmented-btn {
+            font-size: 0.68rem;
+            padding: 6px 4px;
+        }
+    }
     .strat-panel, .risk-box {
         background: rgba(120, 120, 128, 0.06);
         border: 1px solid rgba(120, 120, 128, 0.14);
@@ -1256,7 +1344,50 @@
         badge.classList.remove('d-none');
         const lang = (window.I18N && window.I18N.getLang) ? window.I18N.getLang() : 'th';
         badge.textContent = lang === 'en' ? `Loaded: ${preset.title_en}` : `โหลดแล้ว: ${preset.title_th}`;
-        document.getElementById('createStrategyCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        switchBotTab('create');
+        setTimeout(() => {
+            document.getElementById('createStrategyCard')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }, 60);
+    }
+
+    function switchBotTab(tabName, btn) {
+        document.querySelectorAll('.bot-tab-pane').forEach(el => el.classList.add('d-none'));
+        const target = document.getElementById('botTab_' + tabName);
+        if (target) target.classList.remove('d-none');
+        document.querySelectorAll('#botWorkspaceTabs .ios-segmented-btn').forEach(b => {
+            b.classList.toggle('active', b.dataset.botTab === tabName);
+        });
+        const riskBar = document.getElementById('riskFilterBar');
+        if (riskBar) riskBar.classList.toggle('d-none', tabName === 'ai');
+    }
+
+    function applyAiToNewBot(symbol, risk, model, sl, tp) {
+        switchBotTab('create');
+        const symEl = document.getElementById('add_symbol');
+        if (symEl) {
+            symEl.value = symbol;
+            if (window.CoinPicker && window.CoinPicker.refresh) window.CoinPicker.refresh(symEl);
+        }
+        const stratEl = document.getElementById('strategy_type');
+        if (stratEl) stratEl.value = 'LLM_AI';
+        toggleStratFields();
+        const rEl = document.getElementById('add_risk_level');
+        if (rEl) rEl.value = risk || 'MEDIUM';
+        const mEl = document.getElementById('ai_model_val');
+        if (mEl && model) mEl.value = model;
+        const slEl = document.getElementById('add_sl');
+        if (slEl && sl) slEl.value = sl;
+        const tpEl = document.getElementById('add_tp');
+        if (tpEl && tp) tpEl.value = tp;
+        const pmEl = document.getElementById('add_paper_mode');
+        if (pmEl) pmEl.checked = true;
+        setTimeout(() => {
+            document.getElementById('createStrategyCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+    }
+
+    function escBotHtml(s) {
+        return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
     async function runLiveAiAnalysis() {
@@ -1265,7 +1396,7 @@
         const symbol = document.getElementById('aiAnalyzeSymbol').value || 'BTC_THB';
         const risk = document.getElementById('aiAnalyzeRisk').value || 'MEDIUM';
         const model = document.getElementById('aiAnalyzeModel').value || 'openai/gpt-oss-120b';
-        const csrf = document.querySelector('#addStrategyForm input[name="csrf_token"]')?.value || '';
+        const csrf = (window.IOSUI && window.IOSUI.getCsrfToken) ? window.IOSUI.getCsrfToken() : (document.querySelector('#addStrategyForm input[name="csrf_token"]')?.value || '');
 
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>กำลังวิเคราะห์...';
@@ -1278,9 +1409,9 @@
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
                 body: JSON.stringify({ symbol, risk_level: risk, model, csrf_token: csrf })
             });
-            const data = await res.json();
-            if (!data.ok || !data.analysis) {
-                box.innerHTML = `<div class="small text-danger"><i class="fas fa-circle-xmark me-1"></i>${data.error || 'ไม่สามารถวิเคราะห์ได้'}</div>`;
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok || !data.analysis) {
+                box.innerHTML = `<div class="small text-danger"><i class="fas fa-circle-xmark me-1"></i>${escBotHtml(data.error || ('HTTP ' + res.status))}</div>`;
                 return;
             }
             const a = data.analysis;
@@ -1289,22 +1420,28 @@
             const badgeCls = action === 'BUY' ? 'ios-badge-low' : (action === 'SELL' ? 'ios-badge-high' : 'ios-badge-medium');
             const isEn = window.I18N && window.I18N.getLang() === 'en';
             const reason = isEn ? (a.reason_en || a.reason_th || '') : (a.reason_th || a.reason_en || '');
+            const slVal = Number(a.stop_loss_pct || 0);
+            const tpVal = Number(a.take_profit_pct || 0);
 
             box.innerHTML = `
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                    <div class="d-flex align-items-center gap-2">
-                        <span class="fw-bold">${symbol}</span>
-                        <span class="ios-pill ${badgeCls} fw-bold">${action}</span>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="fw-bold">${escBotHtml(symbol)}</span>
+                        <span class="ios-pill ${badgeCls} fw-bold">${escBotHtml(action)}</span>
                         <span class="ios-pill bg-primary-subtle text-primary tabular-nums small">ความมั่นใจ ${Number(a.confidence || 0).toFixed(0)}%</span>
                     </div>
                     <div class="small text-secondary tabular-nums">
-                        ราคา ฿${Number(snap.price || 0).toLocaleString('en-US', {maximumFractionDigits: 2})} • RSI ${Number(snap.rsi_14 || 0).toFixed(1)} • SL ${a.stop_loss_pct || 0}% / TP ${a.take_profit_pct || 0}%
+                        ราคา ฿${Number(snap.price || 0).toLocaleString('en-US', {maximumFractionDigits: 2})} • RSI ${Number(snap.rsi_14 || 0).toFixed(1)} • SL ${slVal}% / TP ${tpVal}%
                     </div>
                 </div>
-                <div class="small mb-0">${reason}</div>
+                <div class="small mb-3">${escBotHtml(reason)}</div>
+                <button type="button" class="ios-btn-primary ios-btn-sm px-3 py-1 fw-semibold"
+                        onclick="applyAiToNewBot('${escBotHtml(symbol)}', '${escBotHtml(risk)}', '${escBotHtml(model)}', ${slVal}, ${tpVal})">
+                    <i class="fas fa-robot me-1"></i>นำไปตั้งค่าบอท AI ทันที
+                </button>
             `;
         } catch (err) {
-            box.innerHTML = `<div class="small text-danger">Network error: ${err.message}</div>`;
+            box.innerHTML = `<div class="small text-danger">Network error: ${escBotHtml(err.message)}</div>`;
         } finally {
             btn.disabled = false;
             btn.innerHTML = '<i class="fas fa-sparkles me-1"></i><span data-i18n="ai.analyze_btn">วิเคราะห์ด้วย AI</span>';
