@@ -680,7 +680,7 @@
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top border-secondary-subtle">
                         <small class="text-secondary text-nowrap" style="font-size: 0.72rem;">
                             {% if s.last_run %}
-                            รันล่าสุด: {{ s.last_run.strftime('%d %b %H:%M') }}
+                            รันล่าสุด: {{ s.last_run|bkk_time('%d %b %H:%M') }}
                             {% else %}
                             รอจังหวะทำงานถัดไป
                             {% endif %}
@@ -728,7 +728,7 @@
                 <tbody>
                     {% for log in bot_logs %}
                     <tr>
-                        <td class="text-secondary small tabular-nums text-nowrap">{{ log.timestamp.strftime('%m-%d %H:%M') }}</td>
+                        <td class="text-secondary small tabular-nums text-nowrap">{{ log.timestamp|bkk_time('%m-%d %H:%M') }}</td>
                         <td>
                             {% set lbl = log.strategy_label or 'Bot' %}
                             <span class="ios-pill bg-body-secondary text-secondary" style="font-size: 0.7rem;">{{ lbl }}</span>

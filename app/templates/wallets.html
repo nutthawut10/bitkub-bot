@@ -326,7 +326,7 @@
                         <tbody>
                             {% for tx in summary.transfers %}
                             <tr class="small">
-                                <td class="text-secondary tabular-nums text-nowrap">{{ tx.timestamp.strftime('%d/%m %H:%M') }}</td>
+                                <td class="text-secondary tabular-nums text-nowrap">{{ tx.timestamp|bkk_time('%d/%m %H:%M') }}</td>
                                 <td>
                                     <div class="fw-semibold" style="font-size:0.78rem;">
                                         {% if tx.from_wallet_id %}

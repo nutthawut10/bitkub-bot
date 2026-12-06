@@ -207,7 +207,7 @@
                                 {{ o.status }}
                             </span>
                         </td>
-                        <td class="text-end small text-secondary tabular-nums">{{ o.created_at.strftime('%d %b %Y %H:%M') }}</td>
+                        <td class="text-end small text-secondary tabular-nums">{{ o.created_at|bkk_time('%d %b %Y %H:%M') }}</td>
                         <td class="text-end">
                             {% if o.status == 'PAID' %}
                             <a href="{{ url_for('main.pricing_receipt', order_ref=o.order_ref) }}"

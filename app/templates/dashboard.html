@@ -514,7 +514,7 @@
                     <tbody>
                         {% for t in history %}
                         <tr>
-                            <td class="text-secondary small tabular-nums text-nowrap">{{ t.timestamp.strftime('%d %b %H:%M') }}</td>
+                            <td class="text-secondary small tabular-nums text-nowrap">{{ t.timestamp|bkk_time('%d %b %H:%M') }}</td>
                             <td class="fw-bold small">{{ t.symbol }}</td>
                             <td><span class="ios-pill {{ 'ios-badge-low' if t.side == 'BUY' else 'ios-badge-high' }}">{{ t.side }}</span></td>
                             <td>

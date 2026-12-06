@@ -93,7 +93,7 @@
                             {% if u.plan == 'LIFETIME' %}
                                 ตลอดชีพ
                             {% elif u.plan_expires_at %}
-                                {{ u.plan_expires_at.strftime('%d %b %Y') }} ({{ u.plan_days_left }}d)
+                                {{ u.plan_expires_at|bkk_time('%d %b %Y') }} ({{ u.plan_days_left }}d)
                             {% else %}
                                 -
                             {% endif %}
@@ -196,7 +196,7 @@
                                 </form>
                             </div>
                             {% else %}
-                            <span class="text-secondary small">{{ o.paid_at.strftime('%d %b %H:%M') if o.paid_at else '-' }}</span>
+                            <span class="text-secondary small">{{ o.paid_at|bkk_time('%d %b %H:%M') if o.paid_at else '-' }}</span>
                             {% endif %}
                         </td>
                     </tr>
@@ -223,7 +223,7 @@
                         <span class="ios-pill {{ 'ios-badge-medium' if m.status == 'NEW' else ('ios-badge-low' if m.status == 'REPLIED' else 'bg-body-secondary text-secondary') }}">
                             {{ m.status }}
                         </span>
-                        <small class="text-secondary tabular-nums">{{ m.created_at.strftime('%d %b %H:%M') }}</small>
+                        <small class="text-secondary tabular-nums">{{ m.created_at|bkk_time('%d %b %H:%M') }}</small>
                     </div>
                 </div>
                 <div class="small text-secondary" style="white-space: pre-wrap;">{{ m.message }}</div>

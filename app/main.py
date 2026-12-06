@@ -700,7 +700,7 @@ def dashboard():
         span_days = (recent_logs[-1].timestamp - recent_logs[0].timestamp).days
         fmt = '%d %b' if span_days >= 3 else '%d %b %H:%M'
         for log in recent_logs:
-            perf_labels.append(log.timestamp.strftime(fmt))
+            perf_labels.append((log.timestamp + timedelta(hours=7)).strftime(fmt))
             perf_data.append(round(safe_float(log.total_balance_thb), 2))
         # Append live point if notably newer than last logged snapshot
         if api_connected and (now - recent_logs[-1].timestamp).total_seconds() > 120:

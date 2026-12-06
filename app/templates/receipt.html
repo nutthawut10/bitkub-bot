@@ -53,7 +53,7 @@
         <div class="col-12 col-sm-6 text-sm-end">
             <div class="text-secondary mb-1">วันที่ชำระเงิน (Payment Date)</div>
             <div class="fw-semibold tabular-nums">
-                {{ (order.paid_at or order.created_at).strftime('%d/%m/%Y %H:%M') if (order.paid_at or order.created_at) else '-' }}
+                {{ (order.paid_at or order.created_at)|bkk_time('%d/%m/%Y %H:%M') if (order.paid_at or order.created_at) else '-' }}
             </div>
             {% if order.slip_ref %}
             <div class="text-secondary mt-1">Ref: <span class="font-monospace">{{ order.slip_ref }}</span></div>

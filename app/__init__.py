@@ -150,6 +150,16 @@ def create_app(config_class=Config):
             response.headers.setdefault('Cache-Control', 'public, max-age=604800')
         return response
 
+    @app.template_filter('bkk_time')
+    def _bkk_time_filter(dt, fmt='%d/%m/%Y %H:%M'):
+        if not dt:
+            return '-'
+        from datetime import timedelta as _td
+        try:
+            return (dt + _td(hours=7)).strftime(fmt)
+        except Exception:
+            return str(dt)
+
     # Register Blueprints
     from app.auth import bp as auth_bp
     app.register_blueprint(auth_bp)

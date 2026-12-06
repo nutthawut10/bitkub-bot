@@ -1072,7 +1072,7 @@ def build_forward_test_report(strategy: TradeSettings, user, client=None, lookba
                     sell_markers.append((idx, tr_price))
                 trade_rows.append({
                     't': tr_ts,
-                    'time': tr.timestamp.strftime('%d/%m %H:%M') if tr.timestamp else '-',
+                    'time': (tr.timestamp + timedelta(hours=7)).strftime('%d/%m %H:%M') if tr.timestamp else '-',
                     'symbol': tr.symbol or symbol,
                     'side': side,
                     'price': round(tr_price, 4),

@@ -9,7 +9,7 @@ Provides:
 - 100% AJAX/Fetch JSON APIs (zero full-page reloads)
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import secrets
 from flask import Blueprint, jsonify, render_template, request
@@ -330,7 +330,7 @@ def build_sim_state(user: User, tickers=None, record_equity=True):
     trade_rows = [
         {
             'id': t.id,
-            'time': t.timestamp.strftime('%d/%m %H:%M:%S') if t.timestamp else '-',
+            'time': (t.timestamp + timedelta(hours=7)).strftime('%d/%m %H:%M:%S') if t.timestamp else '-',
             'symbol': t.symbol,
             'side': t.side,
             'price': round(float(t.price or 0), 4),

@@ -322,7 +322,7 @@
                             <tbody id="webhookLogsBody">
                                 {% for l in webhook_logs %}
                                 <tr class="small">
-                                    <td class="text-secondary tabular-nums text-nowrap">{{ l.timestamp.strftime('%d/%m %H:%M') }}</td>
+                                    <td class="text-secondary tabular-nums text-nowrap">{{ l.timestamp|bkk_time('%d/%m %H:%M') }}</td>
                                     <td class="fw-bold">{{ l.symbol }}</td>
                                     <td><span class="ios-pill {{ 'ios-badge-low' if l.action == 'BUY' else 'ios-badge-high' }}" style="font-size:0.64rem;">{{ l.action }}</span></td>
                                     <td><span class="ios-pill bg-body-secondary" style="font-size:0.64rem;">{{ l.mode }}</span></td>
