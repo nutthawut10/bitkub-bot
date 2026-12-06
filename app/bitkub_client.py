@@ -1,0 +1,286 @@
+import copy
+import hashlib
+import hmac
+import json
+import threading
+import time
+from datetime import datetime
+import requests
+from requests.adapters import HTTPAdapter
+
+API_HOST = 'https://api.bitkub.com'
+REQUEST_TIMEOUT = 10
+TICKER_CACHE_TTL = 15.0
+BALANCE_CACHE_TTL = 10.0
+
+
+class _TTLCache:
+    """Thread-safe in-memory TTL cache."""
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._store = {}
+
+    def get(self, key):
+        now = time.monotonic()
+        with self._lock:
+            entry = self._store.get(key)
+            if not entry:
+                return None
+            expires_at, value = entry
+            if now >= expires_at:
+                self._store.pop(key, None)
+                return None
+            return copy.deepcopy(value)
+
+    def set(self, key, value, ttl: float):
+        expires_at = time.monotonic() + ttl
+        with self._lock:
+            self._store[key] = (expires_at, copy.deepcopy(value))
+
+    def delete(self, key):
+        with self._lock:
+            self._store.pop(key, None)
+
+    def delete_prefix(self, prefix: str):
+        with self._lock:
+            for k in [k for k in self._store if k.startswith(prefix)]:
+                self._store.pop(k, None)
+
+    def clear(self):
+        with self._lock:
+            self._store.clear()
+
+
+def _create_shared_session() -> requests.Session:
+    sess = requests.Session()
+    adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+    sess.mount('https://', adapter)
+    sess.mount('http://', adapter)
+    sess.headers.update({'Accept': 'application/json'})
+    return sess
+
+
+_SHARED_SESSION = _create_shared_session()
+_CACHE = _TTLCache()
+
+
+class BitkubClient:
+    def __init__(self, api_key, api_secret):
+        self.api_key = api_key.strip() if api_key else ''
+        self.api_secret = api_secret.strip() if api_secret else ''
+
+    @staticmethod
+    def _api_key_hash(api_key: str) -> str:
+        return hashlib.sha256((api_key or '').encode('utf-8')).hexdigest()[:16]
+
+    def invalidate_balance_cache(self):
+        """Invalidate cached balance for this client's API key."""
+        if self.api_key:
+            _CACHE.delete(f'balances:{self._api_key_hash(self.api_key)}')
+
+    @classmethod
+    def clear_cache(cls):
+        """Clear all cached ticker and balance entries."""
+        _CACHE.clear()
+
+    def _resolve_ticker_key(self, symbol, tickers):
+        if not symbol or not tickers:
+            return None
+        if symbol in tickers:
+            return symbol
+        if '_' in symbol:
+            base, quote = symbol.split('_', 1)
+            alt = f"{quote}_{base}"
+            if alt in tickers:
+                return alt
+        return None
+
+    def _get_timestamp(self):
+        try:
+            response = _SHARED_SESSION.get(f'{API_HOST}/api/v3/servertime', timeout=REQUEST_TIMEOUT)
+            return int(response.text)
+        except Exception:
+            return int(time.time() * 1000)
+
+    def _parse_iso_timestamp(self, value):
+        if isinstance(value, (int, float)):
+            return int(value)
+        if isinstance(value, str) and value:
+            try:
+                return int(datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp())
+            except ValueError:
+                pass
+        return int(time.time())
+
+    def _normalize_v4_crypto_history(self, resp):
+        if not isinstance(resp, dict):
+            return {'error': -1, 'message': 'Invalid API response'}
+        if str(resp.get('code')) != '0':
+            return {'error': resp.get('code', -1), 'message': resp.get('message', 'API error')}
+        items = resp.get('data', {}).get('items', []) if isinstance(resp.get('data'), dict) else []
+        normalized = []
+        for item in items:
+            normalized.append({
+                'txn_id': item.get('txn_id', ''),
+                'hash': item.get('hash') or item.get('txn_id', ''),
+                'currency': item.get('symbol') or item.get('currency', ''),
+                'amount': float(item.get('amount', 0) or 0),
+                'status': item.get('status', ''),
+                'time': self._parse_iso_timestamp(item.get('created_at') or item.get('completed_at')),
+            })
+        return {'error': 0, 'result': normalized}
+
+    def _sign(self, payload_string):
+        return hmac.new(
+            self.api_secret.encode('utf-8'),
+            payload_string.encode('utf-8'),
+            hashlib.sha256
+        ).hexdigest()
+
+    def _secure_request(self, method, endpoint, payload=None):
+        if payload is None:
+            payload = {}
+        ts = str(self._get_timestamp())
+
+        # Prepare Body/Query
+        if method == 'POST':
+            body_str = json.dumps(payload, separators=(',', ':'), sort_keys=False)
+            query_str = ''
+        else:
+            body_str = ''
+            query_parts = [f"{k}={v}" for k, v in payload.items()]
+            query_str = '&'.join(query_parts)
+            if query_str:
+                query_str = '?' + query_str
+
+        sig_path = endpoint + query_str
+        payload_to_sign = f"{ts}{method}{sig_path}{body_str}"
+        signature = self._sign(payload_to_sign)
+
+        headers = {
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+            'X-BTK-APIKEY': self.api_key,
+            'X-BTK-TIMESTAMP': ts,
+            'X-BTK-SIGN': signature
+        }
+
+        url = f"{API_HOST}{endpoint}{query_str}"
+
+        try:
+            if method == 'POST':
+                response = _SHARED_SESSION.post(url, headers=headers, data=body_str, timeout=REQUEST_TIMEOUT)
+            else:
+                response = _SHARED_SESSION.get(url, headers=headers, timeout=REQUEST_TIMEOUT)
+        except requests.RequestException as e:
+            return {'error': -1, 'message': str(e)}
+
+        try:
+            return response.json()
+        except ValueError:
+            return {'error': -1, 'message': f'Invalid API response ({response.status_code})'}
+
+    def get_balances(self, use_cache=True):
+        cache_key = f'balances:{self._api_key_hash(self.api_key)}' if self.api_key else None
+        if use_cache and cache_key:
+            cached = _CACHE.get(cache_key)
+            if cached is not None:
+                return cached
+
+        resp = self._secure_request('GET', '/api/v4/wallet/balances')
+        if not isinstance(resp, dict):
+            return {'error': -1, 'message': 'Invalid API response'}
+        if str(resp.get('code')) == '0' and isinstance(resp.get('data'), list):
+            result = {}
+            for item in resp['data']:
+                currency = item.get('currency')
+                if currency:
+                    result[currency] = {
+                        'available': float(item.get('available', 0) or 0),
+                        'reserved': float(item.get('reserved', 0) or 0),
+                    }
+            normalized = {'error': 0, 'result': result}
+            if cache_key:
+                _CACHE.set(cache_key, normalized, BALANCE_CACHE_TTL)
+            return normalized
+        return {'error': resp.get('code', resp.get('error', -1)), 'message': resp.get('message', 'Failed to fetch balances')}
+
+    def get_ticker(self, symbol=None, use_cache=True):
+        data = _CACHE.get('ticker:all') if use_cache else None
+        if data is None:
+            try:
+                response = _SHARED_SESSION.get(f'{API_HOST}/api/market/ticker', timeout=REQUEST_TIMEOUT)
+                data = response.json()
+                if isinstance(data, dict) and 'error' not in data:
+                    _CACHE.set('ticker:all', data, TICKER_CACHE_TTL)
+            except (requests.RequestException, ValueError) as e:
+                return {'error': -1, 'message': str(e)} if symbol is None else None
+
+        if symbol:
+            key = self._resolve_ticker_key(symbol, data)
+            return data.get(key) if key else None
+        return data
+
+    def place_bid(self, symbol, amount, rate, order_type='limit'):
+        payload = {
+            'sym': symbol,
+            'amt': amount,
+            'rat': rate,
+            'typ': order_type
+        }
+        try:
+            return self._secure_request('POST', '/api/v3/market/place-bid', payload)
+        finally:
+            self.invalidate_balance_cache()
+
+    def place_ask(self, symbol, amount, rate, order_type='limit'):
+        payload = {
+            'sym': symbol,
+            'amt': amount,
+            'rat': rate,
+            'typ': order_type
+        }
+        try:
+            return self._secure_request('POST', '/api/v3/market/place-ask', payload)
+        finally:
+            self.invalidate_balance_cache()
+
+    def get_my_open_orders(self, symbol):
+        return self._secure_request('GET', '/api/v3/market/my-open-orders', {'sym': symbol})
+
+    def get_history_ohlc(self, symbol, resolution, from_ts, to_ts):
+        # /tradingview/history
+        params = {
+            'symbol': symbol,
+            'resolution': resolution,
+            'from': from_ts,
+            'to': to_ts
+        }
+        try:
+            response = _SHARED_SESSION.get(f'{API_HOST}/tradingview/history', params=params, timeout=REQUEST_TIMEOUT)
+            return response.json()
+        except (requests.RequestException, ValueError) as e:
+            return {'s': 'error', 'message': str(e)}
+
+    def get_crypto_deposit_history(self, p=1, limit=10):
+        # /api/v4/crypto/deposits
+        resp = self._secure_request('GET', '/api/v4/crypto/deposits', {'page': p, 'limit': limit})
+        return self._normalize_v4_crypto_history(resp)
+
+    def get_crypto_withdraw_history(self, p=1, limit=10):
+        # /api/v4/crypto/withdraws
+        resp = self._secure_request('GET', '/api/v4/crypto/withdraws', {'page': p, 'limit': limit})
+        return self._normalize_v4_crypto_history(resp)
+
+    def get_fiat_deposit_history(self, p=1, limit=10):
+        # /api/v4/fiat/deposit/history
+        return self._secure_request('GET', '/api/v4/fiat/deposit/history', {'page': p, 'limit': limit})
+
+    def get_fiat_withdraw_history(self, p=1, limit=10):
+        # /api/v4/fiat/withdraw/history
+        return self._secure_request('GET', '/api/v4/fiat/withdraw/history', {'page': p, 'limit': limit})
+
+    def get_my_order_history(self, symbol, p=1, limit=10):
+        # /api/v3/market/my-order-history
+        return self._secure_request('GET', '/api/v3/market/my-order-history', {'sym': symbol, 'p': p, 'lmt': limit})

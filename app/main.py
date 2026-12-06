@@ -1,0 +1,1551 @@
+import json
+import math
+import traceback
+from datetime import datetime, timedelta
+
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify
+from flask_login import login_required, current_user
+
+from app import db
+from app.models import (
+    TradeSettings,
+    TradeHistory,
+    User,
+    TransactionHistory,
+    PortfolioLog,
+    PaymentOrder,
+    ContactMessage,
+)
+from app.bitkub_client import BitkubClient
+
+bp = Blueprint('main', __name__)
+
+DEFAULT_SYMBOLS = [
+    'BTC_THB', 'ETH_THB', 'USDT_THB', 'KUB_THB',
+    'SOL_THB', 'XRP_THB', 'ADA_THB', 'DOGE_THB',
+    'BNB_THB', 'DOT_THB', 'AVAX_THB', 'LINK_THB'
+]
+
+STRATEGY_META = {
+    'DCA': {'risk': 'LOW', 'horizon': 'LONG', 'label': 'Smart DCA'},
+    'REBALANCE': {'risk': 'LOW', 'horizon': 'LONG', 'label': 'Portfolio Rebalance'},
+    'VALUE_AVG': {'risk': 'LOW', 'horizon': 'LONG', 'label': 'Value Averaging'},
+    'RSI': {'risk': 'MEDIUM', 'horizon': 'SHORT', 'label': 'RSI Mean Reversion'},
+    'TREND_EMA': {'risk': 'MEDIUM', 'horizon': 'LONG', 'label': 'EMA Trend Following'},
+    'GRID': {'risk': 'MEDIUM', 'horizon': 'SHORT', 'label': 'Grid Trading'},
+    'BREAKOUT': {'risk': 'HIGH', 'horizon': 'SHORT', 'label': 'Volatility Breakout'},
+    'MOMENTUM': {'risk': 'HIGH', 'horizon': 'SHORT', 'label': 'Momentum Scalper'},
+    'LLM_AI': {'risk': 'MEDIUM', 'horizon': 'SHORT', 'label': 'Groq AI Trader'},
+    # Backward-compatible legacy strategy types
+    'CDC_ACTION_ZONE': {'risk': 'MEDIUM', 'horizon': 'LONG', 'label': 'CDC Action Zone'},
+    'RSI_SCALP': {'risk': 'HIGH', 'horizon': 'SHORT', 'label': 'RSI Scalper'},
+    'MACD_TREND': {'risk': 'MEDIUM', 'horizon': 'LONG', 'label': 'MACD Trend'},
+    'EMA_CROSS': {'risk': 'MEDIUM', 'horizon': 'LONG', 'label': 'EMA Cross'},
+    'MACD': {'risk': 'MEDIUM', 'horizon': 'LONG', 'label': 'MACD Trend'},
+    'BB': {'risk': 'HIGH', 'horizon': 'SHORT', 'label': 'Bollinger Breakout'},
+}
+
+VALID_RISK_LEVELS = {'LOW', 'MEDIUM', 'HIGH'}
+VALID_HORIZONS = {'LONG', 'SHORT'}
+
+
+def safe_float(value, default=0.0, min_val=None, max_val=None):
+    """Safely convert any form value to a finite float."""
+    try:
+        if value is None or str(value).strip() == '':
+            result = float(default)
+        else:
+            result = float(str(value).strip())
+        if not math.isfinite(result):
+            result = float(default)
+    except (ValueError, TypeError):
+        result = float(default)
+
+    if min_val is not None and result < min_val:
+        result = min_val
+    if max_val is not None and result > max_val:
+        result = max_val
+    return result
+
+
+def safe_int(value, default=0, min_val=None, max_val=None):
+    """Safely convert any form value to an integer."""
+    try:
+        if value is None or str(value).strip() == '':
+            result = int(default)
+        else:
+            fval = float(str(value).strip())
+            if not math.isfinite(fval):
+                result = int(default)
+            else:
+                result = int(fval)
+    except (ValueError, TypeError):
+        result = int(default)
+
+    if min_val is not None and result < min_val:
+        result = min_val
+    if max_val is not None and result > max_val:
+        result = max_val
+    return result
+
+
+def parse_bool(value):
+    return str(value).strip().lower() in ('on', 'true', '1', 'yes')
+
+
+def get_client(user):
+    if user and user.bitkub_api_key and user.bitkub_api_secret:
+        return BitkubClient(user.bitkub_api_key, user.bitkub_api_secret)
+    return None
+
+
+def resolve_ticker_price(tickers, symbol):
+    """Resolve last price from Bitkub ticker dict regardless of BTC_THB vs THB_BTC format."""
+    if not tickers or not isinstance(tickers, dict) or 'error' in tickers:
+        return 0.0
+    if not symbol:
+        return 0.0
+
+    if symbol in tickers and isinstance(tickers[symbol], dict):
+        return safe_float(tickers[symbol].get('last', 0))
+
+    if '_' in symbol:
+        p1, p2 = symbol.split('_', 1)
+        base = p2 if p1.upper() == 'THB' else p1
+    else:
+        base = symbol
+
+    base = base.upper()
+    for key in (f"THB_{base}", f"{base}_THB", symbol):
+        if key in tickers and isinstance(tickers[key], dict):
+            return safe_float(tickers[key].get('last', 0))
+    return 0.0
+
+
+def extract_available_symbols(tickers):
+    """Extract sorted *_THB pairs from Bitkub tickers with safe fallback."""
+    symbols = []
+    if isinstance(tickers, dict) and 'error' not in tickers:
+        for t_key in tickers.keys():
+            if isinstance(t_key, str) and t_key.startswith('THB_'):
+                symbols.append(f"{t_key.split('_', 1)[1]}_THB")
+        symbols.sort()
+    return symbols if symbols else list(DEFAULT_SYMBOLS)
+
+
+def extract_symbol_prices(tickers, symbols):
+    """Build { 'BTC_THB': 3100000.0, ... } map for Coin Picker live price pills."""
+    prices = {}
+    if not isinstance(tickers, dict) or 'error' in tickers:
+        return prices
+    for sym in symbols:
+        price = resolve_ticker_price(tickers, sym)
+        if price > 0:
+            prices[sym] = price
+    return prices
+
+
+def parse_rebalance_basket(raw):
+    """Safely parse rebalance_basket JSON string into a normalized list of dicts."""
+    if not raw or not str(raw).strip():
+        return []
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+        if not isinstance(data, list):
+            return []
+        cleaned = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            sym = str(item.get('symbol') or '').strip().upper()
+            pct = safe_float(item.get('target_pct'), 0.0, min_val=0.0, max_val=100.0)
+            if sym and pct > 0:
+                cleaned.append({'symbol': sym, 'target_pct': round(pct, 2)})
+        return cleaned
+    except (ValueError, TypeError):
+        return []
+
+
+def get_recommended_presets():
+    """Import RECOMMENDED_PRESETS from app.trading safely."""
+    try:
+        from app.trading import RECOMMENDED_PRESETS
+        return RECOMMENDED_PRESETS
+    except Exception:
+        return []
+
+
+def sync_transactions(user):
+    """Sync latest crypto deposits and withdrawals safely without crashing on missing fields."""
+    client = get_client(user)
+    if not client:
+        return
+
+    try:
+        added = False
+
+        def _ingest(resp, prefix, txn_type):
+            nonlocal added
+            if not isinstance(resp, dict) or resp.get('error') != 0:
+                return
+            items = resp.get('result')
+            if not isinstance(items, list):
+                return
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                raw_id = item.get('txn_id') or item.get('hash')
+                if not raw_id:
+                    continue
+                txn_id = f"{prefix}_{raw_id}"[:64]
+                if TransactionHistory.query.filter_by(txn_id=txn_id).first():
+                    continue
+                raw_ts = item.get('time')
+                try:
+                    ts = datetime.fromtimestamp(float(raw_ts)) if raw_ts else datetime.utcnow()
+                except (ValueError, TypeError, OSError):
+                    ts = datetime.utcnow()
+
+                t = TransactionHistory(
+                    user_id=user.id,
+                    txn_id=txn_id,
+                    hash=str(item.get('hash') or raw_id)[:128],
+                    currency=str(item.get('currency') or 'UNKNOWN')[:10],
+                    amount=safe_float(item.get('amount'), 0.0),
+                    txn_type=txn_type,
+                    status=str(item.get('status') or 'complete')[:20],
+                    timestamp=ts,
+                )
+                db.session.add(t)
+                added = True
+
+        _ingest(client.get_crypto_deposit_history(limit=15), 'DEP', 'DEPOSIT')
+        _ingest(client.get_crypto_withdraw_history(limit=15), 'WD', 'WITHDRAW')
+
+        if added:
+            db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        print(f"Sync error: {e}")
+
+
+def _apply_strategy_fields(strat, form, is_new=False):
+    """Validate and apply form parameters onto a TradeSettings instance.
+    Returns (ok: bool, error_message: str | None).
+    """
+    strat_type = (strat.strategy_type or 'DCA').upper()
+    meta = STRATEGY_META.get(strat_type, {'risk': 'MEDIUM', 'horizon': 'LONG'})
+
+    # Risk & Horizon metadata
+    risk_level = (form.get('risk_level') or meta['risk']).upper()
+    if risk_level not in VALID_RISK_LEVELS:
+        risk_level = meta['risk']
+    horizon = (form.get('timeframe_horizon') or meta['horizon']).upper()
+    if horizon not in VALID_HORIZONS:
+        horizon = meta['horizon']
+
+    strat.risk_level = risk_level
+    strat.timeframe_horizon = horizon
+
+    # Universal Risk Management & Execution Controls
+    strat.stop_loss_pct = safe_float(form.get('stop_loss_pct'), 0.0, min_val=0.0, max_val=95.0)
+    strat.take_profit_pct = safe_float(form.get('take_profit_pct'), 0.0, min_val=0.0, max_val=1000.0)
+    strat.trailing_stop_pct = safe_float(form.get('trailing_stop_pct'), 0.0, min_val=0.0, max_val=95.0)
+    strat.cooldown_minutes = safe_int(form.get('cooldown_minutes'), 15, min_val=0, max_val=10080)
+    strat.paper_mode = parse_bool(form.get('paper_mode'))
+
+    # Multi-Wallet Vault & Per-Strategy Hard Budget Cap
+    strat.max_allocation_thb = safe_float(form.get('max_allocation_thb'), 0.0, min_val=0.0, max_val=100000000.0)
+    raw_wallet_id = safe_int(form.get('wallet_id'), 0, min_val=0)
+    if raw_wallet_id > 0:
+        from app.models import WalletAccount
+        w_obj = WalletAccount.query.filter_by(id=raw_wallet_id, user_id=strat.user_id).first()
+        if w_obj:
+            if w_obj.is_locked:
+                return False, f'กระเป๋า "{w_obj.name}" ถูกล็อกอยู่ กรุณาปลดล็อกหรือเลือกกระเป๋าอื่น'
+            strat.wallet_id = w_obj.id
+    elif is_new and not strat.wallet_id:
+        from app.wallets import get_default_wallet_for_strategy
+        default_w = get_default_wallet_for_strategy(strat.user_id, strat_type)
+        if default_w and not default_w.is_locked:
+            strat.wallet_id = default_w.id
+
+    # Strategy-specific parameters
+    if strat_type == 'DCA':
+        dca_amount = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
+        if dca_amount < 10:
+            return False, 'DCA Amount must be at least 10 THB (Bitkub minimum order).'
+        strat.dca_amount = dca_amount
+        interval = form.get('dca_interval') or 'daily'
+        strat.dca_interval = interval if interval in ('hourly', 'daily', 'weekly', 'monthly') else 'daily'
+        dca_time = (form.get('dca_time') or '09:00').strip()
+        strat.dca_time = dca_time or '09:00'
+        strat.timeframe = form.get('timeframe') or '1D'
+        strat.buy_threshold = safe_float(form.get('buy_threshold'), 35.0, min_val=0.0, max_val=100.0)
+
+    elif strat_type == 'REBALANCE':
+        thresh = safe_float(form.get('rebalance_threshold'), -1.0)
+        if thresh <= 0:
+            return False, 'Rebalance Threshold must be greater than 0.'
+
+        rebal_scope = (form.get('rebalance_scope') or '').strip().lower()
+        raw_basket = (form.get('rebalance_basket') or '').strip()
+
+        if rebal_scope == 'basket' or (rebal_scope != 'single' and raw_basket):
+            basket = parse_rebalance_basket(raw_basket)
+            if len(basket) < 2:
+                return False, 'Multi-Coin Fund requires at least 2 assets in the basket.'
+            seen = set()
+            for item in basket:
+                if item['symbol'] in seen:
+                    return False, f"Duplicate asset in basket: {item['symbol']}"
+                seen.add(item['symbol'])
+            total_pct = round(sum(item['target_pct'] for item in basket), 2)
+            if abs(total_pct - 100.0) > 0.5:
+                return False, f'Multi-Coin Fund total allocation must equal 100% (currently {total_pct}%).'
+
+            strat.rebalance_basket = json.dumps(basket, separators=(',', ':'))
+            non_thb = [b for b in basket if b['symbol'] != 'THB']
+            if non_thb:
+                strat.symbol = non_thb[0]['symbol']
+                strat.target_percent = non_thb[0]['target_pct']
+            else:
+                strat.target_percent = 100.0
+        else:
+            tgt_pct = safe_float(form.get('target_percent'), -1.0)
+            if tgt_pct <= 0 or tgt_pct > 100:
+                return False, 'Target Allocation must be between 0.1% and 100%.'
+            strat.target_percent = tgt_pct
+            strat.rebalance_basket = ''
+
+        strat.rebalance_threshold = thresh
+        mode = form.get('rebalance_mode', 'percent')
+        strat.rebalance_mode = mode if mode in ('percent', 'amount') else 'percent'
+
+        budget_raw = form.get('budget')
+        if budget_raw is not None and str(budget_raw).strip() != '':
+            budget_val = safe_float(budget_raw, 0.0, min_val=0.0)
+            strat.budget = budget_val if budget_val > 0 else None
+            if is_new and budget_val > 0:
+                strat.current_cash_qty = budget_val
+                strat.current_asset_qty = 0.0
+        else:
+            strat.budget = None
+
+    elif strat_type == 'VALUE_AVG':
+        trade_size = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
+        if trade_size < 10:
+            return False, 'Base Buy Amount must be at least 10 THB.'
+        strat.dca_amount = trade_size
+        strat.timeframe = form.get('timeframe') or '1D'
+        strat.period_1 = safe_int(form.get('period_1'), 50, min_val=5, max_val=300)
+        strat.buy_threshold = safe_float(form.get('buy_threshold'), 10.0, min_val=0.0, max_val=100.0)
+
+    elif strat_type == 'GRID':
+        trade_size = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
+        budget_raw = form.get('budget')
+        budget_val = safe_float(budget_raw, 0.0, min_val=0.0) if budget_raw not in (None, '') else 0.0
+        grid_lower = safe_float(form.get('grid_lower'), 0.0, min_val=0.0)
+        grid_upper = safe_float(form.get('grid_upper'), 0.0, min_val=0.0)
+        grid_levels = safe_int(form.get('grid_levels'), 5, min_val=2, max_val=100)
+
+        if trade_size < 10 and (budget_val / grid_levels) < 10:
+            return False, 'Order Size per Grid (or Budget / Levels) must be at least 10 THB.'
+        if grid_lower <= 0 or grid_upper <= grid_lower:
+            return False, 'Grid Upper Price must be greater than Grid Lower Price (> 0).'
+
+        strat.dca_amount = trade_size if trade_size > 0 else round(budget_val / grid_levels, 2)
+        strat.budget = budget_val if budget_val > 0 else None
+        strat.grid_lower = grid_lower
+        strat.grid_upper = grid_upper
+        strat.grid_levels = grid_levels
+        strat.timeframe = form.get('timeframe') or '60'
+
+    elif strat_type == 'CDC_ACTION_ZONE':
+        strat.timeframe = form.get('timeframe') or '1D'
+        cdc_amt = form.get('cdc_amount')
+        if cdc_amt is not None and str(cdc_amt).strip() != '':
+            strat.dca_amount = safe_float(cdc_amt, 0.0, min_val=0.0)
+        else:
+            strat.dca_amount = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
+
+    elif strat_type in ('RSI', 'RSI_SCALP'):
+        trade_size = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
+        if trade_size < 10:
+            return False, 'Trade Size must be at least 10 THB.'
+        strat.dca_amount = trade_size
+        strat.timeframe = form.get('timeframe') or '60'
+        strat.period_1 = safe_int(form.get('period_1'), 14, min_val=2, max_val=100)
+        strat.period_2 = safe_int(form.get('period_2'), 50, min_val=5, max_val=300)
+        strat.buy_threshold = safe_float(form.get('buy_threshold'), 30.0, min_val=5.0, max_val=60.0)
+        strat.sell_threshold = safe_float(form.get('sell_threshold'), 70.0, min_val=40.0, max_val=95.0)
+        if strat.buy_threshold >= strat.sell_threshold:
+            return False, 'RSI Buy Threshold must be lower than Sell Threshold.'
+
+    elif strat_type in ('TREND_EMA', 'EMA_CROSS'):
+        trade_size = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
+        if trade_size < 10:
+            return False, 'Trade Size must be at least 10 THB.'
+        strat.dca_amount = trade_size
+        strat.timeframe = form.get('timeframe') or '240'
+        p1 = safe_int(form.get('period_1'), 20, min_val=2, max_val=200)
+        p2 = safe_int(form.get('period_2'), 50, min_val=3, max_val=400)
+        if p1 >= p2:
+            return False, 'Fast EMA period must be smaller than Slow EMA period.'
+        strat.period_1 = p1
+        strat.period_2 = p2
+
+    elif strat_type in ('BREAKOUT', 'BB'):
+        trade_size = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
+        if trade_size < 10:
+            return False, 'Trade Size must be at least 10 THB.'
+        strat.dca_amount = trade_size
+        strat.timeframe = form.get('timeframe') or '15'
+        strat.period_1 = safe_int(form.get('period_1'), 20, min_val=5, max_val=200)
+        strat.buy_threshold = safe_float(form.get('buy_threshold'), 2.0, min_val=0.5, max_val=5.0)
+
+    elif strat_type == 'MOMENTUM':
+        trade_size = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
+        if trade_size < 10:
+            return False, 'Trade Size must be at least 10 THB.'
+        strat.dca_amount = trade_size
+        strat.timeframe = form.get('timeframe') or '15'
+        strat.period_1 = safe_int(form.get('period_1'), 9, min_val=2, max_val=100)
+        strat.period_2 = safe_int(form.get('period_2'), 21, min_val=3, max_val=200)
+        strat.period_3 = safe_int(form.get('period_3'), 7, min_val=2, max_val=100)
+
+    elif strat_type == 'LLM_AI':
+        trade_size = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
+        if trade_size < 10:
+            return False, 'Trade Size must be at least 10 THB.'
+        strat.dca_amount = trade_size
+        strat.timeframe = form.get('timeframe') or '60'
+        strat.ai_confidence_min = safe_float(form.get('ai_confidence_min'), 70.0, min_val=50.0, max_val=99.0)
+        strat.ai_model = (form.get('ai_model') or 'openai/gpt-oss-120b').strip()[:64]
+
+    elif strat_type in ('MACD_TREND', 'MACD'):
+        trade_size = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
+        if trade_size < 10:
+            return False, 'Trade Size must be at least 10 THB.'
+        strat.dca_amount = trade_size
+        strat.timeframe = form.get('timeframe') or '60'
+        strat.period_1 = safe_int(form.get('period_1'), 12, min_val=2, max_val=100)
+        strat.period_2 = safe_int(form.get('period_2'), 26, min_val=3, max_val=200)
+        strat.period_3 = safe_int(form.get('period_3'), 9, min_val=2, max_val=100)
+
+    else:
+        return False, f'Unsupported strategy type: {strat_type}'
+
+    return True, None
+
+
+@bp.route('/health')
+def health():
+    return {'status': 'ok', 'app': 'Bitkub Bot'}, 200
+
+
+@bp.route('/')
+def index():
+    if current_user.is_authenticated:
+        return redirect(url_for('main.dashboard'))
+    return redirect(url_for('auth.login'))
+
+
+@bp.route('/dashboard')
+@login_required
+def dashboard():
+    try:
+        sync_transactions(current_user)
+    except Exception as e:
+        print(f"Sync skipped: {e}")
+
+    settings_list = TradeSettings.query.filter_by(user_id=current_user.id).all()
+    history = (
+        TradeHistory.query.filter_by(user_id=current_user.id)
+        .order_by(TradeHistory.timestamp.desc())
+        .limit(30)
+        .all()
+    )
+    transactions = (
+        TransactionHistory.query.filter_by(user_id=current_user.id)
+        .order_by(TransactionHistory.timestamp.desc())
+        .limit(30)
+        .all()
+    )
+
+    active_bots_count = sum(1 for s in settings_list if s.is_active)
+    paper_bots_count = sum(1 for s in settings_list if s.is_active and getattr(s, 'paper_mode', False))
+
+    total_balance = 0.0
+    asset_breakdown = {}
+    chart_labels = []
+    chart_data = []
+    available_symbols = list(DEFAULT_SYMBOLS)
+    symbol_prices = {}
+    api_warning = None
+    api_connected = False
+    tickers = {}
+
+    client = get_client(current_user)
+    if client:
+        try:
+            balances_resp = client.get_balances()
+            tickers = client.get_ticker() or {}
+
+            if isinstance(tickers, dict) and 'error' not in tickers:
+                available_symbols = extract_available_symbols(tickers)
+                symbol_prices = extract_symbol_prices(tickers, available_symbols)
+            elif isinstance(tickers, dict) and tickers.get('error'):
+                api_warning = 'Could not load live market prices. Check your connection or API keys.'
+
+            if isinstance(balances_resp, dict) and balances_resp.get('error') == 0 and 'result' in balances_resp:
+                api_connected = True
+                raw_balances = balances_resp['result'] or {}
+                portfolio_items = []
+
+                for symbol, bal in raw_balances.items():
+                    if not isinstance(bal, dict):
+                        continue
+                    amount = safe_float(bal.get('available', 0)) + safe_float(bal.get('reserved', 0))
+                    if amount > 0:
+                        if symbol == 'THB':
+                            current_val = amount
+                            unit_price = 1.0
+                        else:
+                            unit_price = resolve_ticker_price(tickers, symbol)
+                            current_val = amount * unit_price
+
+                        total_balance += current_val
+                        portfolio_items.append({
+                            'symbol': symbol,
+                            'amount': amount,
+                            'price': unit_price,
+                            'value': current_val,
+                        })
+
+                portfolio_items.sort(key=lambda x: x['value'], reverse=True)
+
+                other_value = 0.0
+                for item in portfolio_items:
+                    item['percent'] = (item['value'] / total_balance * 100.0) if total_balance > 0 else 0.0
+                    asset_breakdown[item['symbol']] = item
+
+                    if item['value'] >= 10 and len(chart_labels) < 7:
+                        chart_labels.append(item['symbol'])
+                        chart_data.append(round(item['value'], 2))
+                    elif item['value'] > 0:
+                        other_value += item['value']
+
+                if other_value > 0:
+                    if not chart_labels:
+                        # Include top items even if small
+                        for item in portfolio_items[:6]:
+                            chart_labels.append(item['symbol'])
+                            chart_data.append(round(item['value'], 2))
+                    elif other_value >= 1:
+                        chart_labels.append('Other')
+                        chart_data.append(round(other_value, 2))
+
+                # Log portfolio snapshot at most once per hour
+                last_log = (
+                    PortfolioLog.query.filter_by(user_id=current_user.id)
+                    .order_by(PortfolioLog.timestamp.desc())
+                    .first()
+                )
+                should_log = (
+                    last_log is None
+                    or (datetime.utcnow() - last_log.timestamp).total_seconds() > 3600
+                )
+                if should_log and total_balance >= 0:
+                    new_log = PortfolioLog(user_id=current_user.id, total_balance_thb=total_balance)
+                    db.session.add(new_log)
+                    db.session.commit()
+            elif isinstance(balances_resp, dict) and balances_resp.get('error'):
+                err_msg = balances_resp.get('message') or f"Error {balances_resp.get('error')}"
+                api_warning = f'Could not load wallet balance ({err_msg}). Check your API keys in Settings.'
+        except Exception as e:
+            print(f"Error fetching dashboard data: {e}")
+            traceback.print_exc()
+            api_warning = 'Failed to connect to Bitkub API. Please try again shortly.'
+    else:
+        api_warning = 'เชื่อมต่อ Bitkub API Keys ในหน้าตั้งค่าเพื่อดูพอร์ตและเปิดใช้งานบอทอัตโนมัติ'
+        try:
+            public_tickers = BitkubClient('', '').get_ticker()
+            if isinstance(public_tickers, dict) and 'error' not in public_tickers:
+                tickers = public_tickers
+                available_symbols = extract_available_symbols(public_tickers)
+                symbol_prices = extract_symbol_prices(public_tickers, available_symbols)
+        except Exception:
+            pass
+
+    # Phase 3: Paper Simulation Wallet, Per-Bot PnL & Market Opportunity Radar
+    paper_wallet = {
+        'thb': float(getattr(current_user, 'paper_thb', 100000.0) or 100000.0),
+        'holdings': {},
+        'total_value_thb': float(getattr(current_user, 'paper_thb', 100000.0) or 100000.0),
+        'initial_thb': 100000.0,
+        'pnl_thb': 0.0,
+        'pnl_pct': 0.0,
+    }
+    bot_pnl = {
+        'per_bot': {},
+        'totals': {
+            'total_invested_thb': 0.0,
+            'total_value_thb': 0.0,
+            'total_pnl_thb': 0.0,
+            'total_pnl_pct': 0.0,
+            'active_bots': active_bots_count,
+            'profitable_bots': 0,
+            'best_bot_name': '-',
+            'best_bot_pnl_thb': 0.0,
+        },
+    }
+    opportunities = {'top_gainers': [], 'dip_watch': []}
+    try:
+        from app.trading import get_paper_wallet, calculate_bot_pnl_summary, get_market_opportunities
+        paper_wallet = get_paper_wallet(current_user, tickers)
+        bot_pnl = calculate_bot_pnl_summary(current_user.id, tickers)
+        opportunities = get_market_opportunities(tickers, limit=6)
+    except Exception as e:
+        print(f"Analytics helper warning: {e}")
+
+    now = datetime.utcnow()
+
+    def get_pnl_smart(delta_days, is_all_time=False):
+        if is_all_time:
+            base_log = (
+                PortfolioLog.query.filter_by(user_id=current_user.id)
+                .order_by(PortfolioLog.timestamp.asc())
+                .first()
+            )
+        else:
+            target_date = now - timedelta(days=delta_days)
+            base_log = (
+                PortfolioLog.query.filter_by(user_id=current_user.id)
+                .filter(PortfolioLog.timestamp <= target_date)
+                .order_by(PortfolioLog.timestamp.desc())
+                .first()
+            )
+            if not base_log:
+                base_log = (
+                    PortfolioLog.query.filter_by(user_id=current_user.id)
+                    .order_by(PortfolioLog.timestamp.asc())
+                    .first()
+                )
+
+        if base_log and base_log.total_balance_thb and base_log.total_balance_thb > 0:
+            if (now - base_log.timestamp).total_seconds() < 5:
+                return {'change': 0.0, 'percent': 0.0}
+            change = total_balance - base_log.total_balance_thb
+            percent = (change / base_log.total_balance_thb) * 100.0
+            return {'change': change, 'percent': percent}
+
+        return {'change': 0.0, 'percent': 0.0}
+
+    pnls = {
+        'day': get_pnl_smart(1),
+        'week': get_pnl_smart(7),
+        'month': get_pnl_smart(30),
+        'year': get_pnl_smart(365, is_all_time=True),
+    }
+
+    # Build Portfolio Performance time series for Area Chart
+    recent_logs = (
+        PortfolioLog.query.filter_by(user_id=current_user.id)
+        .order_by(PortfolioLog.timestamp.desc())
+        .limit(24)
+        .all()
+    )
+    recent_logs.reverse()
+
+    perf_labels = []
+    perf_data = []
+    if recent_logs:
+        span_days = (recent_logs[-1].timestamp - recent_logs[0].timestamp).days
+        fmt = '%d %b' if span_days >= 3 else '%d %b %H:%M'
+        for log in recent_logs:
+            perf_labels.append(log.timestamp.strftime(fmt))
+            perf_data.append(round(safe_float(log.total_balance_thb), 2))
+        # Append live point if notably newer than last logged snapshot
+        if api_connected and (now - recent_logs[-1].timestamp).total_seconds() > 120:
+            perf_labels.append('Now')
+            perf_data.append(round(total_balance, 2))
+    elif total_balance > 0:
+        perf_labels = ['Now']
+        perf_data = [round(total_balance, 2)]
+
+    wallet_summary = {'wallet_cards': [], 'total_vault_thb': 0.0, 'total_locked_thb': 0.0}
+    try:
+        from app.wallets import get_user_wallets_summary
+        thb_item = asset_breakdown.get('THB', {})
+        bitkub_thb_val = thb_item.get('amount') if isinstance(thb_item, dict) else None
+        wallet_summary = get_user_wallets_summary(current_user.id, bitkub_thb=bitkub_thb_val)
+    except Exception:
+        pass
+
+    return render_template(
+        'dashboard.html',
+        settings=settings_list,
+        active_bots_count=active_bots_count,
+        paper_bots_count=paper_bots_count,
+        history=history,
+        transactions=transactions,
+        assets=asset_breakdown,
+        total_balance=total_balance,
+        chart_labels=chart_labels,
+        chart_data=chart_data,
+        perf_labels=perf_labels,
+        perf_data=perf_data,
+        pnls=pnls,
+        paper_wallet=paper_wallet,
+        bot_pnl=bot_pnl,
+        opportunities=opportunities,
+        wallet_summary=wallet_summary,
+        available_symbols=available_symbols,
+        symbol_prices=symbol_prices,
+        api_warning=api_warning,
+        api_connected=api_connected,
+    )
+
+
+@bp.route('/paper/reset', methods=['POST'])
+@login_required
+def reset_paper():
+    try:
+        from app.trading import reset_paper_wallet
+        reset_paper_wallet(current_user, 100000.0)
+    except Exception:
+        current_user.paper_thb = 100000.0
+        current_user.paper_holdings_json = '{}'
+        db.session.commit()
+    flash('รีเซ็ตพอร์ตจำลองเป็น ฿100,000 เรียบร้อยแล้ว', 'success')
+    return redirect(url_for('main.dashboard'))
+
+
+@bp.route('/manual_trade', methods=['POST'])
+@login_required
+def manual_trade():
+    symbol = (request.form.get('symbol') or 'BTC_THB').strip().upper()
+    side = (request.form.get('side') or '').strip().upper()
+    amount = safe_float(request.form.get('amount'), 0.0)
+    trade_mode = (request.form.get('trade_mode') or 'live').strip().lower()
+
+    if side not in ('BUY', 'SELL'):
+        flash('Invalid trade side. Choose BUY or SELL.', 'danger')
+        return redirect(url_for('main.dashboard'))
+
+    if amount <= 0:
+        flash('Trade amount must be greater than 0.', 'danger')
+        return redirect(url_for('main.dashboard'))
+
+    if side == 'BUY' and amount < 10:
+        flash('ยอดซื้อขั้นต่ำบน Bitkub คือ 10 บาท', 'warning')
+        return redirect(url_for('main.dashboard'))
+
+    if trade_mode == 'paper':
+        try:
+            tickers = BitkubClient('', '').get_ticker()
+            price = resolve_ticker_price(tickers, symbol)
+            if price <= 0:
+                flash(f'ไม่พบราคาตลาดล่าสุดสำหรับ {symbol}', 'danger')
+                return redirect(url_for('main.dashboard'))
+            from app.trading import execute_paper_trade
+            res = execute_paper_trade(
+                current_user,
+                symbol,
+                side,
+                amount,
+                price,
+                strategy_label='[PAPER] Manual',
+            )
+            if res.get('ok'):
+                flash(f'[จำลอง] {side} {symbol} สำเร็จที่ ฿{price:,.2f}', 'success')
+            else:
+                flash(res.get('message') or res.get('error') or 'ไม่สามารถส่งคำสั่งจำลองได้', 'warning')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Simulation Error: {str(e)}', 'danger')
+        return redirect(url_for('main.dashboard'))
+
+    client = get_client(current_user)
+    if not client:
+        flash('API Key missing or invalid. Please configure your keys in Settings.', 'danger')
+        return redirect(url_for('main.dashboard'))
+
+    try:
+        tickers = client.get_ticker()
+        price = resolve_ticker_price(tickers, symbol)
+
+        if side == 'SELL' and price > 0 and (amount * price) < 10:
+            flash('Estimated SELL value is below Bitkub minimum (10 THB).', 'warning')
+            return redirect(url_for('main.dashboard'))
+
+        if side == 'BUY':
+            response = client.place_bid(symbol, amount, 0, 'market')
+        else:
+            response = client.place_ask(symbol, amount, 0, 'market')
+
+        if isinstance(response, dict) and response.get('error') == 0:
+            cost = amount if side == 'BUY' else (amount * price)
+            coin_amt = (amount / price) if (side == 'BUY' and price > 0) else (amount if side == 'SELL' else 0.0)
+
+            t = TradeHistory(
+                user_id=current_user.id,
+                symbol=symbol,
+                side=side,
+                price=price,
+                amount=coin_amt,
+                cost=cost,
+                strategy_label='Manual-Web',
+                timestamp=datetime.utcnow(),
+            )
+            db.session.add(t)
+            db.session.commit()
+            flash(f'Order {side} {symbol} executed successfully!', 'success')
+        else:
+            err_code = response.get('error', 'Unknown') if isinstance(response, dict) else 'Invalid response'
+            err_msg = response.get('message', '') if isinstance(response, dict) else ''
+            detail = f' ({err_msg})' if err_msg else ''
+            flash(f'Order failed. Error Code: {err_code}{detail}', 'danger')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'System Error: {str(e)}', 'danger')
+
+    return redirect(url_for('main.dashboard'))
+
+
+@bp.route('/api/test-connection', methods=['GET', 'POST'])
+@login_required
+def test_connection():
+    """Live-test Bitkub API connection using submitted or saved credentials."""
+    api_key = None
+    api_secret = None
+
+    if request.method == 'POST':
+        payload = request.get_json(silent=True) or request.form
+        if payload:
+            submitted_key = (payload.get('api_key') or '').strip()
+            submitted_secret = (payload.get('api_secret') or '').strip()
+            if submitted_key:
+                api_key = submitted_key
+            if submitted_secret:
+                api_secret = submitted_secret
+
+    api_key = api_key or current_user.bitkub_api_key
+    api_secret = api_secret or current_user.bitkub_api_secret
+
+    if not api_key or not api_secret:
+        return jsonify({
+            'ok': False,
+            'connected': False,
+            'error': 'API Key and Secret are required.',
+            'message': 'No API credentials configured yet.',
+        }), 200
+
+    try:
+        client = BitkubClient(api_key, api_secret)
+        resp = client.get_balances(use_cache=False)
+        if isinstance(resp, dict) and resp.get('error') == 0 and isinstance(resp.get('result'), dict):
+            result = resp['result']
+            non_zero = sum(
+                1 for b in result.values()
+                if isinstance(b, dict) and (safe_float(b.get('available')) + safe_float(b.get('reserved'))) > 0
+            )
+            return jsonify({
+                'ok': True,
+                'connected': True,
+                'non_zero_assets': non_zero,
+                'total_currencies': len(result),
+                'message': f'Connected to Bitkub API ({non_zero} active asset{"s" if non_zero != 1 else ""} found)',
+            }), 200
+
+        err_code = resp.get('error', -1) if isinstance(resp, dict) else -1
+        err_msg = resp.get('message', 'Authentication or API error') if isinstance(resp, dict) else 'Invalid response'
+        return jsonify({
+            'ok': False,
+            'connected': False,
+            'code': err_code,
+            'error': f'{err_msg} (code {err_code})',
+            'message': f'Connection failed: {err_msg} (code {err_code})',
+        }), 200
+    except Exception as e:
+        return jsonify({
+            'ok': False,
+            'connected': False,
+            'error': str(e),
+            'message': f'Connection error: {str(e)}',
+        }), 200
+
+
+@bp.route('/settings', methods=['GET', 'POST'])
+@login_required
+def settings():
+    if request.method == 'POST':
+        api_key = (request.form.get('api_key') or '').strip()
+        api_secret = (request.form.get('api_secret') or '').strip()
+
+        if not api_key:
+            flash('API Key cannot be empty.', 'danger')
+            return redirect(url_for('main.settings'))
+
+        current_user.bitkub_api_key = api_key
+        if api_secret:
+            current_user.bitkub_api_secret = api_secret
+        elif not current_user.bitkub_api_secret:
+            flash('API Secret is required when setting up for the first time.', 'danger')
+            return redirect(url_for('main.settings'))
+
+        db.session.commit()
+        flash('Bitkub API credentials saved securely.', 'success')
+        return redirect(url_for('main.settings'))
+
+    raw_key = current_user.bitkub_api_key or ''
+    masked_key = f"{raw_key[:4]}••••••••{raw_key[-4:]}" if len(raw_key) > 8 else ('••••••••' if raw_key else '')
+    has_api_keys = bool(current_user.bitkub_api_key and current_user.bitkub_api_secret)
+
+    return render_template(
+        'settings.html',
+        has_api_keys=has_api_keys,
+        masked_key=masked_key,
+    )
+
+
+@bp.route('/bot', methods=['GET', 'POST'])
+@login_required
+def bot_control():
+    available_symbols = list(DEFAULT_SYMBOLS)
+    symbol_prices = {}
+    tickers = {}
+    client = get_client(current_user)
+    if client:
+        try:
+            tickers = client.get_ticker() or {}
+            available_symbols = extract_available_symbols(tickers)
+            symbol_prices = extract_symbol_prices(tickers, available_symbols)
+        except Exception as e:
+            print(f"Error fetching tickers: {e}")
+    else:
+        # Even without API keys, public ticker works for Coin Picker live prices!
+        try:
+            public_tickers = BitkubClient('', '').get_ticker()
+            if isinstance(public_tickers, dict) and 'error' not in public_tickers:
+                tickers = public_tickers
+                available_symbols = extract_available_symbols(public_tickers)
+                symbol_prices = extract_symbol_prices(public_tickers, available_symbols)
+        except Exception:
+            pass
+
+    if request.method == 'POST':
+        strat_type = (request.form.get('strategy_type') or 'DCA').strip().upper()
+        symbol = (request.form.get('symbol') or '').strip().upper()
+        rebal_scope = (request.form.get('rebalance_scope') or '').strip().lower()
+
+        if not symbol and not (strat_type == 'REBALANCE' and rebal_scope == 'basket'):
+            flash('Please select a trading pair symbol.', 'danger')
+            return redirect(url_for('main.bot_control'))
+
+        new_strat = TradeSettings(
+            user_id=current_user.id,
+            symbol=symbol or 'BTC_THB',
+            strategy_type=strat_type,
+            is_active=True,
+        )
+
+        ok, err_msg = _apply_strategy_fields(new_strat, request.form, is_new=True)
+        if not ok:
+            flash(err_msg, 'danger')
+            return redirect(url_for('main.bot_control'))
+
+        try:
+            db.session.add(new_strat)
+            db.session.commit()
+            mode_label = ' [PAPER]' if new_strat.paper_mode else ''
+            flash(f'{strat_type}{mode_label} strategy for {symbol} created.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error saving strategy: {str(e)}', 'danger')
+        return redirect(url_for('main.bot_control'))
+
+    strategies = (
+        TradeSettings.query.filter_by(user_id=current_user.id)
+        .order_by(TradeSettings.id.desc())
+        .all()
+    )
+
+    bot_logs = (
+        TradeHistory.query.filter_by(user_id=current_user.id)
+        .filter(TradeHistory.strategy_label != 'Manual-Web')
+        .order_by(TradeHistory.timestamp.desc())
+        .limit(50)
+        .all()
+    )
+
+    basket_map = {
+        s.id: parse_rebalance_basket(getattr(s, 'rebalance_basket', ''))
+        for s in strategies
+    }
+
+    bot_pnl = {'per_bot': {}, 'totals': {}}
+    try:
+        from app.trading import calculate_bot_pnl_summary
+        bot_pnl = calculate_bot_pnl_summary(current_user.id, tickers)
+    except Exception:
+        pass
+
+    wallet_summary = {'wallets': [], 'wallet_map': {}}
+    try:
+        from app.wallets import get_user_wallets_summary
+        wallet_summary = get_user_wallets_summary(current_user.id)
+    except Exception:
+        pass
+
+    return render_template(
+        'bot_control.html',
+        strategies=strategies,
+        basket_map=basket_map,
+        bot_pnl=bot_pnl,
+        bot_logs=bot_logs,
+        wallets=wallet_summary.get('wallets', []),
+        wallet_map=wallet_summary.get('wallet_map', {}),
+        available_symbols=available_symbols,
+        symbol_prices=symbol_prices,
+        recommended_presets=get_recommended_presets(),
+        strategy_meta=STRATEGY_META,
+    )
+
+
+@bp.route('/wallets')
+@login_required
+def wallets_page():
+    """Multi-Wallet Vault Management page (Main, Trading, Savings, Reserve, Custom)."""
+    from app.wallets import get_user_wallets_summary
+
+    bitkub_thb = None
+    client = get_client(current_user)
+    if client:
+        try:
+            bal = client.get_balances()
+            if isinstance(bal, dict) and bal.get('error') == 0 and isinstance(bal.get('result'), dict):
+                thb_obj = bal['result'].get('THB', {})
+                bitkub_thb = safe_float(thb_obj.get('available', 0)) + safe_float(thb_obj.get('reserved', 0))
+        except Exception:
+            pass
+
+    summary = get_user_wallets_summary(current_user.id, bitkub_thb=bitkub_thb)
+    strategies = TradeSettings.query.filter_by(user_id=current_user.id).order_by(TradeSettings.id.desc()).all()
+    return render_template('wallets.html', summary=summary, strategies=strategies)
+
+
+@bp.route('/wallets/transfer', methods=['POST'])
+@login_required
+def wallets_transfer():
+    from app.wallets import transfer_between_wallets
+    from_id = safe_int(request.form.get('from_wallet_id'), 0)
+    to_id = safe_int(request.form.get('to_wallet_id'), 0)
+    amount = safe_float(request.form.get('amount_thb'), 0.0, min_val=0.0)
+    note = (request.form.get('note') or '').strip()
+    ok, msg = transfer_between_wallets(current_user.id, from_id, to_id, amount, note=note)
+    flash(msg, 'success' if ok else 'danger')
+    return redirect(url_for('main.wallets_page'))
+
+
+@bp.route('/wallets/deposit', methods=['POST'])
+@login_required
+def wallets_deposit():
+    from app.wallets import deposit_or_adjust_wallet
+    wallet_id = safe_int(request.form.get('wallet_id'), 0)
+    amount = safe_float(request.form.get('amount_thb'), 0.0, min_val=0.0)
+    mode = (request.form.get('mode') or 'add').strip().lower()
+    note = (request.form.get('note') or '').strip()
+    ok, msg = deposit_or_adjust_wallet(current_user.id, wallet_id, amount, mode=mode, note=note)
+    flash(msg, 'success' if ok else 'danger')
+    return redirect(url_for('main.wallets_page'))
+
+
+@bp.route('/wallets/sync-bitkub', methods=['POST'])
+@login_required
+def wallets_sync_bitkub():
+    from app.wallets import sync_main_wallet_with_bitkub
+    client = get_client(current_user)
+    if not client:
+        flash('กรุณาตั้งค่า Bitkub API Key ในหน้าตั้งค่าก่อนซิงก์ยอด', 'warning')
+        return redirect(url_for('main.wallets_page'))
+    try:
+        bal = client.get_balances(use_cache=False)
+        if not isinstance(bal, dict) or bal.get('error') != 0:
+            flash('ไม่สามารถดึงยอดจาก Bitkub API ได้', 'danger')
+            return redirect(url_for('main.wallets_page'))
+        thb_obj = bal.get('result', {}).get('THB', {})
+        bitkub_thb = safe_float(thb_obj.get('available', 0)) + safe_float(thb_obj.get('reserved', 0))
+        ok, msg = sync_main_wallet_with_bitkub(current_user.id, bitkub_thb)
+        flash(msg, 'success' if ok else 'danger')
+    except Exception as e:
+        flash(f'เกิดข้อผิดพลาดในการซิงก์: {e}', 'danger')
+    return redirect(url_for('main.wallets_page'))
+
+
+@bp.route('/wallets/create', methods=['POST'])
+@login_required
+def wallets_create():
+    from app.wallets import create_custom_wallet
+    name = (request.form.get('name') or '').strip()
+    initial = safe_float(request.form.get('initial_thb'), 0.0, min_val=0.0)
+    color = (request.form.get('color') or '#AF52DE').strip()
+    icon = (request.form.get('icon') or 'fa-wallet').strip()
+    desc = (request.form.get('description') or '').strip()
+    locked = parse_bool(request.form.get('is_locked'))
+    ok, msg = create_custom_wallet(current_user.id, name, initial_thb=initial, color=color, icon=icon, description=desc, is_locked=locked)
+    flash(msg, 'success' if ok else 'danger')
+    return redirect(url_for('main.wallets_page'))
+
+
+@bp.route('/wallets/<int:wallet_id>/toggle-lock', methods=['POST'])
+@login_required
+def wallets_toggle_lock(wallet_id):
+    from app.models import WalletAccount
+    w = WalletAccount.query.filter_by(id=wallet_id, user_id=current_user.id).first()
+    if not w:
+        flash('ไม่พบกระเป๋าที่เลือก', 'danger')
+        return redirect(url_for('main.wallets_page'))
+    w.is_locked = not bool(w.is_locked)
+    db.session.commit()
+    state_txt = 'ล็อกแล้ว (บอทไม่สามารถดึงเงินได้)' if w.is_locked else 'ปลดล็อกแล้ว'
+    flash(f'{w.name}: {state_txt}', 'success')
+    return redirect(url_for('main.wallets_page'))
+
+
+@bp.route('/wallets/<int:wallet_id>/delete', methods=['POST'])
+@login_required
+def wallets_delete(wallet_id):
+    from app.models import WalletAccount
+    w = WalletAccount.query.filter_by(id=wallet_id, user_id=current_user.id).first()
+    if not w:
+        flash('ไม่พบกระเป๋าที่เลือก', 'danger')
+        return redirect(url_for('main.wallets_page'))
+    if w.wallet_type != 'CUSTOM':
+        flash('ไม่สามารถลบกระเป๋าหลักของระบบได้', 'warning')
+        return redirect(url_for('main.wallets_page'))
+    # Return any remaining balance to MAIN wallet & detach strategies
+    main_w = WalletAccount.query.filter_by(user_id=current_user.id, code='MAIN').first()
+    if main_w and float(w.balance_thb or 0.0) > 0:
+        main_w.balance_thb = round(float(main_w.balance_thb or 0.0) + float(w.balance_thb or 0.0), 2)
+    TradeSettings.query.filter_by(user_id=current_user.id, wallet_id=w.id).update({'wallet_id': main_w.id if main_w else None})
+    db.session.delete(w)
+    db.session.commit()
+    flash(f'ลบกระเป๋า "{w.name}" และโอนเงินคงเหลือกลับกระเป๋าหลักเรียบร้อยแล้ว', 'success')
+    return redirect(url_for('main.wallets_page'))
+
+
+@bp.route('/api/ai-analyze', methods=['POST'])
+@login_required
+def api_ai_analyze():
+    payload = request.get_json(silent=True) or request.form or {}
+    symbol = (payload.get('symbol') or 'BTC_THB').strip().upper()
+    risk_level = (payload.get('risk_level') or 'MEDIUM').strip().upper()
+    model = (payload.get('model') or 'openai/gpt-oss-120b').strip()
+
+    try:
+        from app.trading import run_live_ai_analysis
+        result = run_live_ai_analysis(symbol, risk_level=risk_level, model=model)
+        return jsonify({'ok': True, 'symbol': symbol, 'analysis': result}), 200
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 200
+
+
+@bp.route('/api/backtest/run', methods=['POST'])
+@login_required
+def api_backtest_run():
+    """Run real-data historical backtest for an existing bot or custom/preset config."""
+    payload = request.get_json(silent=True) or request.form or {}
+    lookback_days = safe_int(payload.get('lookback_days'), default=30, min_val=1, max_val=2000)
+    initial_capital = safe_float(payload.get('initial_capital'), default=100000.0, min_val=1000.0, max_val=100000000.0)
+    fee_pct = safe_float(payload.get('fee_pct'), default=0.25, min_val=0.0, max_val=5.0)
+    strategy_id = safe_int(payload.get('strategy_id'), default=0, min_val=0)
+
+    config = {}
+    if strategy_id > 0:
+        strat = TradeSettings.query.filter_by(id=strategy_id, user_id=current_user.id).first()
+        if not strat:
+            return jsonify({'ok': False, 'error': 'Strategy not found or unauthorized.'}), 404
+        config = {
+            'strategy_type': strat.strategy_type,
+            'symbol': strat.symbol,
+            'dca_amount': strat.dca_amount,
+            'dca_interval': strat.dca_interval,
+            'budget': strat.budget,
+            'target_percent': strat.target_percent,
+            'rebalance_threshold': strat.rebalance_threshold,
+            'rebalance_basket': getattr(strat, 'rebalance_basket', ''),
+            'timeframe': strat.timeframe,
+            'period_1': strat.period_1,
+            'period_2': strat.period_2,
+            'period_3': strat.period_3,
+            'buy_threshold': strat.buy_threshold,
+            'sell_threshold': strat.sell_threshold,
+            'grid_lower': strat.grid_lower,
+            'grid_upper': strat.grid_upper,
+            'grid_levels': strat.grid_levels,
+            'stop_loss_pct': strat.stop_loss_pct,
+            'take_profit_pct': strat.take_profit_pct,
+            'trailing_stop_pct': strat.trailing_stop_pct,
+            'cooldown_minutes': strat.cooldown_minutes,
+            'ai_confidence_min': getattr(strat, 'ai_confidence_min', 70.0),
+        }
+        # Allow live SL/TP quick-tuning overrides inside Backtest Lab
+        if payload.get('stop_loss_pct') is not None and str(payload.get('stop_loss_pct')).strip() != '':
+            config['stop_loss_pct'] = safe_float(payload.get('stop_loss_pct'), default=strat.stop_loss_pct or 0.0, min_val=0.0, max_val=80.0)
+        if payload.get('take_profit_pct') is not None and str(payload.get('take_profit_pct')).strip() != '':
+            config['take_profit_pct'] = safe_float(payload.get('take_profit_pct'), default=strat.take_profit_pct or 0.0, min_val=0.0, max_val=500.0)
+    else:
+        raw_basket = payload.get('rebalance_basket', '')
+        if isinstance(raw_basket, list):
+            raw_basket = json.dumps(raw_basket)
+        config = {
+            'strategy_type': (payload.get('strategy_type') or 'DCA').strip().upper(),
+            'symbol': (payload.get('symbol') or 'BTC_THB').strip().upper(),
+            'dca_amount': safe_float(payload.get('dca_amount'), default=1000.0),
+            'dca_interval': (payload.get('dca_interval') or 'daily').strip().lower(),
+            'budget': safe_float(payload.get('budget'), default=10000.0),
+            'target_percent': safe_float(payload.get('target_percent'), default=50.0),
+            'rebalance_threshold': safe_float(payload.get('rebalance_threshold'), default=5.0),
+            'rebalance_basket': raw_basket,
+            'timeframe': (payload.get('timeframe') or '').strip(),
+            'period_1': safe_int(payload.get('period_1'), default=14),
+            'period_2': safe_int(payload.get('period_2'), default=50),
+            'period_3': safe_int(payload.get('period_3'), default=7),
+            'buy_threshold': safe_float(payload.get('buy_threshold'), default=30.0),
+            'sell_threshold': safe_float(payload.get('sell_threshold'), default=70.0),
+            'grid_lower': safe_float(payload.get('grid_lower'), default=0.0),
+            'grid_upper': safe_float(payload.get('grid_upper'), default=0.0),
+            'grid_levels': safe_int(payload.get('grid_levels'), default=5),
+            'stop_loss_pct': safe_float(payload.get('stop_loss_pct'), default=0.0),
+            'take_profit_pct': safe_float(payload.get('take_profit_pct'), default=0.0),
+            'trailing_stop_pct': safe_float(payload.get('trailing_stop_pct'), default=0.0),
+            'cooldown_minutes': safe_int(payload.get('cooldown_minutes'), default=15),
+            'ai_confidence_min': safe_float(payload.get('ai_confidence_min'), default=70.0),
+        }
+
+    try:
+        from app.backtest import run_strategy_backtest
+        result = run_strategy_backtest(
+            config,
+            lookback_days=lookback_days,
+            initial_capital=initial_capital,
+            fee_pct=fee_pct,
+        )
+        return jsonify(result), 200
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({'ok': False, 'error': str(e)}), 200
+
+
+@bp.route('/api/forward-test/<int:strategy_id>', methods=['GET'])
+@login_required
+def api_forward_test(strategy_id):
+    """Return real-time Forward Test equity curve & live signal for a user's bot."""
+    strat = TradeSettings.query.filter_by(id=strategy_id, user_id=current_user.id).first()
+    if not strat:
+        return jsonify({'ok': False, 'error': 'Strategy not found or unauthorized.'}), 404
+
+    lookback_days = safe_int(request.args.get('days'), default=14, min_val=1, max_val=90)
+    try:
+        from app.backtest import build_forward_test_report
+        report = build_forward_test_report(strat, current_user, lookback_days=lookback_days)
+        return jsonify(report), 200
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({'ok': False, 'error': str(e)}), 200
+
+
+@bp.route('/api/forward-test/<int:strategy_id>/start', methods=['POST'])
+@login_required
+def api_forward_test_start(strategy_id):
+    """Enable Live Forward Test (active + paper simulation mode) on a user's bot."""
+    strat = TradeSettings.query.filter_by(id=strategy_id, user_id=current_user.id).first()
+    if not strat:
+        return jsonify({'ok': False, 'error': 'Strategy not found or unauthorized.'}), 404
+    try:
+        strat.is_active = True
+        strat.paper_mode = True
+        db.session.commit()
+        return jsonify({
+            'ok': True,
+            'strategy_id': strat.id,
+            'is_active': True,
+            'paper_mode': True,
+            'message': 'เปิด Forward Test สด (โหมดจำลอง ฿100,000) เรียบร้อยแล้ว',
+        }), 200
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': str(e)}), 200
+
+
+@bp.route('/api/backtest/compare', methods=['POST'])
+@login_required
+def api_backtest_compare():
+    """Compare all 9 strategies side-by-side on real Bitkub historical OHLC."""
+    payload = request.get_json(silent=True) or request.form or {}
+    symbol = (payload.get('symbol') or 'BTC_THB').strip().upper()
+    lookback_days = safe_int(payload.get('lookback_days'), default=30, min_val=1, max_val=2000)
+    initial_capital = safe_float(payload.get('initial_capital'), default=100000.0, min_val=1000.0, max_val=100000000.0)
+    fee_pct = safe_float(payload.get('fee_pct'), default=0.25, min_val=0.0, max_val=5.0)
+    try:
+        from app.backtest import compare_all_strategies
+        res = compare_all_strategies(symbol, lookback_days=lookback_days, initial_capital=initial_capital, fee_pct=fee_pct)
+        return jsonify(res), 200
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({'ok': False, 'error': str(e)}), 200
+
+
+@bp.route('/api/forward-test/<int:strategy_id>/tick', methods=['POST'])
+@login_required
+def api_forward_test_tick(strategy_id):
+    """Run one live Forward Test signal check & paper trade tick right now."""
+    strat = TradeSettings.query.filter_by(id=strategy_id, user_id=current_user.id).first()
+    if not strat:
+        return jsonify({'ok': False, 'error': 'Strategy not found or unauthorized.'}), 404
+    try:
+        from app.backtest import execute_forward_tick
+        res = execute_forward_tick(strat, current_user)
+        return jsonify(res), 200
+    except Exception as e:
+        db.session.rollback()
+        traceback.print_exc()
+        return jsonify({'ok': False, 'error': str(e)}), 200
+
+
+@bp.route('/api/market/ohlc', methods=['GET'])
+@login_required
+def api_market_ohlc():
+    """Serve live Bitkub OHLC candles + EMA20/EMA50 + user's own BUY/SELL markers for Dashboard Trade Chart."""
+    from app.backtest import _downsample_indices, _format_ts_label, _pick_resolution, fetch_ohlc_candles
+    from app.trading import calculate_ema, to_order_symbol
+
+    symbol = to_order_symbol((request.args.get('symbol') or 'BTC_THB').strip().upper())
+    days = safe_int(request.args.get('days'), default=30, min_val=1, max_val=2000)
+    resolution = _pick_resolution(days, request.args.get('tf'))
+
+    candles = fetch_ohlc_candles(symbol, resolution, days)
+    if not candles:
+        return jsonify({'ok': False, 'error': f'ไม่พบข้อมูลกราฟสำหรับ {symbol}'}), 200
+
+    cutoff = candles[-1]['t'] - (days * 86400)
+    start_idx = 0
+    for i, c in enumerate(candles):
+        if c['t'] >= cutoff:
+            start_idx = i
+            break
+    if len(candles) - start_idx < 5:
+        start_idx = max(0, len(candles) - min(len(candles), 30))
+
+    closes_all = [c['c'] for c in candles]
+    ema20_all = calculate_ema(closes_all, 20)
+    ema50_all = calculate_ema(closes_all, 50)
+
+    win_candles = candles[start_idx:]
+    win_ema20 = ema20_all[start_idx:] if isinstance(ema20_all, list) else [None] * len(win_candles)
+    win_ema50 = ema50_all[start_idx:] if isinstance(ema50_all, list) else [None] * len(win_candles)
+
+    sample = _downsample_indices(len(win_candles), 110)
+    idx_map = {orig: pos for pos, orig in enumerate(sample)}
+
+    labels = [_format_ts_label(win_candles[i]['t'], days) for i in sample]
+    prices = [round(win_candles[i]['c'], 4) for i in sample]
+    ema20 = [round(win_ema20[i], 4) if (i < len(win_ema20) and win_ema20[i] is not None) else None for i in sample]
+    ema50 = [round(win_ema50[i], 4) if (i < len(win_ema50) and win_ema50[i] is not None) else None for i in sample]
+
+    # Map user's own trades on this symbol onto the chart
+    buy_pts = [None] * len(sample)
+    sell_pts = [None] * len(sample)
+    first_ts = win_candles[0]['t']
+    user_trades = (
+        TradeHistory.query
+        .filter_by(user_id=current_user.id, symbol=symbol)
+        .filter(TradeHistory.timestamp >= datetime.utcfromtimestamp(first_ts))
+        .order_by(TradeHistory.timestamp.asc())
+        .all()
+    )
+    for tr in user_trades:
+        tr_ts = int(tr.timestamp.timestamp()) if tr.timestamp else first_ts
+        nearest_win = min(range(len(win_candles)), key=lambda k: abs(win_candles[k]['t'] - tr_ts))
+        nearest_s = min(sample, key=lambda s: abs(s - nearest_win))
+        pos = idx_map[nearest_s]
+        p_val = round(float(tr.price or win_candles[nearest_win]['c']), 4)
+        if (tr.side or '').upper() == 'BUY':
+            buy_pts[pos] = p_val
+        elif (tr.side or '').upper() == 'SELL':
+            sell_pts[pos] = p_val
+
+    first_p = prices[0] if prices else 0.0
+    last_p = prices[-1] if prices else 0.0
+    pct_change = ((last_p - first_p) / first_p * 100.0) if first_p > 0 else 0.0
+
+    return jsonify({
+        'ok': True,
+        'symbol': symbol,
+        'days': days,
+        'resolution': resolution,
+        'last_price': last_p,
+        'pct_change': round(pct_change, 2),
+        'labels': labels,
+        'prices': prices,
+        'ema20': ema20,
+        'ema50': ema50,
+        'buy_markers': buy_pts,
+        'sell_markers': sell_pts,
+    }), 200
+
+
+@bp.route('/pricing')
+def pricing():
+    user_orders = []
+    if current_user.is_authenticated:
+        user_orders = (
+            PaymentOrder.query.filter_by(user_id=current_user.id)
+            .order_by(PaymentOrder.created_at.desc())
+            .limit(20)
+            .all()
+        )
+    return render_template('pricing.html', user_orders=user_orders)
+
+
+@bp.route('/pricing/checkout', methods=['POST'])
+@login_required
+def pricing_checkout():
+    payload = request.get_json(silent=True) or request.form or {}
+    plan_code = (payload.get('plan_code') or '').strip().upper()
+    if plan_code not in ('PRO_MONTHLY', 'LIFETIME'):
+        return jsonify({'ok': False, 'error': 'แพ็กเกจไม่ถูกต้อง'}), 400
+
+    try:
+        from app.payments import create_payment_order, PLAN_CATALOG
+        order = create_payment_order(current_user, plan_code)
+        plan_info = PLAN_CATALOG.get(plan_code, {})
+        return jsonify({
+            'ok': True,
+            'order_ref': order.order_ref,
+            'plan_code': order.plan_code,
+            'plan_name': plan_info.get('name_th', plan_code),
+            'amount_thb': order.amount_thb,
+            'qr_payload': order.qr_payload,
+            'status': order.status,
+        }), 200
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@bp.route('/pricing/sandbox-pay/<order_ref>', methods=['POST'])
+@login_required
+def pricing_sandbox_pay(order_ref):
+    order = PaymentOrder.query.filter_by(order_ref=order_ref, user_id=current_user.id).first_or_404()
+    try:
+        from app.payments import activate_order_payment
+        activate_order_payment(order, raw_payload='sandbox_auto_pay_confirmed')
+        flash(f'ชำระเงินอัตโนมัติ (Sandbox) สำเร็จ! เปิดใช้งานแพ็กเกจ {order.plan_code} แล้ว', 'success')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'เกิดข้อผิดพลาดในการยืนยันชำระเงิน: {e}', 'danger')
+    return redirect(url_for('main.pricing'))
+
+
+@bp.route('/pricing/submit-slip/<order_ref>', methods=['POST'])
+@login_required
+def pricing_submit_slip(order_ref):
+    order = PaymentOrder.query.filter_by(order_ref=order_ref, user_id=current_user.id).first_or_404()
+    slip_ref = (request.form.get('slip_ref') or '').strip()[:128]
+    if not slip_ref:
+        flash('กรุณากรอกเลขที่สลิปอ้างอิง', 'warning')
+        return redirect(url_for('main.pricing'))
+    order.slip_ref = slip_ref
+    db.session.commit()
+    flash(f'บันทึกเลขที่สลิป ({slip_ref}) สำหรับคำสั่งซื้อ {order.order_ref} แล้ว ทีมงานจะตรวจสอบโดยเร็ว', 'success')
+    return redirect(url_for('main.pricing'))
+
+
+@bp.route('/contact', methods=['GET', 'POST'])
+def contact():
+    if request.method == 'POST':
+        name = (request.form.get('name') or '').strip()[:100]
+        email = (request.form.get('email') or '').strip()[:120]
+        subject = (request.form.get('subject') or '').strip()[:160]
+        message = (request.form.get('message') or '').strip()[:3000]
+
+        if not name or not email or not subject or not message:
+            flash('กรุณากรอกข้อมูลให้ครบทุกช่อง', 'danger')
+            return redirect(url_for('main.contact'))
+
+        msg = ContactMessage(
+            user_id=current_user.id if current_user.is_authenticated else None,
+            name=name,
+            email=email,
+            subject=subject,
+            message=message,
+            status='NEW',
+        )
+        db.session.add(msg)
+        db.session.commit()
+        flash('ส่งข้อความถึงทีมงานเรียบร้อยแล้ว ขอบคุณที่ติดต่อเรา', 'success')
+        return redirect(url_for('main.contact'))
+
+    return render_template('contact.html')
+
+
+@bp.route('/edit_strategy/<int:id>', methods=['POST'])
+@login_required
+def edit_strategy(id):
+    strat = TradeSettings.query.get_or_404(id)
+
+    if strat.user_id != current_user.id:
+        flash('Unauthorized access.', 'danger')
+        return redirect(url_for('main.bot_control'))
+
+    try:
+        symbol = (request.form.get('symbol') or strat.symbol).strip().upper()
+        if symbol:
+            strat.symbol = symbol
+
+        ok, err_msg = _apply_strategy_fields(strat, request.form, is_new=False)
+        if not ok:
+            flash(err_msg, 'warning')
+            return redirect(url_for('main.bot_control'))
+
+        strat.is_active = parse_bool(request.form.get('is_active'))
+
+        db.session.commit()
+        flash(f'Strategy {strat.symbol} ({strat.strategy_type}) updated.', 'success')
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Error updating strategy: {str(e)}', 'danger')
+
+    return redirect(url_for('main.bot_control'))
+
+
+@bp.route('/toggle_strategy/<int:id>', methods=['POST'])
+@login_required
+def toggle_strategy(id):
+    strat = TradeSettings.query.get_or_404(id)
+    if strat.user_id != current_user.id:
+        flash('Unauthorized access.', 'danger')
+        return redirect(url_for('main.bot_control'))
+
+    strat.is_active = not bool(strat.is_active)
+    db.session.commit()
+    state = 'activated' if strat.is_active else 'paused'
+    flash(f'{strat.symbol} ({strat.strategy_type}) {state}.', 'success')
+    return redirect(url_for('main.bot_control'))
+
+
+@bp.route('/delete_strategy/<int:id>', methods=['POST'])
+@login_required
+def delete_strategy(id):
+    strat = TradeSettings.query.get_or_404(id)
+    if strat.user_id != current_user.id:
+        flash('Unauthorized access.', 'danger')
+        return redirect(url_for('main.bot_control'))
+
+    db.session.delete(strat)
+    db.session.commit()
+    flash('Strategy deleted.', 'success')
+    return redirect(url_for('main.bot_control'))

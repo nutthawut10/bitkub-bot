@@ -1,0 +1,1449 @@
+{% extends "base.html" %}
+{% block title %}กลยุทธ์บอท — Bitkub Bot{% endblock %}
+{% block page_title %}<span data-i18n="bot.title">กลยุทธ์บอทอัตโนมัติ</span>{% endblock %}
+
+{% block content %}
+<div class="bot-shell mx-auto" style="max-width: 1440px;">
+
+    <!-- Header & Risk Filter -->
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+        <div>
+            <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em;" data-i18n="bot.title">กลยุทธ์บอทอัตโนมัติ</h2>
+            <p class="text-secondary mb-0 small" data-i18n="bot.subtitle">ตั้งค่าบอทออมระยะยาว กองทุนหลายเหรียญ หรือเก็งกำไรระยะสั้น พร้อมระบบจำกัดความเสี่ยง</p>
+        </div>
+        <div class="ios-segmented" style="max-width: 520px; width: 100%;" id="riskFilterBar">
+            <button type="button" class="ios-segmented-btn active" onclick="filterByRisk('ALL', this)" data-i18n="risk.all">ทั้งหมด</button>
+            <button type="button" class="ios-segmented-btn" onclick="filterByRisk('LOW', this)" data-i18n="risk.low">เสี่ยงต่ำ</button>
+            <button type="button" class="ios-segmented-btn" onclick="filterByRisk('MEDIUM', this)" data-i18n="risk.medium">ปานกลาง</button>
+            <button type="button" class="ios-segmented-btn" onclick="filterByRisk('HIGH', this)" data-i18n="risk.high">เสี่ยงสูง</button>
+        </div>
+    </div>
+
+    <!-- 0. Live Groq AI Market Analyzer Card -->
+    <section class="ios-card ai-glow-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h5 class="fw-bold mb-0"><i class="fas fa-brain text-primary me-2"></i><span data-i18n="ai.title">วิเคราะห์ตลาดด้วย Groq AI</span></h5>
+                <small class="text-secondary" data-i18n="ai.subtitle">ให้ AI สแกน RSI, EMA, Bollinger Bands แบบเรียลไทม์ พร้อมแนะนำ BUY / SELL / HOLD</small>
+            </div>
+            <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-3 small fw-semibold" onclick="openGuideForStrategy('LLM_AI')">
+                <i class="fas fa-circle-play text-primary me-1"></i>คู่มือ AI
+            </button>
+        </div>
+
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-sm-5 col-md-4">
+                <label class="form-label small fw-semibold text-secondary mb-1">เลือกเหรียญที่จะวิเคราะห์</label>
+                <select id="aiAnalyzeSymbol" class="form-select ios-select" data-coin-picker>
+                    {% for sym in available_symbols %}
+                    <option value="{{ sym }}" data-price="{{ symbol_prices.get(sym, 0) }}" {% if sym == 'BTC_THB' %}selected{% endif %}>{{ sym }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-sm-3 col-md-2">
+                <label class="form-label small fw-semibold text-secondary mb-1">ความเสี่ยง</label>
+                <select id="aiAnalyzeRisk" class="form-select ios-select">
+                    <option value="LOW">ต่ำ (Low)</option>
+                    <option value="MEDIUM" selected>ปานกลาง</option>
+                    <option value="HIGH">สูง (High)</option>
+                </select>
+            </div>
+            <div class="col-6 col-sm-4 col-md-3">
+                <label class="form-label small fw-semibold text-secondary mb-1">Groq Model</label>
+                <select id="aiAnalyzeModel" class="form-select ios-select">
+                    <option value="openai/gpt-oss-120b" selected>GPT-OSS 120B (แนะนำ)</option>
+                    <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (ไทย/อังกฤษ)</option>
+                    <option value="openai/gpt-oss-20b">GPT-OSS 20B (เร็ว)</option>
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <button type="button" id="btnRunAiAnalyze" class="ios-btn-primary w-100 py-2 fw-bold" onclick="runLiveAiAnalysis()">
+                    <i class="fas fa-sparkles me-1"></i><span data-i18n="ai.analyze_btn">วิเคราะห์ด้วย AI</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="aiAnalyzeResult" class="d-none mt-3 p-3 rounded-4 risk-box"></div>
+    </section>
+
+    <!-- 1. Recommended Presets + Animated Strategy Guide -->
+    <section class="mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <span class="ios-section-title mb-0">
+                <i class="fas fa-wand-magic-sparkles me-1 text-primary"></i>
+                <span data-i18n="bot.presets_title">กลยุทธ์แนะนำพร้อมใช้</span>
+            </span>
+            <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-3 small fw-semibold" onclick="openGuideForStrategy('DCA')">
+                <i class="fas fa-circle-play text-primary me-1"></i><span data-i18n="bot.animated_guide">คู่มือ Animation ทั้ง 8 กลยุทธ์</span>
+            </button>
+        </div>
+        <div class="row g-3" id="presetsGrid">
+            {% set icon_map = {
+                'DCA': 'fa-calendar-check',
+                'REBALANCE': 'fa-chart-pie',
+                'VALUE_AVG': 'fa-layer-group',
+                'RSI': 'fa-wave-square',
+                'TREND_EMA': 'fa-chart-line',
+                'GRID': 'fa-grip',
+                'BREAKOUT': 'fa-bolt',
+                'MOMENTUM': 'fa-fire-flame-curved',
+                'LLM_AI': 'fa-brain'
+            } %}
+            {% for p in recommended_presets %}
+            <div class="col-12 col-sm-6 col-lg-4 col-xl-3 preset-item" data-risk="{{ p.risk_level }}">
+                <div class="ios-card preset-card w-100 h-100 p-3 d-flex flex-column justify-content-between gap-2" data-preset-id="{{ p.id }}">
+                    <div>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <div class="preset-icon-wrap flex-shrink-0">
+                                <i class="fas {{ icon_map.get(p.strategy_type, 'fa-robot') }}"></i>
+                            </div>
+                            <span class="ios-pill text-nowrap {{ 'ios-badge-low' if p.risk_level == 'LOW' else ('ios-badge-medium' if p.risk_level == 'MEDIUM' else 'ios-badge-high') }}" style="font-size: 0.64rem; padding: 3px 8px;">
+                                {{ 'MED' if p.risk_level == 'MEDIUM' else p.risk_level }} • {{ p.timeframe_horizon }}
+                            </span>
+                        </div>
+                        <div class="fw-bold small mb-1 bilingual-text" data-th="{{ p.title_th }}" data-en="{{ p.title_en }}">{{ p.title_th }}</div>
+                        <div class="text-secondary mb-1 bilingual-text" style="font-size: 0.75rem; line-height: 1.4;" data-th="{{ p.description_th }}" data-en="{{ p.description_en }}">{{ p.description_th }}</div>
+                        {% if p.reason_th %}
+                        <div class="text-primary bilingual-text" style="font-size: 0.7rem; line-height: 1.35;" data-th="💡 {{ p.reason_th }}" data-en="💡 {{ p.reason_en }}">💡 {{ p.reason_th }}</div>
+                        {% endif %}
+                    </div>
+                    <div class="d-flex gap-1 pt-2 border-top border-secondary-subtle">
+                        <button type="button" class="ios-btn-primary ios-btn-sm flex-grow-1 py-1 px-2 fw-semibold" style="font-size: 0.72rem;" onclick="applyRecommendedPreset('{{ p.id }}', this)">
+                            <i class="fas fa-check me-1"></i><span data-i18n="bot.apply_preset">ใช้แนะนำ</span>
+                        </button>
+                        <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-2 fw-semibold text-nowrap" style="font-size: 0.72rem;" onclick="backtestPreset('{{ p.id }}')" title="ทดสอบ Backtest จากข้อมูลจริงย้อนหลัง">
+                            <i class="fas fa-chart-area text-success"></i>
+                        </button>
+                        <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-2 fw-semibold text-nowrap" style="font-size: 0.72rem;" onclick="openGuideForStrategy('{{ p.strategy_type }}')" title="คู่มือ Animation">
+                            <i class="fas fa-circle-play text-primary"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <!-- 2. Create New Strategy Card -->
+    <section class="ios-card ios-glass p-4 mb-4" id="createStrategyCard">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h5 class="fw-bold mb-0"><i class="fas fa-plus-circle text-primary me-2"></i><span data-i18n="bot.create_title">สร้างกลยุทธ์บอทใหม่</span></h5>
+                <small class="text-secondary">เลือกเหรียญ กลยุทธ์ และตั้งค่า Stop-Loss / Take-Profit</small>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span id="selectedPresetBadge" class="ios-pill bg-primary-subtle text-primary d-none small">โหลดการตั้งค่าแนะนำแล้ว</span>
+                <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-3 small fw-semibold" onclick="backtestCurrentForm()">
+                    <i class="fas fa-chart-area text-success me-1"></i><span>Backtest ย้อนหลัง</span>
+                </button>
+                <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-3 small fw-semibold" onclick="openGuideForStrategy(document.getElementById('strategy_type').value)">
+                    <i class="fas fa-circle-play text-primary me-1"></i><span data-i18n="bot.animated_guide">คู่มือ Animation</span>
+                </button>
+            </div>
+        </div>
+
+        <form method="POST" action="{{ url_for('main.bot_control') }}" id="addStrategyForm" onsubmit="return syncBeforeCreateSubmit()">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="row g-3 mb-4">
+                <div class="col-12 col-md-4" id="addSymbolWrap">
+                    <label class="form-label small fw-semibold text-secondary" data-i18n="bot.coin_pair">คู่เหรียญ</label>
+                    <select name="symbol" id="add_symbol" class="form-select ios-select fw-semibold" data-coin-picker required>
+                        {% for sym in available_symbols %}
+                        <option value="{{ sym }}" data-price="{{ symbol_prices.get(sym, 0) }}" {% if sym == 'BTC_THB' %}selected{% endif %}>{{ sym }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-12 col-md-4">
+                    <label class="form-label small fw-semibold text-secondary" data-i18n="bot.strategy_type">ประเภทกลยุทธ์</label>
+                    <select name="strategy_type" id="strategy_type" class="form-select ios-select fw-semibold" onchange="toggleStratFields()">
+                        <optgroup label="AI อัจฉริยะ (Groq LLM)">
+                            <option value="LLM_AI">Groq AI Trader (วิเคราะห์และตัดสินใจด้วย LLM)</option>
+                        </optgroup>
+                        <optgroup label="ความเสี่ยงต่ำ • ระยะยาว (Low Risk)">
+                            <option value="DCA">Smart DCA (ออมอัตโนมัติ + ซื้อเพิ่มตอนย่อ)</option>
+                            <option value="REBALANCE">Rebalance (เหรียญเดียว / กองทุนหลายเหรียญ)</option>
+                            <option value="VALUE_AVG">Value Averaging (สะสมเพิ่มใต้เส้น EMA)</option>
+                        </optgroup>
+                        <optgroup label="ความเสี่ยงปานกลาง • เทรดรอบ (Medium Risk)">
+                            <option value="RSI">RSI Mean Reversion (ซื้อ Oversold / ขาย Overbought)</option>
+                            <option value="TREND_EMA">EMA Trend Following (ตามเทรนด์ EMA 20/50)</option>
+                            <option value="GRID">Grid Trading (บอทกริดซื้อถูกขายแพง)</option>
+                        </optgroup>
+                        <optgroup label="ความเสี่ยงสูง • ระยะสั้น (High Risk)">
+                            <option value="BREAKOUT">Bollinger Breakout (ทะลุกรอบความผันผวน)</option>
+                            <option value="MOMENTUM">Fast Momentum Scalper (โมเมนตัมเร็ว)</option>
+                        </optgroup>
+                        <optgroup label="คลาสสิก / Legacy">
+                            <option value="CDC_ACTION_ZONE">CDC Action Zone</option>
+                            <option value="MACD_TREND">MACD Trend</option>
+                        </optgroup>
+                    </select>
+                </div>
+
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-semibold text-secondary">ระดับความเสี่ยง</label>
+                    <select name="risk_level" id="add_risk_level" class="form-select ios-select">
+                        <option value="LOW">ต่ำ (Low)</option>
+                        <option value="MEDIUM">ปานกลาง (Medium)</option>
+                        <option value="HIGH">สูง (High)</option>
+                    </select>
+                </div>
+
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-semibold text-secondary">ระยะเวลา</label>
+                    <select name="timeframe_horizon" id="add_horizon" class="form-select ios-select">
+                        <option value="LONG">ระยะยาว (Long)</option>
+                        <option value="SHORT">ระยะสั้น (Short)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Panel: DCA -->
+            <div id="panel_DCA" class="strat-panel p-3 p-md-4 rounded-4 mb-4">
+                <div class="fw-bold small text-primary mb-3"><i class="fas fa-clock me-2"></i>ตั้งค่า Smart DCA</div>
+                <div class="row g-3">
+                    <div class="col-12 col-md-4">
+                        <label class="form-label small fw-semibold text-secondary">จำนวนเงินซื้อต่อรอบ (บาท)</label>
+                        <input type="number" step="0.01" min="10" name="dca_amount" id="dca_amount_val" value="500" class="form-control ios-input tabular-nums" required>
+                    </div>
+                    <div class="col-6 col-md-4">
+                        <label class="form-label small fw-semibold text-secondary">ความถี่</label>
+                        <select name="dca_interval" id="dca_interval_val" class="form-select ios-select">
+                            <option value="hourly">ทุกชั่วโมง (Hourly)</option>
+                            <option value="daily" selected>ทุกวัน (Daily)</option>
+                            <option value="weekly">ทุกสัปดาห์ (Weekly)</option>
+                            <option value="monthly">ทุกเดือน (Monthly)</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-4">
+                        <label class="form-label small fw-semibold text-secondary">เวลาดำเนินการ</label>
+                        <input type="time" name="dca_time" id="dca_time_val" value="09:00" class="form-control ios-input">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel: REBALANCE (Single Coin OR Multi-Coin Fund) -->
+            <div id="panel_REBALANCE" class="strat-panel p-3 p-md-4 rounded-4 mb-4 d-none">
+                <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
+                    <div class="fw-bold small text-info"><i class="fas fa-scale-balanced me-2"></i>ตั้งค่า Rebalance</div>
+                    <div class="ios-segmented flex-shrink-0" style="width: auto; max-width: 100%;" id="createRebalScopeSeg">
+                        <button type="button" class="ios-segmented-btn active text-nowrap px-3" style="flex: 0 1 auto;" data-scope="basket" onclick="setRebalScope('create', 'basket')">
+                            <i class="fas fa-chart-pie me-1"></i><span data-i18n="bot.rebalance_fund">กองทุนหลายเหรียญ</span>
+                        </button>
+                        <button type="button" class="ios-segmented-btn text-nowrap px-3" style="flex: 0 1 auto;" data-scope="single" onclick="setRebalScope('create', 'single')">
+                            <span data-i18n="bot.rebalance_single">เหรียญเดียว</span>
+                        </button>
+                    </div>
+                </div>
+
+                <input type="hidden" name="rebalance_scope" id="create_rebal_scope" value="basket">
+                <input type="hidden" name="rebalance_basket" id="create_rebal_basket" value="">
+
+                <!-- Multi-Coin Fund Builder -->
+                <div id="create_basket_section" class="mb-3">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <span class="small fw-semibold text-secondary" data-i18n="bot.fund_presets">ชุดกองทุนแนะนำ:</span>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="ios-pill preset-pill" onclick="loadFundPreset('create', 'core')">
+                                กองทุนหลัก (BTC 50% / ETH 30% / THB 20%)
+                            </button>
+                            <button type="button" class="ios-pill preset-pill" onclick="loadFundPreset('create', 'growth')">
+                                กองทุนเติบโต (BTC 40% / ETH 25% / SOL 20% / THB 15%)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="create_basket_rows" class="d-flex flex-column gap-2 mb-3"></div>
+
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-3 small fw-semibold" onclick="addBasketRow('create')">
+                            <i class="fas fa-plus me-1"></i><span data-i18n="bot.add_coin">เพิ่มเหรียญ / เงินสด THB</span>
+                        </button>
+                        <div class="d-flex align-items-center gap-2 small">
+                            <span class="text-secondary" data-i18n="bot.total_alloc">สัดส่วนรวม:</span>
+                            <span id="create_basket_total_badge" class="ios-pill ios-badge-low tabular-nums fw-bold">100%</span>
+                        </div>
+                    </div>
+
+                    <!-- Live Colorful Allocation Bar -->
+                    <div class="fund-alloc-bar mb-1" id="create_basket_bar"></div>
+                    <div id="create_basket_warn" class="small text-danger d-none" data-i18n="bot.must_equal_100">สัดส่วนรวมต้องเท่ากับ 100% พอดี</div>
+                </div>
+
+                <!-- Single-Coin Target (shown only in single mode) -->
+                <div id="create_single_target_wrap" class="row g-3 mb-3 d-none">
+                    <div class="col-12 col-md-6">
+                        <label class="form-label small fw-semibold text-secondary">สัดส่วนเป้าหมายเหรียญหลัก (%)</label>
+                        <input type="number" step="0.1" min="1" max="100" name="target_percent" id="reb_target" value="50" class="form-control ios-input tabular-nums">
+                    </div>
+                </div>
+
+                <!-- Shared Rebalance Params -->
+                <div class="row g-3">
+                    <div class="col-12 col-md-4">
+                        <label class="form-label small fw-semibold text-secondary">งบประมาณ (บาท, เว้นว่าง = ทั้งพอร์ต)</label>
+                        <input type="number" step="0.01" min="0" name="budget" id="reb_budget" placeholder="เช่น 20000" class="form-control ios-input tabular-nums">
+                    </div>
+                    <div class="col-6 col-md-4">
+                        <label class="form-label small fw-semibold text-secondary">เงื่อนไขปรับสมดุล</label>
+                        <select name="rebalance_mode" id="reb_mode" class="form-select ios-select">
+                            <option value="percent">ส่วนต่างเปอร์เซ็นต์ (%)</option>
+                            <option value="amount">ส่วนต่างจำนวนเงิน (THB)</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-4">
+                        <label class="form-label small fw-semibold text-secondary">ค่าความคลาดเคลื่อน (±)</label>
+                        <input type="number" step="0.1" min="0.1" name="rebalance_threshold" id="reb_threshold" value="5" class="form-control ios-input tabular-nums" required>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel: VALUE_AVG -->
+            <div id="panel_VALUE_AVG" class="strat-panel p-3 p-md-4 rounded-4 mb-4 d-none">
+                <div class="fw-bold small text-success mb-3"><i class="fas fa-layer-group me-2"></i>ตั้งค่า Value Averaging (สะสมตอนราคาย่อ)</div>
+                <div class="row g-3">
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">ฐานซื้อ (บาท)</label>
+                        <input type="number" step="0.01" min="10" name="dca_amount" id="va_amount" value="1000" class="form-control ios-input tabular-nums" required>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">Timeframe</label>
+                        <select name="timeframe" id="va_tf" class="form-select ios-select">
+                            <option value="60">1 ชั่วโมง</option>
+                            <option value="240">4 ชั่วโมง</option>
+                            <option value="1D" selected>1 วัน</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">เส้น EMA อ้างอิง</label>
+                        <input type="number" min="5" max="300" name="period_1" id="va_ema" value="50" class="form-control ios-input tabular-nums">
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">พักซื้อเมื่อแพงกว่า (+%)</label>
+                        <input type="number" step="0.5" min="1" name="buy_threshold" id="va_overheat" value="10" class="form-control ios-input tabular-nums">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel: GRID -->
+            <div id="panel_GRID" class="strat-panel p-3 p-md-4 rounded-4 mb-4 d-none">
+                <div class="fw-bold small text-warning mb-3"><i class="fas fa-grip me-2"></i>ตั้งค่า Grid Trading</div>
+                <div class="row g-3">
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">ราคาต่ำสุด (บาท)</label>
+                        <input type="number" step="any" min="0.0001" name="grid_lower" id="grid_lower_val" placeholder="เช่น 2500000" class="form-control ios-input tabular-nums" required>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">ราคาสูงสุด (บาท)</label>
+                        <input type="number" step="any" min="0.0001" name="grid_upper" id="grid_upper_val" placeholder="เช่น 3200000" class="form-control ios-input tabular-nums" required>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">จำนวนชั้นกริด</label>
+                        <input type="number" min="2" max="100" name="grid_levels" id="grid_levels_val" value="5" class="form-control ios-input tabular-nums" required>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">ขนาดไม้ต่อกริด (บาท)</label>
+                        <input type="number" step="0.01" min="10" name="dca_amount" id="grid_amount_val" value="500" class="form-control ios-input tabular-nums" required>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel: Technical Indicators -->
+            <div id="panel_TECH" class="strat-panel p-3 p-md-4 rounded-4 mb-4 d-none">
+                <div class="fw-bold small text-primary mb-3" id="techPanelTitle"><i class="fas fa-chart-area me-2"></i>ตั้งค่าอินดิเคเตอร์</div>
+                <div class="row g-3">
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">Timeframe</label>
+                        <select name="timeframe" id="tech_tf" class="form-select ios-select">
+                            <option value="15">15 นาที</option>
+                            <option value="60" selected>1 ชั่วโมง</option>
+                            <option value="240">4 ชั่วโมง</option>
+                            <option value="1D">1 วัน</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">ขนาดไม้ (บาท)</label>
+                        <input type="number" step="0.01" min="10" name="dca_amount" id="tech_amount" value="1000" class="form-control ios-input tabular-nums" required>
+                    </div>
+                    <div class="col-6 col-md-2" id="wrap_p1">
+                        <label class="form-label small fw-semibold text-secondary" id="lbl_p1">Period 1</label>
+                        <input type="number" name="period_1" id="tech_p1" value="14" class="form-control ios-input tabular-nums">
+                    </div>
+                    <div class="col-6 col-md-2" id="wrap_p2">
+                        <label class="form-label small fw-semibold text-secondary" id="lbl_p2">Period 2</label>
+                        <input type="number" name="period_2" id="tech_p2" value="50" class="form-control ios-input tabular-nums">
+                    </div>
+                    <div class="col-6 col-md-2" id="wrap_p3">
+                        <label class="form-label small fw-semibold text-secondary" id="lbl_p3">RSI Period</label>
+                        <input type="number" name="period_3" id="tech_p3" value="7" class="form-control ios-input tabular-nums">
+                    </div>
+                    <div class="col-6 col-md-2" id="wrap_buy">
+                        <label class="form-label small fw-semibold text-secondary" id="lbl_buy">Buy Level</label>
+                        <input type="number" step="0.1" name="buy_threshold" id="tech_buy" value="30" class="form-control ios-input tabular-nums">
+                    </div>
+                    <div class="col-6 col-md-2" id="wrap_sell">
+                        <label class="form-label small fw-semibold text-secondary" id="lbl_sell">Sell Level</label>
+                        <input type="number" step="0.1" name="sell_threshold" id="tech_sell" value="70" class="form-control ios-input tabular-nums">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel: LLM_AI (Groq AI Trader) -->
+            <div id="panel_LLM_AI" class="strat-panel p-3 p-md-4 rounded-4 mb-4 d-none">
+                <div class="fw-bold small text-primary mb-3"><i class="fas fa-brain me-2"></i>ตั้งค่า Groq AI Trader</div>
+                <div class="row g-3">
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">ขนาดไม้ (บาท)</label>
+                        <input type="number" step="0.01" min="10" name="dca_amount" id="ai_amount_val" value="1000" class="form-control ios-input tabular-nums" required>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">ความมั่นใจขั้นต่ำ (%)</label>
+                        <input type="number" step="1" min="50" max="99" name="ai_confidence_min" id="ai_conf_val" value="70" class="form-control ios-input tabular-nums">
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">Timeframe</label>
+                        <select name="timeframe" id="ai_tf_val" class="form-select ios-select">
+                            <option value="15">15 นาที</option>
+                            <option value="60" selected>1 ชั่วโมง</option>
+                            <option value="240">4 ชั่วโมง</option>
+                            <option value="1D">1 วัน</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">Groq Model</label>
+                        <select name="ai_model" id="ai_model_val" class="form-select ios-select">
+                            <option value="openai/gpt-oss-120b" selected>GPT-OSS 120B (แนะนำ)</option>
+                            <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (ไทย/อังกฤษ)</option>
+                            <option value="openai/gpt-oss-20b">GPT-OSS 20B (เร็ว)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Panel: CDC -->
+            <div id="panel_CDC" class="strat-panel p-3 p-md-4 rounded-4 mb-4 d-none">
+                <div class="fw-bold small text-success mb-3"><i class="fas fa-signal me-2"></i>ตั้งค่า CDC Action Zone</div>
+                <div class="row g-3">
+                    <div class="col-6 col-md-6">
+                        <label class="form-label small fw-semibold text-secondary">Timeframe</label>
+                        <select name="timeframe" id="cdc_tf" class="form-select ios-select">
+                            <option value="240">4 ชั่วโมง</option>
+                            <option value="1D" selected>1 วัน</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-6">
+                        <label class="form-label small fw-semibold text-secondary">จำนวนซื้อ (บาท, 0 = ทั้งพอร์ต)</label>
+                        <input type="number" step="0.01" min="0" name="cdc_amount" id="cdc_amt" placeholder="1000" class="form-control ios-input tabular-nums">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Universal Risk Management & Paper Mode -->
+            <div class="risk-box p-3 p-md-4 rounded-4 mb-4">
+                <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
+                    <div class="fw-bold small"><i class="fas fa-shield-halved text-primary me-2"></i><span data-i18n="bot.risk_mgmt">การจัดการความเสี่ยงและโหมดจำลอง</span></div>
+                    <label class="paper-toggle-pill d-inline-flex align-items-center gap-2 mb-0" for="add_paper_mode">
+                        <input class="ios-toggle m-0" type="checkbox" role="switch" id="add_paper_mode" name="paper_mode">
+                        <span class="fw-semibold small"><i class="fas fa-flask text-info me-1"></i><span data-i18n="bot.paper_mode">โหมดจำลอง (Paper Trade)</span></span>
+                        <span class="ios-pill bg-info-subtle text-info" style="font-size: 0.66rem;">ไม่ใช้เงินจริง</span>
+                    </label>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">Stop-Loss (%)</label>
+                        <input type="number" step="0.1" min="0" max="95" name="stop_loss_pct" id="add_sl" value="0" class="form-control ios-input tabular-nums" placeholder="0 = ปิด">
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">Take-Profit (%)</label>
+                        <input type="number" step="0.1" min="0" max="1000" name="take_profit_pct" id="add_tp" value="0" class="form-control ios-input tabular-nums" placeholder="0 = ปิด">
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">Trailing Stop (%)</label>
+                        <input type="number" step="0.1" min="0" max="95" name="trailing_stop_pct" id="add_trail" value="0" class="form-control ios-input tabular-nums" placeholder="0 = ปิด">
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-secondary">Cooldown (นาที)</label>
+                        <input type="number" min="0" max="10080" name="cooldown_minutes" id="add_cooldown" value="15" class="form-control ios-input tabular-nums">
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label class="form-label small fw-semibold text-secondary">
+                            <i class="fas fa-wallet text-primary me-1"></i>กระเป๋าเงินที่ใช้ (กันเงินจากกระเป๋าหลัก)
+                        </label>
+                        <select name="wallet_id" id="add_wallet_id" class="form-select ios-select">
+                            <option value="">เลือกอัตโนมัติ (ออม → Savings / เทรด → Trading)</option>
+                            {% for w in wallets %}
+                            <option value="{{ w.id }}" {% if w.is_locked %}disabled{% endif %}>
+                                {{ w.name }} — ฿{{ "{:,.0f}".format(w.balance_thb or 0) }}{% if w.is_locked %} 🔒 (ล็อกอยู่){% endif %}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <label class="form-label small fw-semibold text-secondary">
+                            <i class="fas fa-shield-halved text-success me-1"></i>วงเงินสูงสุดของบอทนี้ (THB, 0 = ตามยอดกระเป๋า)
+                        </label>
+                        <input type="number" step="100" min="0" name="max_allocation_thb" id="add_max_alloc" value="0" class="form-control ios-input tabular-nums" placeholder="เช่น 10000 (กันบอทซื้อเกินงบ)">
+                    </div>
+                </div>
+            </div>
+
+            <button type="submit" class="ios-btn-primary w-100 py-3 fw-bold">
+                <i class="fas fa-rocket me-2"></i><span data-i18n="bot.save_bot">เปิดใช้งานบอทกลยุทธ์</span>
+            </button>
+        </form>
+    </section>
+
+    <!-- 4. Active Bots Cards Grid -->
+    <section class="mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h5 class="fw-bold mb-0"><i class="fas fa-robot text-primary me-2"></i><span data-i18n="bot.active_title">บอทของคุณ</span> ({{ strategies|length }})</h5>
+            <small class="text-secondary">{{ strategies|selectattr('is_active')|list|length }} กำลังทำงาน</small>
+        </div>
+
+        {% if strategies %}
+        <div class="row g-3" id="activeBotsGrid">
+            {% for s in strategies %}
+            {% set r_lvl = (s.risk_level or 'LOW')|upper %}
+            {% set h_lvl = (s.timeframe_horizon or 'LONG')|upper %}
+            {% set is_fund = s.strategy_type == 'REBALANCE' and basket_map.get(s.id) %}
+            <div class="col-12 col-md-6 col-xl-4 bot-card-item" data-risk="{{ r_lvl }}">
+                <div class="ios-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between gap-3">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="bot-status-dot {{ 'bg-success' if s.is_active else 'bg-secondary' }}"></span>
+                                <h6 class="fw-bold mb-0">{{ 'Multi-Coin Fund' if is_fund else s.symbol }}</h6>
+                            </div>
+                            <div class="d-flex flex-wrap justify-content-end gap-1">
+                                {% if s.paper_mode %}
+                                <span class="ios-pill bg-info-subtle text-info" style="font-size: 0.68rem;">
+                                    <i class="fas fa-flask me-1"></i><span data-i18n="bot.mode_paper">จำลอง</span>
+                                </span>
+                                {% else %}
+                                <span class="ios-pill bg-primary-subtle text-primary" style="font-size: 0.68rem;" data-i18n="bot.mode_live">จริง</span>
+                                {% endif %}
+                                <span class="ios-pill {{ 'ios-badge-low' if r_lvl == 'LOW' else ('ios-badge-medium' if r_lvl == 'MEDIUM' else 'ios-badge-high') }}" style="font-size: 0.68rem;">
+                                    {{ r_lvl }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                            <span class="ios-pill bg-body-secondary fw-semibold small">{{ s.strategy_type }}</span>
+                            <span class="text-secondary" style="font-size: 0.72rem;">{{ h_lvl }} TERM</span>
+                            <span class="ms-auto small fw-semibold {{ 'text-success' if s.is_active else 'text-secondary' }}"
+                                  data-i18n="{{ 'bot.status_running' if s.is_active else 'bot.status_paused' }}">
+                                {{ 'กำลังทำงาน' if s.is_active else 'หยุดชั่วคราว' }}
+                            </span>
+                        </div>
+
+                        {% set bp = bot_pnl.per_bot.get(s.id, {}) if bot_pnl is defined and bot_pnl.per_bot else {} %}
+                        {% set p_thb = bp.get('pnl_thb', 0.0) %}
+                        {% set p_pct = bp.get('pnl_pct', 0.0) %}
+                        <div class="d-flex justify-content-between align-items-center px-2 py-1 rounded-3 mb-2" style="background: rgba(120,120,128,0.08);">
+                            <span class="small fw-bold tabular-nums {{ 'pnl-positive text-success' if p_thb > 0 else ('pnl-negative text-danger' if p_thb < 0 else 'text-secondary') }}">
+                                {{ '+' if p_thb > 0 else '' }}฿{{ "{:,.2f}".format(p_thb) }} ({{ '+' if p_pct > 0 else '' }}{{ "{:,.1f}".format(p_pct) }}%)
+                            </span>
+                            <span class="text-secondary tabular-nums" style="font-size: 0.7rem;">
+                                Win {{ "{:,.0f}".format(bp.get('win_rate', 0)) }}% • {{ bp.get('trades_count', 0) }} เทรด
+                            </span>
+                        </div>
+
+                        {% set w_bot = wallet_map.get(s.wallet_id) if wallet_map is defined else None %}
+                        {% set cap_bot = s.max_allocation_thb or 0 %}
+                        {% set used_bot = s.used_allocation_thb or 0 %}
+                        {% if w_bot or cap_bot > 0 %}
+                        <div class="px-2 py-1 rounded-3 mb-2" style="background: rgba(0,122,255,0.06); border: 1px solid rgba(0,122,255,0.14);">
+                            <div class="d-flex justify-content-between align-items-center gap-1" style="font-size:0.7rem;">
+                                <span class="fw-semibold text-truncate" style="color: {{ w_bot.color if w_bot else 'var(--ios-blue)' }};">
+                                    <i class="fas {{ w_bot.icon if w_bot else 'fa-wallet' }} me-1"></i>{{ w_bot.name if w_bot else 'จำกัดวงเงิน' }}
+                                </span>
+                                <span class="text-secondary tabular-nums text-nowrap">
+                                    {% if cap_bot > 0 %}฿{{ "{:,.0f}".format(used_bot) }} / ฿{{ "{:,.0f}".format(cap_bot) }}{% else %}คงเหลือ ฿{{ "{:,.0f}".format(w_bot.balance_thb or 0) }}{% endif %}
+                                </span>
+                            </div>
+                            {% if cap_bot > 0 %}
+                            {% set cap_pct = [((used_bot / cap_bot) * 100), 100]|min %}
+                            <div class="progress rounded-pill mt-1" style="height:4px; background: rgba(120,120,128,0.16);">
+                                <div class="progress-bar {{ 'bg-danger' if cap_pct >= 90 else ('bg-warning' if cap_pct >= 70 else 'bg-primary') }}" style="width: {{ cap_pct }}%;"></div>
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+
+                        {% include 'partials/strategy_config.html' %}
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center pt-2 border-top border-secondary-subtle">
+                        <small class="text-secondary" style="font-size: 0.72rem;">
+                            {% if s.last_run %}
+                            รันล่าสุด: {{ s.last_run.strftime('%d %b %H:%M') }}
+                            {% else %}
+                            รอจังหวะทำงานถัดไป
+                            {% endif %}
+                        </small>
+                        {% include 'partials/strategy_actions.html' %}
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="ios-card p-5 text-center text-secondary">
+            <i class="fas fa-robot fa-3x mb-3 opacity-50"></i>
+            <div class="fw-semibold mb-1" data-i18n="bot.no_bots">ยังไม่มีบอทกลยุทธ์ที่ตั้งค่าไว้</div>
+            <small>เลือกจากกลยุทธ์แนะนำด้านบน หรือตั้งค่าเองเพื่อเริ่มใช้งาน</small>
+        </div>
+        {% endif %}
+    </section>
+
+    <!-- 5. Bot Execution History -->
+    <section class="ios-card p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="fas fa-history text-primary me-2"></i><span data-i18n="bot.history_title">ประวัติการทำงานของบอท</span></h6>
+                <small class="text-secondary">คำสั่งซื้อ-ขายจริงและโหมดจำลองล่าสุด</small>
+            </div>
+            <span class="ios-pill bg-body-secondary text-secondary small">{{ bot_logs|length }} รายการ</span>
+        </div>
+        <div class="table-responsive" style="max-height: 420px; overflow-y: auto;">
+            <table class="table table-hover align-middle mb-0 ios-table">
+                <thead>
+                    <tr>
+                        <th>เวลา</th>
+                        <th>กลยุทธ์</th>
+                        <th>คู่เหรียญ</th>
+                        <th>ฝั่ง</th>
+                        <th class="text-end">ราคา</th>
+                        <th class="text-end">จำนวน</th>
+                        <th class="text-end">มูลค่า (THB)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for log in bot_logs %}
+                    <tr>
+                        <td class="text-secondary small tabular-nums text-nowrap">{{ log.timestamp.strftime('%Y-%m-%d %H:%M') }}</td>
+                        <td>
+                            {% set lbl = log.strategy_label or 'Bot' %}
+                            <span class="ios-pill {{ 'bg-info-subtle text-info' if '[PAPER]' in lbl else 'bg-body-secondary text-secondary' }}">{{ lbl }}</span>
+                        </td>
+                        <td class="fw-bold">{{ log.symbol }}</td>
+                        <td>
+                            <span class="ios-pill {{ 'ios-badge-low' if log.side == 'BUY' else 'ios-badge-high' }}">{{ log.side }}</span>
+                        </td>
+                        <td class="text-end tabular-nums">฿{{ "{:,.2f}".format(log.price or 0) }}</td>
+                        <td class="text-end tabular-nums">{{ "{:,.6f}".format(log.amount or 0) }}</td>
+                        <td class="text-end fw-bold tabular-nums">฿{{ "{:,.2f}".format(log.cost or 0) }}</td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="7" class="text-center py-4 text-secondary">ยังไม่มีประวัติการทำงานของบอท</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+<!-- Edit Strategy Modal -->
+<div class="modal fade" id="editStrategyModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content ios-card border-0 shadow-lg" style="border-radius: 24px;">
+            <div class="modal-header border-0 pb-0 pt-4 px-4">
+                <h5 class="modal-title fw-bold" data-i18n="bot.edit_title">แก้ไขกลยุทธ์</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <form id="editStrategyForm" method="POST" onsubmit="return syncBeforeEditSubmit()">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-12 col-md-4">
+                            <label class="form-label small fw-semibold text-secondary" data-i18n="bot.coin_pair">คู่เหรียญ</label>
+                            <select name="symbol" id="edit_symbol" class="form-select ios-select fw-semibold" data-coin-picker required>
+                                {% for sym in available_symbols %}
+                                <option value="{{ sym }}" data-price="{{ symbol_prices.get(sym, 0) }}">{{ sym }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-4">
+                            <label class="form-label small fw-semibold text-secondary" data-i18n="bot.strategy_type">กลยุทธ์</label>
+                            <input type="text" id="edit_strategy_type_display" class="form-control ios-input fw-semibold" readonly>
+                        </div>
+                        <div class="col-3 col-md-2">
+                            <label class="form-label small fw-semibold text-secondary">ความเสี่ยง</label>
+                            <select name="risk_level" id="edit_risk_level" class="form-select ios-select">
+                                <option value="LOW">Low</option>
+                                <option value="MEDIUM">Medium</option>
+                                <option value="HIGH">High</option>
+                            </select>
+                        </div>
+                        <div class="col-3 col-md-2">
+                            <label class="form-label small fw-semibold text-secondary">ระยะ</label>
+                            <select name="timeframe_horizon" id="edit_horizon" class="form-select ios-select">
+                                <option value="LONG">Long</option>
+                                <option value="SHORT">Short</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-3 mb-3 p-3 rounded-4 risk-box">
+                        <label class="d-inline-flex align-items-center gap-2 mb-0" for="edit_is_active">
+                            <input class="ios-toggle m-0" type="checkbox" role="switch" id="edit_is_active" name="is_active">
+                            <span class="fw-semibold small">เปิดทำงานบอท</span>
+                        </label>
+                        <label class="d-inline-flex align-items-center gap-2 mb-0 ms-auto" for="edit_paper_mode">
+                            <input class="ios-toggle m-0" type="checkbox" role="switch" id="edit_paper_mode" name="paper_mode">
+                            <span class="fw-semibold small"><i class="fas fa-flask text-info me-1"></i>โหมดจำลอง (Paper)</span>
+                        </label>
+                    </div>
+
+                    <!-- Edit DCA -->
+                    <div id="edit_panel_DCA" class="edit-panel p-3 rounded-4 mb-3 d-none risk-box">
+                        <div class="row g-3">
+                            <div class="col-4"><label class="form-label small text-secondary">จำนวน (THB)</label><input type="number" step="0.01" name="dca_amount" id="edit_dca_amount" class="form-control ios-input"></div>
+                            <div class="col-4">
+                                <label class="form-label small text-secondary">ความถี่</label>
+                                <select name="dca_interval" id="edit_dca_interval" class="form-select ios-select">
+                                    <option value="hourly">Hourly</option>
+                                    <option value="daily">Daily</option>
+                                    <option value="weekly">Weekly</option>
+                                    <option value="monthly">Monthly</option>
+                                </select>
+                            </div>
+                            <div class="col-4"><label class="form-label small text-secondary">เวลา</label><input type="time" name="dca_time" id="edit_dca_time" class="form-control ios-input"></div>
+                        </div>
+                    </div>
+
+                    <!-- Edit Rebalance (Single or Multi-Coin Fund) -->
+                    <div id="edit_panel_REBALANCE" class="edit-panel p-3 rounded-4 mb-3 d-none risk-box">
+                        <div class="ios-segmented mb-3" style="width: auto; max-width: 100%;" id="editRebalScopeSeg">
+                            <button type="button" class="ios-segmented-btn active text-nowrap px-3" style="flex: 0 1 auto;" data-scope="basket" onclick="setRebalScope('edit', 'basket')">กองทุนหลายเหรียญ</button>
+                            <button type="button" class="ios-segmented-btn text-nowrap px-3" style="flex: 0 1 auto;" data-scope="single" onclick="setRebalScope('edit', 'single')">เหรียญเดียว</button>
+                        </div>
+                        <input type="hidden" name="rebalance_scope" id="edit_rebal_scope" value="single">
+                        <input type="hidden" name="rebalance_basket" id="edit_rebal_basket" value="">
+
+                        <div id="edit_basket_section" class="mb-3 d-none">
+                            <div id="edit_basket_rows" class="d-flex flex-column gap-2 mb-2"></div>
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-3 small" onclick="addBasketRow('edit')">
+                                    <i class="fas fa-plus me-1"></i>เพิ่มเหรียญ
+                                </button>
+                                <span id="edit_basket_total_badge" class="ios-pill ios-badge-low tabular-nums fw-bold">100%</span>
+                            </div>
+                            <div class="fund-alloc-bar mb-1" id="edit_basket_bar"></div>
+                            <div id="edit_basket_warn" class="small text-danger d-none">สัดส่วนรวมต้องเท่ากับ 100%</div>
+                        </div>
+
+                        <div id="edit_single_target_wrap" class="row g-3 mb-2">
+                            <div class="col-12"><label class="form-label small text-secondary">เป้าหมาย (%)</label><input type="number" step="0.1" name="target_percent" id="edit_target_percent" class="form-control ios-input"></div>
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-4"><label class="form-label small text-secondary">งบ (THB)</label><input type="number" step="0.01" name="budget" id="edit_budget" class="form-control ios-input"></div>
+                            <div class="col-4">
+                                <label class="form-label small text-secondary">โหมด</label>
+                                <select name="rebalance_mode" id="edit_rebalance_mode" class="form-select ios-select">
+                                    <option value="percent">Percent (%)</option>
+                                    <option value="amount">Amount (THB)</option>
+                                </select>
+                            </div>
+                            <div class="col-4"><label class="form-label small text-secondary">Threshold</label><input type="number" step="0.1" name="rebalance_threshold" id="edit_rebalance_threshold" class="form-control ios-input"></div>
+                        </div>
+                    </div>
+
+                    <!-- Edit Grid -->
+                    <div id="edit_panel_GRID" class="edit-panel p-3 rounded-4 mb-3 d-none risk-box">
+                        <div class="row g-3">
+                            <div class="col-6 col-md-3"><label class="form-label small text-secondary">ราคาต่ำสุด</label><input type="number" step="any" name="grid_lower" id="edit_grid_lower" class="form-control ios-input"></div>
+                            <div class="col-6 col-md-3"><label class="form-label small text-secondary">ราคาสูงสุด</label><input type="number" step="any" name="grid_upper" id="edit_grid_upper" class="form-control ios-input"></div>
+                            <div class="col-6 col-md-3"><label class="form-label small text-secondary">จำนวนชั้น</label><input type="number" name="grid_levels" id="edit_grid_levels" class="form-control ios-input"></div>
+                            <div class="col-6 col-md-3"><label class="form-label small text-secondary">บาท/กริด</label><input type="number" step="0.01" name="dca_amount" id="edit_grid_amount" class="form-control ios-input"></div>
+                        </div>
+                    </div>
+
+                    <!-- Edit Tech -->
+                    <div id="edit_panel_TECH" class="edit-panel p-3 rounded-4 mb-3 d-none risk-box">
+                        <div class="row g-3">
+                            <div class="col-6 col-md-3">
+                                <label class="form-label small text-secondary">Timeframe</label>
+                                <select name="timeframe" id="edit_tech_tf" class="form-select ios-select">
+                                    <option value="15">15 Min</option>
+                                    <option value="60">1 Hour</option>
+                                    <option value="240">4 Hours</option>
+                                    <option value="1D">1 Day</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-3"><label class="form-label small text-secondary">ขนาดไม้ (THB)</label><input type="number" step="0.01" name="dca_amount" id="edit_tech_amount" class="form-control ios-input"></div>
+                            <div class="col-4 col-md-2"><label class="form-label small text-secondary">P1</label><input type="number" name="period_1" id="edit_p1" class="form-control ios-input"></div>
+                            <div class="col-4 col-md-2"><label class="form-label small text-secondary">P2</label><input type="number" name="period_2" id="edit_p2" class="form-control ios-input"></div>
+                            <div class="col-4 col-md-2"><label class="form-label small text-secondary">P3</label><input type="number" name="period_3" id="edit_p3" class="form-control ios-input"></div>
+                            <div class="col-6"><label class="form-label small text-secondary">Buy Threshold</label><input type="number" step="0.1" name="buy_threshold" id="edit_buy" class="form-control ios-input"></div>
+                            <div class="col-6"><label class="form-label small text-secondary">Sell Threshold</label><input type="number" step="0.1" name="sell_threshold" id="edit_sell" class="form-control ios-input"></div>
+                        </div>
+                    </div>
+
+                    <!-- Edit LLM_AI -->
+                    <div id="edit_panel_LLM_AI" class="edit-panel p-3 rounded-4 mb-3 d-none risk-box">
+                        <div class="row g-3">
+                            <div class="col-6 col-md-3"><label class="form-label small text-secondary">ขนาดไม้ (THB)</label><input type="number" step="0.01" name="dca_amount" id="edit_ai_amount" class="form-control ios-input"></div>
+                            <div class="col-6 col-md-3"><label class="form-label small text-secondary">ความมั่นใจ ≥ %</label><input type="number" min="50" max="99" name="ai_confidence_min" id="edit_ai_conf" class="form-control ios-input"></div>
+                            <div class="col-6 col-md-3">
+                                <label class="form-label small text-secondary">Timeframe</label>
+                                <select name="timeframe" id="edit_ai_tf" class="form-select ios-select">
+                                    <option value="15">15 Min</option>
+                                    <option value="60">1 Hour</option>
+                                    <option value="240">4 Hours</option>
+                                    <option value="1D">1 Day</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label class="form-label small text-secondary">Model</label>
+                                <select name="ai_model" id="edit_ai_model" class="form-select ios-select">
+                                    <option value="openai/gpt-oss-120b">GPT-OSS 120B (แนะนำ)</option>
+                                    <option value="qwen/qwen3.8-27b">Qwen 3.8 27B (ไทย/อังกฤษ)</option>
+                                    <option value="openai/gpt-oss-20b">GPT-OSS 20B (เร็ว)</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Edit Risk Management & Wallet Budget Cap -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-6 col-md-3"><label class="form-label small text-secondary">Stop-Loss %</label><input type="number" step="0.1" min="0" name="stop_loss_pct" id="edit_sl" class="form-control ios-input"></div>
+                        <div class="col-6 col-md-3"><label class="form-label small text-secondary">Take-Profit %</label><input type="number" step="0.1" min="0" name="take_profit_pct" id="edit_tp" class="form-control ios-input"></div>
+                        <div class="col-6 col-md-3"><label class="form-label small text-secondary">Trailing %</label><input type="number" step="0.1" min="0" name="trailing_stop_pct" id="edit_trail" class="form-control ios-input"></div>
+                        <div class="col-6 col-md-3"><label class="form-label small text-secondary">Cooldown (m)</label><input type="number" min="0" name="cooldown_minutes" id="edit_cooldown" class="form-control ios-input"></div>
+                    </div>
+                    <div class="row g-3 mb-4">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small text-secondary"><i class="fas fa-wallet text-primary me-1"></i>กระเป๋าเงินที่ใช้</label>
+                            <select name="wallet_id" id="edit_wallet_id" class="form-select ios-select">
+                                <option value="">ไม่ระบุ</option>
+                                {% for w in wallets %}
+                                <option value="{{ w.id }}" {% if w.is_locked %}disabled{% endif %}>{{ w.name }} (฿{{ "{:,.0f}".format(w.balance_thb or 0) }}){% if w.is_locked %} 🔒{% endif %}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small text-secondary"><i class="fas fa-shield-halved text-success me-1"></i>วงเงินสูงสุด (THB, 0 = ไม่จำกัด)</label>
+                            <input type="number" step="100" min="0" name="max_allocation_thb" id="edit_max_alloc" class="form-control ios-input tabular-nums">
+                        </div>
+                    </div>
+
+                    <button type="submit" class="ios-btn-primary w-100 py-3 fw-bold">บันทึกการแก้ไข</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .strat-panel, .risk-box {
+        background: rgba(120, 120, 128, 0.06);
+        border: 1px solid rgba(120, 120, 128, 0.14);
+    }
+    .preset-card {
+        border: 1px solid rgba(120, 120, 128, 0.16);
+        transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .preset-card:hover, .preset-card.selected {
+        transform: translateY(-2px);
+        border-color: #007AFF;
+        box-shadow: 0 8px 22px rgba(0, 122, 255, 0.14);
+    }
+    .preset-icon-wrap {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: rgba(0, 122, 255, 0.12);
+        color: #007AFF;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.9rem;
+    }
+    .paper-toggle-pill {
+        cursor: pointer;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(90, 200, 250, 0.10);
+        border: 1px solid rgba(90, 200, 250, 0.28);
+    }
+    .bot-status-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        display: inline-block;
+        flex-shrink: 0;
+    }
+    .preset-pill {
+        cursor: pointer;
+        border: 1px solid rgba(120, 120, 128, 0.22);
+        background: rgba(120, 120, 128, 0.08);
+        color: inherit;
+        font-size: 0.74rem;
+        font-weight: 600;
+    }
+    .preset-pill:hover {
+        background: rgba(0, 122, 255, 0.14);
+        border-color: rgba(0, 122, 255, 0.35);
+    }
+    .fund-alloc-bar {
+        display: flex;
+        height: 10px;
+        width: 100%;
+        border-radius: 999px;
+        overflow: hidden;
+        background: rgba(120, 120, 128, 0.15);
+        gap: 2px;
+    }
+    .fund-alloc-seg {
+        height: 100%;
+        transition: width 0.2s ease;
+    }
+    .ios-table th {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--bs-secondary-color);
+    }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    window.SYMBOL_PRICES = {{ symbol_prices | tojson }};
+    const AVAILABLE_SYMBOLS = {{ available_symbols | tojson }};
+    const RECOMMENDED_PRESETS = {{ recommended_presets | tojson }};
+    const BASKET_COLORS = ['#007AFF', '#34C759', '#FF9500', '#AF52DE', '#FF2D55', '#5AC8FA', '#FFCC00', '#5856D6'];
+
+    const STRATEGY_DEFAULTS = {
+        DCA: { risk: 'LOW', horizon: 'LONG' },
+        REBALANCE: { risk: 'LOW', horizon: 'LONG' },
+        VALUE_AVG: { risk: 'LOW', horizon: 'LONG' },
+        RSI: { risk: 'MEDIUM', horizon: 'SHORT' },
+        TREND_EMA: { risk: 'MEDIUM', horizon: 'LONG' },
+        GRID: { risk: 'MEDIUM', horizon: 'SHORT' },
+        BREAKOUT: { risk: 'HIGH', horizon: 'SHORT' },
+        MOMENTUM: { risk: 'HIGH', horizon: 'SHORT' },
+        LLM_AI: { risk: 'MEDIUM', horizon: 'SHORT' },
+        CDC_ACTION_ZONE: { risk: 'MEDIUM', horizon: 'LONG' },
+        MACD_TREND: { risk: 'MEDIUM', horizon: 'LONG' },
+    };
+
+    const FUND_PRESETS = {
+        core: [
+            { symbol: 'BTC_THB', target_pct: 50 },
+            { symbol: 'ETH_THB', target_pct: 30 },
+            { symbol: 'THB', target_pct: 20 }
+        ],
+        growth: [
+            { symbol: 'BTC_THB', target_pct: 40 },
+            { symbol: 'ETH_THB', target_pct: 25 },
+            { symbol: 'SOL_THB', target_pct: 20 },
+            { symbol: 'THB', target_pct: 15 }
+        ]
+    };
+
+    function syncBilingualTexts() {
+        const lang = (window.I18N && window.I18N.getLang) ? window.I18N.getLang() : 'th';
+        document.querySelectorAll('.bilingual-text').forEach(el => {
+            const val = lang === 'en' ? el.dataset.en : el.dataset.th;
+            if (val) el.textContent = val;
+        });
+    }
+
+    function setPanelEnabled(panelEl, enabled) {
+        if (!panelEl) return;
+        panelEl.classList.toggle('d-none', !enabled);
+        panelEl.querySelectorAll('input, select, textarea').forEach(el => {
+            el.disabled = !enabled;
+        });
+    }
+
+    // ---- Multi-Coin Fund Rebalance Builder ----
+    function buildCoinOptionsHtml(selectedSym) {
+        let html = `<option value="THB" data-price="1" ${selectedSym === 'THB' ? 'selected' : ''}>THB (เงินสดบาท)</option>`;
+        for (const sym of AVAILABLE_SYMBOLS) {
+            const price = window.SYMBOL_PRICES[sym] || 0;
+            html += `<option value="${sym}" data-price="${price}" ${sym === selectedSym ? 'selected' : ''}>${sym}</option>`;
+        }
+        return html;
+    }
+
+    function addBasketRow(ctx, symbol = 'BTC_THB', pct = 25) {
+        const container = document.getElementById(`${ctx}_basket_rows`);
+        if (!container) return;
+        const row = document.createElement('div');
+        row.className = 'basket-row d-flex align-items-center gap-2';
+        row.innerHTML = `
+            <div class="flex-grow-1 min-w-0">
+                <select class="form-select ios-select basket-sym" data-coin-picker>
+                    ${buildCoinOptionsHtml(symbol)}
+                </select>
+            </div>
+            <div class="input-group flex-shrink-0" style="width: 118px;">
+                <input type="number" step="0.5" min="1" max="100" value="${pct}"
+                       class="form-control ios-input tabular-nums basket-pct text-end"
+                       oninput="updateBasketSummary('${ctx}')">
+                <span class="input-group-text ios-input-addon">%</span>
+            </div>
+            <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-2 flex-shrink-0"
+                    onclick="this.closest('.basket-row').remove(); updateBasketSummary('${ctx}');" title="ลบออก">
+                <i class="fas fa-times"></i>
+            </button>
+        `;
+        container.appendChild(row);
+        const sel = row.querySelector('select.basket-sym');
+        if (window.CoinPicker && window.CoinPicker.init) {
+            window.CoinPicker.init(sel);
+        }
+        sel.addEventListener('change', () => updateBasketSummary(ctx));
+        updateBasketSummary(ctx);
+    }
+
+    function loadBasketData(ctx, items) {
+        const container = document.getElementById(`${ctx}_basket_rows`);
+        if (!container) return;
+        container.innerHTML = '';
+        (items || FUND_PRESETS.core).forEach(item => {
+            addBasketRow(ctx, item.symbol, item.target_pct);
+        });
+        updateBasketSummary(ctx);
+    }
+
+    function loadFundPreset(ctx, presetKey) {
+        loadBasketData(ctx, FUND_PRESETS[presetKey] || FUND_PRESETS.core);
+    }
+
+    function collectBasket(ctx) {
+        const rows = document.querySelectorAll(`#${ctx}_basket_rows .basket-row`);
+        const list = [];
+        rows.forEach(r => {
+            const sym = r.querySelector('.basket-sym')?.value || '';
+            const pct = parseFloat(r.querySelector('.basket-pct')?.value || '0') || 0;
+            if (sym && pct > 0) {
+                list.push({ symbol: sym, target_pct: Math.round(pct * 100) / 100 });
+            }
+        });
+        return list;
+    }
+
+    function updateBasketSummary(ctx) {
+        const basket = collectBasket(ctx);
+        const total = Math.round(basket.reduce((acc, it) => acc + it.target_pct, 0) * 100) / 100;
+        const badge = document.getElementById(`${ctx}_basket_total_badge`);
+        const warn = document.getElementById(`${ctx}_basket_warn`);
+        const bar = document.getElementById(`${ctx}_basket_bar`);
+        const hidden = document.getElementById(`${ctx}_rebal_basket`);
+
+        if (badge) {
+            badge.textContent = `${total}%`;
+            const isValid = Math.abs(total - 100) <= 0.5 && basket.length >= 2;
+            badge.className = `ios-pill tabular-nums fw-bold ${isValid ? 'ios-badge-low' : 'ios-badge-high'}`;
+        }
+        if (warn) {
+            warn.classList.toggle('d-none', Math.abs(total - 100) <= 0.5 && basket.length >= 2);
+        }
+        if (bar) {
+            const denom = Math.max(total, 100);
+            bar.innerHTML = basket.map((item, idx) => `
+                <div class="fund-alloc-seg"
+                     style="width: ${(item.target_pct / denom) * 100}%; background: ${BASKET_COLORS[idx % BASKET_COLORS.length]};"
+                     title="${item.symbol.replace('_THB', '')}: ${item.target_pct}%"></div>
+            `).join('');
+        }
+        if (hidden) {
+            hidden.value = JSON.stringify(basket);
+        }
+    }
+
+    function setRebalScope(ctx, scope) {
+        const segId = ctx === 'create' ? 'createRebalScopeSeg' : 'editRebalScopeSeg';
+        document.querySelectorAll(`#${segId} .ios-segmented-btn`).forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.scope === scope);
+        });
+        const scopeInp = document.getElementById(`${ctx}_rebal_scope`);
+        if (scopeInp) scopeInp.value = scope;
+
+        const basketSec = document.getElementById(`${ctx}_basket_section`);
+        const singleWrap = document.getElementById(`${ctx}_single_target_wrap`);
+        const isBasket = scope === 'basket';
+
+        if (basketSec) basketSec.classList.toggle('d-none', !isBasket);
+        if (singleWrap) {
+            singleWrap.classList.toggle('d-none', isBasket);
+            singleWrap.querySelectorAll('input').forEach(i => i.disabled = isBasket);
+        }
+        if (isBasket) {
+            const container = document.getElementById(`${ctx}_basket_rows`);
+            if (container && container.children.length === 0) {
+                loadFundPreset(ctx, 'core');
+            } else {
+                updateBasketSummary(ctx);
+            }
+        }
+    }
+
+    function syncBeforeCreateSubmit() {
+        if (document.getElementById('strategy_type').value === 'REBALANCE' &&
+            document.getElementById('create_rebal_scope').value === 'basket') {
+            updateBasketSummary('create');
+            const basket = collectBasket('create');
+            const total = basket.reduce((a, b) => a + b.target_pct, 0);
+            if (basket.length < 2 || Math.abs(total - 100) > 0.5) {
+                document.getElementById('create_basket_warn')?.classList.remove('d-none');
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function syncBeforeEditSubmit() {
+        if (document.getElementById('edit_strategy_type_display').value === 'REBALANCE' &&
+            document.getElementById('edit_rebal_scope').value === 'basket') {
+            updateBasketSummary('edit');
+            const basket = collectBasket('edit');
+            const total = basket.reduce((a, b) => a + b.target_pct, 0);
+            if (basket.length < 2 || Math.abs(total - 100) > 0.5) {
+                document.getElementById('edit_basket_warn')?.classList.remove('d-none');
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function toggleStratFields(preserveRisk = false) {
+        const type = document.getElementById('strategy_type').value;
+        const panels = ['panel_DCA', 'panel_REBALANCE', 'panel_VALUE_AVG', 'panel_GRID', 'panel_TECH', 'panel_CDC', 'panel_LLM_AI'];
+        panels.forEach(id => setPanelEnabled(document.getElementById(id), false));
+
+        if (!preserveRisk && STRATEGY_DEFAULTS[type]) {
+            document.getElementById('add_risk_level').value = STRATEGY_DEFAULTS[type].risk;
+            document.getElementById('add_horizon').value = STRATEGY_DEFAULTS[type].horizon;
+        }
+
+        if (type === 'DCA') {
+            setPanelEnabled(document.getElementById('panel_DCA'), true);
+        } else if (type === 'REBALANCE') {
+            setPanelEnabled(document.getElementById('panel_REBALANCE'), true);
+            setRebalScope('create', document.getElementById('create_rebal_scope').value || 'basket');
+        } else if (type === 'VALUE_AVG') {
+            setPanelEnabled(document.getElementById('panel_VALUE_AVG'), true);
+        } else if (type === 'GRID') {
+            setPanelEnabled(document.getElementById('panel_GRID'), true);
+        } else if (type === 'LLM_AI') {
+            setPanelEnabled(document.getElementById('panel_LLM_AI'), true);
+        } else if (type === 'CDC_ACTION_ZONE') {
+            setPanelEnabled(document.getElementById('panel_CDC'), true);
+        } else {
+            const techPanel = document.getElementById('panel_TECH');
+            setPanelEnabled(techPanel, true);
+
+            const show = (id, visible) => {
+                const wrap = document.getElementById(id);
+                wrap.classList.toggle('d-none', !visible);
+                wrap.querySelectorAll('input').forEach(i => i.disabled = !visible);
+            };
+            show('wrap_p1', true);
+            show('wrap_p2', false);
+            show('wrap_p3', false);
+            show('wrap_buy', false);
+            show('wrap_sell', false);
+
+            if (type === 'RSI' || type === 'RSI_SCALP') {
+                document.getElementById('lbl_p1').textContent = 'RSI Period';
+                document.getElementById('lbl_p2').textContent = 'Trend EMA';
+                document.getElementById('lbl_buy').textContent = 'RSI Buy <';
+                document.getElementById('lbl_sell').textContent = 'RSI Sell >';
+                show('wrap_p2', true); show('wrap_buy', true); show('wrap_sell', true);
+            } else if (type === 'TREND_EMA' || type === 'EMA_CROSS') {
+                document.getElementById('lbl_p1').textContent = 'Fast EMA';
+                document.getElementById('lbl_p2').textContent = 'Slow EMA';
+                show('wrap_p2', true);
+            } else if (type === 'BREAKOUT' || type === 'BB') {
+                document.getElementById('lbl_p1').textContent = 'BB Period';
+                document.getElementById('lbl_buy').textContent = 'Std Mult (σ)';
+                show('wrap_buy', true);
+            } else if (type === 'MOMENTUM') {
+                document.getElementById('lbl_p1').textContent = 'Fast EMA';
+                document.getElementById('lbl_p2').textContent = 'Slow EMA';
+                document.getElementById('lbl_p3').textContent = 'RSI Period';
+                show('wrap_p2', true); show('wrap_p3', true);
+            } else if (type === 'MACD_TREND' || type === 'MACD') {
+                document.getElementById('lbl_p1').textContent = 'Fast';
+                document.getElementById('lbl_p2').textContent = 'Slow';
+                document.getElementById('lbl_p3').textContent = 'Signal';
+                show('wrap_p2', true); show('wrap_p3', true);
+            }
+        }
+    }
+
+    function applyRecommendedPreset(presetId, btnEl) {
+        const preset = RECOMMENDED_PRESETS.find(p => p.id === presetId);
+        if (!preset) return;
+        const p = preset.params || {};
+
+        document.querySelectorAll('.preset-card').forEach(c => c.classList.remove('selected'));
+        const card = btnEl ? btnEl.closest('.preset-card') : document.querySelector(`.preset-card[data-preset-id="${presetId}"]`);
+        if (card) card.classList.add('selected');
+
+        if (preset.symbol) {
+            const symSel = document.getElementById('add_symbol');
+            symSel.value = preset.symbol;
+            if (window.CoinPicker && window.CoinPicker.refresh) window.CoinPicker.refresh(symSel);
+        }
+
+        document.getElementById('strategy_type').value = preset.strategy_type;
+        document.getElementById('add_risk_level').value = preset.risk_level || 'LOW';
+        document.getElementById('add_horizon').value = preset.timeframe_horizon || 'LONG';
+        toggleStratFields(true);
+
+        if (preset.strategy_type === 'DCA') {
+            if (p.dca_amount) document.getElementById('dca_amount_val').value = p.dca_amount;
+            if (p.dca_interval) document.getElementById('dca_interval_val').value = p.dca_interval;
+            if (p.dca_time) document.getElementById('dca_time_val').value = p.dca_time;
+        } else if (preset.strategy_type === 'REBALANCE') {
+            if (p.rebalance_basket && Array.isArray(p.rebalance_basket) && p.rebalance_basket.length >= 2) {
+                setRebalScope('create', 'basket');
+                loadBasketData('create', p.rebalance_basket);
+            } else {
+                setRebalScope('create', 'single');
+                if (p.target_percent) document.getElementById('reb_target').value = p.target_percent;
+            }
+            if (p.rebalance_threshold) document.getElementById('reb_threshold').value = p.rebalance_threshold;
+            if (p.rebalance_mode) document.getElementById('reb_mode').value = p.rebalance_mode;
+            if (p.budget !== undefined) document.getElementById('reb_budget').value = p.budget || '';
+        } else if (preset.strategy_type === 'VALUE_AVG') {
+            if (p.dca_amount) document.getElementById('va_amount').value = p.dca_amount;
+            if (p.timeframe) document.getElementById('va_tf').value = p.timeframe;
+            if (p.period_1) document.getElementById('va_ema').value = p.period_1;
+            if (p.buy_threshold) document.getElementById('va_overheat').value = p.buy_threshold;
+        } else if (preset.strategy_type === 'GRID') {
+            if (p.grid_lower) document.getElementById('grid_lower_val').value = p.grid_lower;
+            if (p.grid_upper) document.getElementById('grid_upper_val').value = p.grid_upper;
+            if (p.grid_levels) document.getElementById('grid_levels_val').value = p.grid_levels;
+            if (p.dca_amount) document.getElementById('grid_amount_val').value = p.dca_amount;
+        } else if (preset.strategy_type === 'LLM_AI') {
+            if (p.dca_amount) document.getElementById('ai_amount_val').value = p.dca_amount;
+            if (p.ai_confidence_min) document.getElementById('ai_conf_val').value = p.ai_confidence_min;
+            if (p.timeframe) document.getElementById('ai_tf_val').value = p.timeframe;
+            if (p.ai_model) document.getElementById('ai_model_val').value = p.ai_model;
+        } else {
+            if (p.timeframe) document.getElementById('tech_tf').value = p.timeframe;
+            if (p.dca_amount) document.getElementById('tech_amount').value = p.dca_amount;
+            if (p.period_1 !== undefined) document.getElementById('tech_p1').value = p.period_1;
+            if (p.period_2 !== undefined) document.getElementById('tech_p2').value = p.period_2;
+            if (p.period_3 !== undefined) document.getElementById('tech_p3').value = p.period_3;
+            if (p.buy_threshold !== undefined) document.getElementById('tech_buy').value = p.buy_threshold;
+            if (p.sell_threshold !== undefined) document.getElementById('tech_sell').value = p.sell_threshold;
+        }
+
+        document.getElementById('add_sl').value = p.stop_loss_pct || 0;
+        document.getElementById('add_tp').value = p.take_profit_pct || 0;
+        document.getElementById('add_trail').value = p.trailing_stop_pct || 0;
+        document.getElementById('add_cooldown').value = p.cooldown_minutes !== undefined ? p.cooldown_minutes : 15;
+        document.getElementById('add_paper_mode').checked = !!p.paper_mode;
+
+        const badge = document.getElementById('selectedPresetBadge');
+        badge.classList.remove('d-none');
+        const lang = (window.I18N && window.I18N.getLang) ? window.I18N.getLang() : 'th';
+        badge.textContent = lang === 'en' ? `Loaded: ${preset.title_en}` : `โหลดแล้ว: ${preset.title_th}`;
+        document.getElementById('createStrategyCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    async function runLiveAiAnalysis() {
+        const btn = document.getElementById('btnRunAiAnalyze');
+        const box = document.getElementById('aiAnalyzeResult');
+        const symbol = document.getElementById('aiAnalyzeSymbol').value || 'BTC_THB';
+        const risk = document.getElementById('aiAnalyzeRisk').value || 'MEDIUM';
+        const model = document.getElementById('aiAnalyzeModel').value || 'openai/gpt-oss-120b';
+        const csrf = document.querySelector('#addStrategyForm input[name="csrf_token"]')?.value || '';
+
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>กำลังวิเคราะห์...';
+        box.classList.remove('d-none');
+        box.innerHTML = '<div class="small text-secondary"><i class="fas fa-brain fa-pulse me-2 text-primary"></i>Groq LLM กำลังประมวลผลราคา, RSI, EMA และ Bollinger Bands...</div>';
+
+        try {
+            const res = await fetch("{{ url_for('main.api_ai_analyze') }}", {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                body: JSON.stringify({ symbol, risk_level: risk, model, csrf_token: csrf })
+            });
+            const data = await res.json();
+            if (!data.ok || !data.analysis) {
+                box.innerHTML = `<div class="small text-danger"><i class="fas fa-circle-xmark me-1"></i>${data.error || 'ไม่สามารถวิเคราะห์ได้'}</div>`;
+                return;
+            }
+            const a = data.analysis;
+            const snap = a.snapshot || {};
+            const action = (a.action || 'HOLD').toUpperCase();
+            const badgeCls = action === 'BUY' ? 'ios-badge-low' : (action === 'SELL' ? 'ios-badge-high' : 'ios-badge-medium');
+            const isEn = window.I18N && window.I18N.getLang() === 'en';
+            const reason = isEn ? (a.reason_en || a.reason_th || '') : (a.reason_th || a.reason_en || '');
+
+            box.innerHTML = `
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="fw-bold">${symbol}</span>
+                        <span class="ios-pill ${badgeCls} fw-bold">${action}</span>
+                        <span class="ios-pill bg-primary-subtle text-primary tabular-nums small">ความมั่นใจ ${Number(a.confidence || 0).toFixed(0)}%</span>
+                    </div>
+                    <div class="small text-secondary tabular-nums">
+                        ราคา ฿${Number(snap.price || 0).toLocaleString('en-US', {maximumFractionDigits: 2})} • RSI ${Number(snap.rsi_14 || 0).toFixed(1)} • SL ${a.stop_loss_pct || 0}% / TP ${a.take_profit_pct || 0}%
+                    </div>
+                </div>
+                <div class="small mb-0">${reason}</div>
+            `;
+        } catch (err) {
+            box.innerHTML = `<div class="small text-danger">Network error: ${err.message}</div>`;
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-sparkles me-1"></i><span data-i18n="ai.analyze_btn">วิเคราะห์ด้วย AI</span>';
+        }
+    }
+
+    function openGuideForStrategy(strategyType) {
+        if (!window.StrategyGuide || !window.StrategyGuide.open) return;
+        const canonical = ['DCA', 'REBALANCE', 'VALUE_AVG', 'RSI', 'TREND_EMA', 'GRID', 'BREAKOUT', 'MOMENTUM', 'LLM_AI'].includes(strategyType)
+            ? strategyType
+            : (strategyType === 'RSI_SCALP' ? 'RSI' : (strategyType === 'EMA_CROSS' ? 'TREND_EMA' : 'DCA'));
+
+        window.StrategyGuide.open(canonical, (chosenType) => {
+            const match = RECOMMENDED_PRESETS.find(p => p.strategy_type === chosenType);
+            if (match) {
+                applyRecommendedPreset(match.id);
+            } else {
+                document.getElementById('strategy_type').value = chosenType;
+                toggleStratFields();
+            }
+        });
+    }
+
+    function filterByRisk(level, btn) {
+        document.querySelectorAll('#riskFilterBar .ios-segmented-btn').forEach(b => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+
+        document.querySelectorAll('.preset-item, .bot-card-item').forEach(el => {
+            const matches = level === 'ALL' || el.dataset.risk === level;
+            el.classList.toggle('d-none', !matches);
+        });
+    }
+
+    function openEditModal(btn) {
+        const type = btn.dataset.type || 'DCA';
+        const form = document.getElementById('editStrategyForm');
+        form.action = btn.dataset.editUrl;
+
+        const editSym = document.getElementById('edit_symbol');
+        editSym.value = btn.dataset.symbol || 'BTC_THB';
+        if (window.CoinPicker && window.CoinPicker.refresh) window.CoinPicker.refresh(editSym);
+
+        document.getElementById('edit_strategy_type_display').value = type;
+        document.getElementById('edit_risk_level').value = btn.dataset.riskLevel || 'LOW';
+        document.getElementById('edit_horizon').value = btn.dataset.horizon || 'LONG';
+        document.getElementById('edit_is_active').checked = btn.dataset.active === 'true';
+        document.getElementById('edit_paper_mode').checked = btn.dataset.paperMode === 'true';
+
+        document.getElementById('edit_sl').value = btn.dataset.stopLoss || 0;
+        document.getElementById('edit_tp').value = btn.dataset.takeProfit || 0;
+        document.getElementById('edit_trail').value = btn.dataset.trailingStop || 0;
+        document.getElementById('edit_cooldown').value = btn.dataset.cooldown || 15;
+        const editW = document.getElementById('edit_wallet_id');
+        if (editW) editW.value = btn.dataset.walletId || '';
+        const editCap = document.getElementById('edit_max_alloc');
+        if (editCap) editCap.value = btn.dataset.maxAllocation || 0;
+
+        ['edit_panel_DCA', 'edit_panel_REBALANCE', 'edit_panel_GRID', 'edit_panel_TECH', 'edit_panel_LLM_AI'].forEach(id => {
+            setPanelEnabled(document.getElementById(id), false);
+        });
+
+        if (type === 'DCA') {
+            setPanelEnabled(document.getElementById('edit_panel_DCA'), true);
+            document.getElementById('edit_dca_amount').value = btn.dataset.dcaAmount || 500;
+            document.getElementById('edit_dca_interval').value = btn.dataset.dcaInterval || 'daily';
+            document.getElementById('edit_dca_time').value = btn.dataset.dcaTime || '09:00';
+        } else if (type === 'REBALANCE') {
+            setPanelEnabled(document.getElementById('edit_panel_REBALANCE'), true);
+            document.getElementById('edit_budget').value = btn.dataset.budget || '';
+            document.getElementById('edit_target_percent').value = btn.dataset.targetPercent || 50;
+            document.getElementById('edit_rebalance_mode').value = btn.dataset.rebalanceMode || 'percent';
+            document.getElementById('edit_rebalance_threshold').value = btn.dataset.rebalanceThreshold || 5;
+
+            const rawBasket = btn.dataset.rebalanceBasket || '';
+            let parsedBasket = [];
+            try { parsedBasket = rawBasket ? JSON.parse(rawBasket) : []; } catch (e) { parsedBasket = []; }
+            if (Array.isArray(parsedBasket) && parsedBasket.length >= 2) {
+                setRebalScope('edit', 'basket');
+                loadBasketData('edit', parsedBasket);
+            } else {
+                setRebalScope('edit', 'single');
+            }
+        } else if (type === 'GRID') {
+            setPanelEnabled(document.getElementById('edit_panel_GRID'), true);
+            document.getElementById('edit_grid_lower').value = btn.dataset.gridLower || '';
+            document.getElementById('edit_grid_upper').value = btn.dataset.gridUpper || '';
+            document.getElementById('edit_grid_levels').value = btn.dataset.gridLevels || 5;
+            document.getElementById('edit_grid_amount').value = btn.dataset.dcaAmount || 500;
+        } else if (type === 'LLM_AI') {
+            setPanelEnabled(document.getElementById('edit_panel_LLM_AI'), true);
+            document.getElementById('edit_ai_amount').value = btn.dataset.dcaAmount || 1000;
+            document.getElementById('edit_ai_conf').value = btn.dataset.aiConfidence || 70;
+            document.getElementById('edit_ai_tf').value = btn.dataset.timeframe || '60';
+            document.getElementById('edit_ai_model').value = btn.dataset.aiModel || 'openai/gpt-oss-120b';
+        } else {
+            setPanelEnabled(document.getElementById('edit_panel_TECH'), true);
+            document.getElementById('edit_tech_tf').value = btn.dataset.timeframe || '60';
+            document.getElementById('edit_tech_amount').value = btn.dataset.dcaAmount || 1000;
+            document.getElementById('edit_p1').value = btn.dataset.period1 || '';
+            document.getElementById('edit_p2').value = btn.dataset.period2 || '';
+            document.getElementById('edit_p3').value = btn.dataset.period3 || '';
+            document.getElementById('edit_buy').value = btn.dataset.buyThreshold || '';
+            document.getElementById('edit_sell').value = btn.dataset.sellThreshold || '';
+        }
+
+        const modalEl = document.getElementById('editStrategyModal');
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+    }
+
+    function backtestPreset(presetId) {
+        const preset = RECOMMENDED_PRESETS.find(p => p.id === presetId);
+        if (!preset || !window.BacktestModal) return;
+        const cfg = Object.assign({
+            strategy_type: preset.strategy_type,
+            symbol: preset.symbol || 'BTC_THB',
+        }, preset.params || {});
+        window.BacktestModal.openForConfig(cfg);
+    }
+
+    function backtestCurrentForm() {
+        if (!window.BacktestModal) return;
+        const form = document.getElementById('addStrategyForm');
+        if (!form) return;
+        if (typeof syncBeforeCreateSubmit === 'function') {
+            try { syncBeforeCreateSubmit(); } catch (e) {}
+        }
+        const fd = new FormData(form);
+        const cfg = {};
+        fd.forEach((v, k) => {
+            if (k !== 'csrf_token') cfg[k] = v;
+        });
+        window.BacktestModal.openForConfig(cfg);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        toggleStratFields();
+        syncBilingualTexts();
+    });
+    window.addEventListener('langchange', syncBilingualTexts);
+</script>
+{% endblock %}

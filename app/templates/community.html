@@ -1,0 +1,1005 @@
+{% extends "base.html" %}
+{% block title %}ชุมชนนักเทรด — Bitkub Bot{% endblock %}
+{% block page_title %}ชุมชนนักเทรด{% endblock %}
+
+{% block head_extra %}
+<style>
+    .social-filter-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.4rem;
+    }
+    .social-filter-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.42rem 0.85rem;
+        border-radius: 999px;
+        border: 1px solid var(--ios-separator);
+        background: var(--ios-glass-bg);
+        color: var(--ios-text-secondary);
+        font-size: 0.82rem;
+        font-weight: 600;
+        text-decoration: none;
+        transition: all 0.16s ease;
+        white-space: nowrap;
+    }
+    .social-filter-pill:hover {
+        color: var(--ios-text);
+        border-color: rgba(var(--bs-primary-rgb), 0.3);
+    }
+    .social-filter-pill.active {
+        background: var(--ios-blue);
+        border-color: var(--ios-blue);
+        color: #ffffff;
+    }
+    .social-select-compact {
+        border: 1px solid var(--ios-separator);
+        background: var(--ios-glass-bg-subtle);
+        color: var(--ios-text);
+        border-radius: 10px;
+        padding: 0.34rem 0.65rem;
+        font-size: 0.78rem;
+        font-weight: 500;
+        outline: none;
+        max-width: 100%;
+    }
+    .social-select-compact:focus {
+        border-color: var(--ios-blue);
+    }
+    .sentiment-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        background: var(--ios-glass-bg-subtle);
+        border: 1px solid var(--ios-separator);
+        border-radius: 999px;
+        padding: 2px;
+        max-width: 100%;
+        flex-wrap: wrap;
+    }
+    .sentiment-opt {
+        border: none;
+        background: transparent;
+        color: var(--ios-text-secondary);
+        font-size: 0.74rem;
+        font-weight: 600;
+        padding: 0.26rem 0.58rem;
+        border-radius: 999px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        white-space: nowrap;
+    }
+    .sentiment-opt.active[data-sentiment="BULLISH"] {
+        background: rgba(16, 185, 129, 0.16);
+        color: #059669;
+    }
+    .sentiment-opt.active[data-sentiment="NEUTRAL"] {
+        background: rgba(100, 116, 139, 0.16);
+        color: var(--ios-text);
+    }
+    .sentiment-opt.active[data-sentiment="BEARISH"] {
+        background: rgba(239, 68, 68, 0.16);
+        color: #dc2626;
+    }
+    [data-bs-theme="dark"] .sentiment-opt.active[data-sentiment="BULLISH"] { color: #34d399; }
+    [data-bs-theme="dark"] .sentiment-opt.active[data-sentiment="BEARISH"] { color: #f87171; }
+
+    .social-tag-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.18rem 0.55rem;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+    }
+    .social-tag-coin {
+        background: rgba(var(--bs-primary-rgb), 0.11);
+        color: var(--ios-blue);
+    }
+    .social-tag-coin:hover {
+        background: rgba(var(--bs-primary-rgb), 0.2);
+        color: var(--ios-blue);
+    }
+    .social-tag-bullish {
+        background: rgba(16, 185, 129, 0.14);
+        color: #059669;
+    }
+    .social-tag-bearish {
+        background: rgba(239, 68, 68, 0.14);
+        color: #dc2626;
+    }
+    .social-tag-neutral {
+        background: rgba(100, 116, 139, 0.13);
+        color: var(--ios-text-secondary);
+    }
+    [data-bs-theme="dark"] .social-tag-bullish { color: #34d399; }
+    [data-bs-theme="dark"] .social-tag-bearish { color: #f87171; }
+
+    .social-tag-strategy {
+        background: var(--ios-glass-bg-subtle);
+        border: 1px solid var(--ios-separator);
+        color: var(--ios-text-secondary);
+    }
+    .plan-micro-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.2rem;
+        padding: 0.1rem 0.42rem;
+        border-radius: 6px;
+        font-size: 0.65rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+    }
+    .plan-micro-lifetime { background: rgba(245, 158, 11, 0.16); color: #b45309; }
+    .plan-micro-pro      { background: rgba(var(--bs-primary-rgb), 0.14); color: var(--ios-blue); }
+    .plan-micro-trial    { background: var(--ios-glass-bg-subtle); color: var(--ios-text-secondary); border: 1px solid var(--ios-separator); }
+    [data-bs-theme="dark"] .plan-micro-lifetime { color: #fbbf24; }
+
+    .follow-mini-btn {
+        border: 1px solid var(--ios-separator);
+        background: var(--ios-glass-bg-subtle);
+        color: var(--ios-text);
+        border-radius: 999px;
+        padding: 0.24rem 0.7rem;
+        font-size: 0.74rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.16s ease;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+    .follow-mini-btn:hover {
+        border-color: var(--ios-blue);
+        color: var(--ios-blue);
+    }
+    .follow-mini-btn.following {
+        background: rgba(var(--bs-primary-rgb), 0.12);
+        border-color: rgba(var(--bs-primary-rgb), 0.3);
+        color: var(--ios-blue);
+    }
+    .social-comment-input {
+        flex: 1;
+        min-width: 0;
+        border: 1px solid var(--ios-separator);
+        background: var(--ios-glass-bg-subtle);
+        color: var(--ios-text);
+        border-radius: 999px;
+        padding: 0.42rem 0.85rem;
+        font-size: 0.82rem;
+        outline: none;
+    }
+    .social-comment-input:focus {
+        border-color: var(--ios-blue);
+        background: var(--ios-input-bg);
+    }
+    .social-sidebar-card {
+        background: var(--ios-glass-bg);
+        border: 1px solid var(--ios-glass-border);
+        border-radius: 18px;
+        box-shadow: var(--ios-glass-shadow);
+        padding: 1.05rem 1.15rem;
+    }
+    .social-stat-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.28rem 0.65rem;
+        border-radius: 999px;
+        background: var(--ios-glass-bg);
+        border: 1px solid var(--ios-separator);
+        font-size: 0.76rem;
+        color: var(--ios-text-secondary);
+        white-space: nowrap;
+    }
+    .reaction-summary-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.28rem;
+        font-size: 0.76rem;
+        color: var(--ios-text-secondary);
+        font-weight: 600;
+        padding: 0.15rem 0.4rem;
+    }
+    @media (max-width: 380px) {
+        .social-filter-pill {
+            padding: 0.34rem 0.66rem;
+            font-size: 0.75rem;
+        }
+        .social-sidebar-card {
+            padding: 0.85rem;
+            border-radius: 15px;
+        }
+        .social-select-compact {
+            font-size: 0.73rem;
+            padding: 0.3rem 0.5rem;
+        }
+        .sentiment-opt {
+            font-size: 0.7rem;
+            padding: 0.22rem 0.46rem;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+    <!-- Top Compact Header -->
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div class="min-w-0">
+            <h4 class="fw-bold mb-0 ls-tight" style="font-size: clamp(1.15rem, 2.5vw, 1.45rem);">ชุมชนนักเทรด</h4>
+            <p class="text-secondary mb-0" style="font-size: 0.82rem;">แชร์ไอเดีย มุมมองตลาด และกลยุทธ์บอทแบบเรียลไทม์</p>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="social-stat-chip"><i class="fas fa-users text-primary"></i> <strong class="text-body tabular-nums">{{ community_stats.total_members }}</strong> สมาชิก</span>
+            <span class="social-stat-chip"><i class="fas fa-comments text-info"></i> <strong class="text-body tabular-nums" id="community-total-posts">{{ community_stats.total_posts }}</strong> โพสต์</span>
+            <span class="social-stat-chip"><i class="fas fa-arrow-trend-up text-success"></i> ขาขึ้น <strong class="text-body tabular-nums">{{ community_stats.bullish_pct }}%</strong></span>
+        </div>
+    </div>
+
+    <div class="row g-3 g-lg-4 align-items-start">
+        <!-- Main Feed Column -->
+        <div class="col-12 col-lg-8 min-w-0">
+            <!-- 1. Post Composer Card -->
+            <section class="social-composer mb-3" aria-label="สร้างโพสต์ใหม่">
+                <form id="social-composer-form" novalidate>
+                    <div class="d-flex align-items-start gap-2 gap-sm-3">
+                        <a href="{{ current_profile.profile_url }}"
+                           class="fb-avatar-sm"
+                           style="background: {{ current_profile.avatar_color }};"
+                           title="{{ current_profile.public_name }}">
+                            {{ current_profile.avatar_initials }}
+                        </a>
+                        <div class="flex-grow-1 min-w-0">
+                            <textarea id="composer-content"
+                                      class="social-composer-input"
+                                      rows="3"
+                                      maxlength="2000"
+                                      placeholder="แชร์ไอเดียเทรด กลยุทธ์ หรือมุมมองตลาด..."></textarea>
+                        </div>
+                    </div>
+
+                    <div class="social-composer-toolbar">
+                        <div class="d-flex flex-wrap align-items-center gap-2 min-w-0">
+                            <select id="composer-symbol" class="social-select-compact" aria-label="เลือกเหรียญ">
+                                <option value="">เหรียญ (ไม่ระบุ)</option>
+                                {% for sym in popular_symbols %}
+                                <option value="{{ sym }}" {% if active_symbol == sym %}selected{% endif %}>{{ sym }}</option>
+                                {% endfor %}
+                            </select>
+
+                            <select id="composer-strategy" class="social-select-compact" aria-label="เลือกกลยุทธ์">
+                                <option value="">กลยุทธ์ (ไม่ระบุ)</option>
+                                {% for st in popular_strategies %}
+                                <option value="{{ st }}">{{ st }}</option>
+                                {% endfor %}
+                            </select>
+
+                            <div class="sentiment-group" role="group" aria-label="มุมมองตลาด">
+                                <button type="button" class="sentiment-opt" data-sentiment="BULLISH">🚀 ขาขึ้น</button>
+                                <button type="button" class="sentiment-opt active" data-sentiment="NEUTRAL">เป็นกลาง</button>
+                                <button type="button" class="sentiment-opt" data-sentiment="BEARISH">📉 ขาลง</button>
+                            </div>
+                        </div>
+
+                        <button type="submit" id="btn-submit-post" class="ios-btn-primary ios-btn-sm px-3 fw-semibold">
+                            <i class="fas fa-paper-plane me-1"></i>โพสต์
+                        </button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- 2. Feed Filter Bar -->
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div class="social-filter-bar" role="navigation" aria-label="ตัวกรองฟีด">
+                    <a href="{{ url_for('social.community', filter='all', symbol=active_symbol or None) }}"
+                       class="social-filter-pill {% if active_filter == 'all' %}active{% endif %}">ทั้งหมด</a>
+                    <a href="{{ url_for('social.community', filter='following', symbol=active_symbol or None) }}"
+                       class="social-filter-pill {% if active_filter == 'following' %}active{% endif %}">กำลังติดตาม</a>
+                    <a href="{{ url_for('social.community', filter='bullish', symbol=active_symbol or None) }}"
+                       class="social-filter-pill {% if active_filter == 'bullish' %}active{% endif %}">ขาขึ้น 🚀</a>
+                    <a href="{{ url_for('social.community', filter='top', symbol=active_symbol or None) }}"
+                       class="social-filter-pill {% if active_filter == 'top' %}active{% endif %}">ยอดนิยม 🔥</a>
+                </div>
+
+                {% if active_symbol %}
+                <a href="{{ url_for('social.community', filter=active_filter) }}"
+                   class="social-tag-pill social-tag-coin"
+                   title="ล้างตัวกรองเหรียญ">
+                    #{{ active_symbol }} <i class="fas fa-xmark ms-1"></i>
+                </a>
+                {% endif %}
+            </div>
+
+            <!-- 3. Feed Post Cards -->
+            <div id="social-feed-list" class="d-flex flex-column gap-3">
+                {% if posts %}
+                    {% for post in posts %}
+                    <article class="social-post-card" data-post-id="{{ post.id }}">
+                        <div class="social-post-header">
+                            <div class="d-flex align-items-center gap-2 min-w-0">
+                                <a href="{{ post.author.profile_url }}"
+                                   class="fb-avatar-sm"
+                                   style="background: {{ post.author.avatar_color }};">
+                                    {{ post.author.avatar_initials }}
+                                </a>
+                                <div class="min-w-0">
+                                    <div class="d-flex flex-wrap align-items-center gap-1">
+                                        <a href="{{ post.author.profile_url }}"
+                                           class="fw-bold text-body text-decoration-none text-truncate"
+                                           style="font-size: 0.92rem; max-width: 170px;">
+                                            {{ post.author.public_name }}
+                                        </a>
+                                        {% set plan_lower = (post.author.plan or 'TRIAL')|lower %}
+                                        <span class="plan-micro-badge plan-micro-{{ plan_lower }}">
+                                            {% if post.author.plan == 'LIFETIME' %}<i class="fas fa-crown"></i>{% elif post.author.plan == 'PRO' %}<i class="fas fa-bolt"></i>{% endif %}
+                                            {{ post.author.plan }}
+                                        </span>
+                                        {% if post.author.trading_style %}
+                                        <span class="badge rounded-pill text-bg-secondary bg-opacity-10 text-secondary fw-medium" style="font-size: 0.66rem;">
+                                            {{ post.author.trading_style }}
+                                        </span>
+                                        {% endif %}
+                                    </div>
+                                    <div class="text-secondary" style="font-size: 0.74rem;">
+                                        @{{ post.author.username }} · {{ post.time_ago }}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                {% if not post.author.is_self %}
+                                <button type="button"
+                                        class="follow-mini-btn js-follow-btn {% if post.author.is_following %}following{% endif %}"
+                                        data-user-id="{{ post.author.id }}">
+                                    {{ 'กำลังติดตาม' if post.author.is_following else '+ ติดตาม' }}
+                                </button>
+                                {% endif %}
+                                {% if post.can_delete %}
+                                <button type="button"
+                                        class="btn btn-sm btn-link text-secondary p-1 js-delete-post"
+                                        data-post-id="{{ post.id }}"
+                                        title="ลบโพสต์"
+                                        aria-label="ลบโพสต์">
+                                    <i class="far fa-trash-can"></i>
+                                </button>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        {% if post.symbol_tag or post.strategy_tag or post.sentiment %}
+                        <div class="social-post-tags">
+                            {% if post.symbol_tag %}
+                            <a href="{{ url_for('social.community', symbol=post.symbol_tag) }}" class="social-tag-pill social-tag-coin">
+                                #{{ post.symbol_tag }}
+                            </a>
+                            {% endif %}
+                            {% if post.sentiment == 'BULLISH' %}
+                            <span class="social-tag-pill social-tag-bullish">🚀 ขาขึ้น BULLISH</span>
+                            {% elif post.sentiment == 'BEARISH' %}
+                            <span class="social-tag-pill social-tag-bearish">📉 ขาลง BEARISH</span>
+                            {% else %}
+                            <span class="social-tag-pill social-tag-neutral">⚖️ เป็นกลาง</span>
+                            {% endif %}
+                            {% if post.strategy_tag %}
+                            <span class="social-tag-pill social-tag-strategy">{{ post.strategy_tag }}</span>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+
+                        <div class="social-post-body">{{ post.content }}</div>
+
+                        <!-- Reaction Bar -->
+                        <div class="reaction-bar">
+                            <div class="d-flex flex-wrap align-items-center gap-1">
+                                <div class="reaction-picker-wrap">
+                                    <div class="reaction-picker" role="menu" aria-label="เลือกความรู้สึก">
+                                        {% for emo in valid_emotions %}
+                                        {% set meta = emotion_meta[emo] %}
+                                        <button type="button"
+                                                class="reaction-emoji-btn js-react-emoji"
+                                                data-post-id="{{ post.id }}"
+                                                data-emotion="{{ emo }}"
+                                                title="{{ meta.label_th }}">
+                                            {{ meta.emoji }}
+                                        </button>
+                                        {% endfor %}
+                                    </div>
+                                    {% set active_meta = emotion_meta.get(post.my_reaction) if post.my_reaction else none %}
+                                    <button type="button"
+                                            class="reaction-pill js-react-main {% if post.my_reaction %}active{% endif %}"
+                                            data-post-id="{{ post.id }}"
+                                            data-my-reaction="{{ post.my_reaction or '' }}">
+                                        <span class="js-react-icon">{{ active_meta.emoji if active_meta else '👍' }}</span>
+                                        <span class="js-react-label">{{ active_meta.label_th if active_meta else 'ถูกใจ' }}</span>
+                                    </button>
+                                    <button type="button"
+                                            class="reaction-pill js-picker-toggle px-2 ms-1"
+                                            aria-label="เลือกอีโมจิ"
+                                            title="เลือกความรู้สึกอื่น">
+                                        <i class="far fa-face-smile"></i>
+                                    </button>
+                                </div>
+
+                                <span class="reaction-summary-pill js-reaction-summary {% if post.total_reactions == 0 %}d-none{% endif %}">
+                                    <span class="js-top-emojis">{% for emo in post.top_emotions %}{{ emotion_meta[emo].emoji }}{% endfor %}</span>
+                                    <span class="tabular-nums js-total-reactions">{{ post.total_reactions }}</span>
+                                </span>
+                            </div>
+
+                            <button type="button"
+                                    class="reaction-pill js-toggle-comments"
+                                    data-post-id="{{ post.id }}">
+                                <i class="far fa-comment"></i>
+                                <span class="tabular-nums js-comments-count">{{ post.comments_count }}</span>
+                                <span class="d-none d-sm-inline">ความคิดเห็น</span>
+                            </button>
+                        </div>
+
+                        <!-- Comments Section -->
+                        <div class="social-comments-wrap mt-2 pt-2 border-top {% if post.comments_count == 0 %}d-none{% endif %}"
+                             id="comments-wrap-{{ post.id }}">
+                            <div class="d-flex flex-column gap-2 mb-2 js-comments-list" id="comments-list-{{ post.id }}">
+                                {% for c in post.comments %}
+                                <div class="d-flex align-items-start gap-2 js-comment-item" data-comment-id="{{ c.id }}">
+                                    <a href="{{ c.author.profile_url }}"
+                                       class="fb-avatar-xs"
+                                       style="background: {{ c.author.avatar_color }};">
+                                        {{ c.author.avatar_initials }}
+                                    </a>
+                                    <div class="comment-bubble flex-grow-1">
+                                        <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                                            <div class="d-flex flex-wrap align-items-center gap-1 min-w-0">
+                                                <a href="{{ c.author.profile_url }}" class="fw-semibold text-body text-decoration-none" style="font-size: 0.78rem;">
+                                                    {{ c.author.public_name }}
+                                                </a>
+                                                <span class="text-secondary" style="font-size: 0.68rem;">{{ c.time_ago }}</span>
+                                            </div>
+                                            {% if c.can_delete %}
+                                            <button type="button"
+                                                    class="btn btn-sm btn-link text-secondary p-0 js-delete-comment"
+                                                    data-comment-id="{{ c.id }}"
+                                                    data-post-id="{{ post.id }}"
+                                                    title="ลบความคิดเห็น"
+                                                    aria-label="ลบความคิดเห็น"
+                                                    style="font-size: 0.72rem;">
+                                                <i class="fas fa-xmark"></i>
+                                            </button>
+                                            {% endif %}
+                                        </div>
+                                        <div style="white-space: pre-wrap;">{{ c.content }}</div>
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+
+                            <form class="d-flex align-items-center gap-2 js-comment-form" data-post-id="{{ post.id }}">
+                                <span class="fb-avatar-xs" style="background: {{ current_profile.avatar_color }};">
+                                    {{ current_profile.avatar_initials }}
+                                </span>
+                                <input type="text"
+                                       class="social-comment-input"
+                                       maxlength="500"
+                                       placeholder="เขียนความคิดเห็น..."
+                                       autocomplete="off">
+                                <button type="submit" class="ios-btn-primary ios-btn-sm px-3" style="border-radius: 999px;">
+                                    ส่ง
+                                </button>
+                            </form>
+                        </div>
+                    </article>
+                    {% endfor %}
+                {% else %}
+                    <div id="social-empty-state" class="social-post-card text-center py-5">
+                        <div class="mb-2" style="font-size: 2rem;">💬</div>
+                        <h6 class="fw-bold mb-1">ยังไม่มีโพสต์ในหมวดนี้</h6>
+                        <p class="text-secondary small mb-0">เป็นคนแรกที่แชร์ไอเดียเทรดหรือมุมมองตลาดกับชุมชนได้เลย</p>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Right Sidebar (Desktop 2nd column, stacks cleanly on mobile) -->
+        <aside class="col-12 col-lg-4 d-flex flex-column gap-3 min-w-0">
+            <!-- Top Active Traders -->
+            <section class="social-sidebar-card">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <h6 class="fw-bold mb-0"><i class="fas fa-trophy text-warning me-2"></i>นักเทรดยอดนิยม</h6>
+                    <span class="text-secondary" style="font-size: 0.72rem;">Top Active</span>
+                </div>
+
+                {% if top_traders %}
+                <div class="d-flex flex-column">
+                    {% for t in top_traders %}
+                    <div class="trader-rank-row">
+                        <div class="d-flex align-items-center gap-2 min-w-0">
+                            <a href="{{ t.profile_url }}"
+                               class="fb-avatar-sm"
+                               style="background: {{ t.avatar_color }};">
+                                {{ t.avatar_initials }}
+                            </a>
+                            <div class="min-w-0">
+                                <a href="{{ t.profile_url }}"
+                                   class="fw-semibold text-body text-decoration-none d-block text-truncate"
+                                   style="font-size: 0.85rem;">
+                                    {{ t.public_name }}
+                                </a>
+                                <div class="text-secondary text-truncate" style="font-size: 0.71rem;">
+                                    {{ t.trading_style }} · {{ t.followers_count }} ผู้ติดตาม · {{ t.posts_count }} โพสต์
+                                </div>
+                            </div>
+                        </div>
+                        {% if not t.is_self %}
+                        <button type="button"
+                                class="follow-mini-btn js-follow-btn {% if t.is_following %}following{% endif %}"
+                                data-user-id="{{ t.id }}">
+                            {{ 'กำลังติดตาม' if t.is_following else '+ ติดตาม' }}
+                        </button>
+                        {% else %}
+                        <a href="{{ t.profile_url }}" class="follow-mini-btn text-decoration-none">โปรไฟล์</a>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="text-secondary small mb-0">ยังไม่มีข้อมูลนักเทรดในชุมชน</p>
+                {% endif %}
+            </section>
+
+            <!-- Trending Coins -->
+            <section class="social-sidebar-card">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <h6 class="fw-bold mb-0"><i class="fas fa-fire text-danger me-2"></i>เหรียญที่กำลังพูดถึง</h6>
+                    <span class="text-secondary" style="font-size: 0.72rem;">Trending</span>
+                </div>
+
+                {% if trending_symbols %}
+                <div class="d-flex flex-wrap gap-2">
+                    {% for item in trending_symbols %}
+                    <a href="{{ url_for('social.community', symbol=item.symbol) }}"
+                       class="social-tag-pill social-tag-coin py-1 px-2">
+                        #{{ item.symbol }}
+                        <span class="opacity-75 tabular-nums">({{ item.count }})</span>
+                    </a>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="d-flex flex-wrap gap-2">
+                    {% for sym in popular_symbols[:6] %}
+                    <a href="{{ url_for('social.community', symbol=sym) }}"
+                       class="social-tag-pill social-tag-coin py-1 px-2">
+                        #{{ sym }}
+                    </a>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </section>
+        </aside>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const CSRF_TOKEN = "{{ csrf_token() }}";
+    const VALID_EMOTIONS = {{ valid_emotions | tojson }};
+    const EMOTION_META = {{ emotion_meta | tojson }};
+    const CURRENT_PROFILE = {{ current_profile | tojson }};
+
+    let selectedSentiment = 'NEUTRAL';
+
+    function escapeHtml(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function showNotice(msg, type) {
+        if (typeof window.showIosToast === 'function') {
+            window.showIosToast(msg, type || 'info');
+            return;
+        }
+        let container = document.getElementById('ios-toast-container');
+        if (!container) {
+            container = document.createElement('div');
+            container.id = 'ios-toast-container';
+            document.body.appendChild(container);
+        }
+        const el = document.createElement('div');
+        el.className = 'ios-toast';
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => el.remove(), 2600);
+    }
+
+    async function apiPost(url, payload) {
+        const res = await fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': CSRF_TOKEN
+            },
+            body: JSON.stringify(payload || {})
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+            throw new Error(data.error || 'เกิดข้อผิดพลาด กรุณาลองใหม่');
+        }
+        return data;
+    }
+
+    function renderPlanBadge(plan) {
+        const p = (plan || 'TRIAL').toUpperCase();
+        const cls = 'plan-micro-' + p.toLowerCase();
+        const icon = p === 'LIFETIME'
+            ? '<i class="fas fa-crown"></i>'
+            : (p === 'PRO' ? '<i class="fas fa-bolt"></i>' : '');
+        return `<span class="plan-micro-badge ${cls}">${icon} ${escapeHtml(p)}</span>`;
+    }
+
+    function renderSentimentPill(sentiment) {
+        const s = (sentiment || 'NEUTRAL').toUpperCase();
+        if (s === 'BULLISH') return '<span class="social-tag-pill social-tag-bullish">🚀 ขาขึ้น BULLISH</span>';
+        if (s === 'BEARISH') return '<span class="social-tag-pill social-tag-bearish">📉 ขาลง BEARISH</span>';
+        return '<span class="social-tag-pill social-tag-neutral">⚖️ เป็นกลาง</span>';
+    }
+
+    function renderCommentHtml(c, postId) {
+        const a = c.author || {};
+        const delBtn = c.can_delete
+            ? `<button type="button" class="btn btn-sm btn-link text-secondary p-0 js-delete-comment" data-comment-id="${c.id}" data-post-id="${postId}" title="ลบความคิดเห็น" aria-label="ลบความคิดเห็น" style="font-size:0.72rem;"><i class="fas fa-xmark"></i></button>`
+            : '';
+        return `
+            <div class="d-flex align-items-start gap-2 js-comment-item" data-comment-id="${c.id}">
+                <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-xs" style="background:${escapeHtml(a.avatar_color || '#007AFF')};">${escapeHtml(a.avatar_initials || 'U')}</a>
+                <div class="comment-bubble flex-grow-1">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                        <div class="d-flex flex-wrap align-items-center gap-1 min-w-0">
+                            <a href="${escapeHtml(a.profile_url)}" class="fw-semibold text-body text-decoration-none" style="font-size:0.78rem;">${escapeHtml(a.public_name || a.username)}</a>
+                            <span class="text-secondary" style="font-size:0.68rem;">${escapeHtml(c.time_ago || 'เมื่อสักครู่')}</span>
+                        </div>
+                        ${delBtn}
+                    </div>
+                    <div style="white-space:pre-wrap;">${escapeHtml(c.content)}</div>
+                </div>
+            </div>
+        `;
+    }
+
+    function renderPostCardHtml(post) {
+        const a = post.author || {};
+        const pickerBtns = VALID_EMOTIONS.map((emo) => {
+            const m = EMOTION_META[emo] || { emoji: '👍', label_th: emo };
+            return `<button type="button" class="reaction-emoji-btn js-react-emoji" data-post-id="${post.id}" data-emotion="${emo}" title="${escapeHtml(m.label_th)}">${m.emoji}</button>`;
+        }).join('');
+
+        const activeMeta = post.my_reaction ? EMOTION_META[post.my_reaction] : null;
+        const topEmojis = (post.top_emotions || []).map((e) => (EMOTION_META[e] ? EMOTION_META[e].emoji : '')).join('');
+        const followBtn = !a.is_self
+            ? `<button type="button" class="follow-mini-btn js-follow-btn ${a.is_following ? 'following' : ''}" data-user-id="${a.id}">${a.is_following ? 'กำลังติดตาม' : '+ ติดตาม'}</button>`
+            : '';
+        const deleteBtn = post.can_delete
+            ? `<button type="button" class="btn btn-sm btn-link text-secondary p-1 js-delete-post" data-post-id="${post.id}" title="ลบโพสต์" aria-label="ลบโพสต์"><i class="far fa-trash-can"></i></button>`
+            : '';
+        const styleBadge = a.trading_style
+            ? `<span class="badge rounded-pill text-bg-secondary bg-opacity-10 text-secondary fw-medium" style="font-size:0.66rem;">${escapeHtml(a.trading_style)}</span>`
+            : '';
+        const coinTag = post.symbol_tag
+            ? `<a href="/community?symbol=${encodeURIComponent(post.symbol_tag)}" class="social-tag-pill social-tag-coin">#${escapeHtml(post.symbol_tag)}</a>`
+            : '';
+        const stratTag = post.strategy_tag
+            ? `<span class="social-tag-pill social-tag-strategy">${escapeHtml(post.strategy_tag)}</span>`
+            : '';
+
+        return `
+            <article class="social-post-card" data-post-id="${post.id}">
+                <div class="social-post-header">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-sm" style="background:${escapeHtml(a.avatar_color || '#007AFF')};">${escapeHtml(a.avatar_initials || 'U')}</a>
+                        <div class="min-w-0">
+                            <div class="d-flex flex-wrap align-items-center gap-1">
+                                <a href="${escapeHtml(a.profile_url)}" class="fw-bold text-body text-decoration-none text-truncate" style="font-size:0.92rem;max-width:170px;">${escapeHtml(a.public_name || a.username)}</a>
+                                ${renderPlanBadge(a.plan)}
+                                ${styleBadge}
+                            </div>
+                            <div class="text-secondary" style="font-size:0.74rem;">@${escapeHtml(a.username)} · ${escapeHtml(post.time_ago || 'เมื่อสักครู่')}</div>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                        ${followBtn}
+                        ${deleteBtn}
+                    </div>
+                </div>
+
+                <div class="social-post-tags">
+                    ${coinTag}
+                    ${renderSentimentPill(post.sentiment)}
+                    ${stratTag}
+                </div>
+
+                <div class="social-post-body">${escapeHtml(post.content)}</div>
+
+                <div class="reaction-bar">
+                    <div class="d-flex flex-wrap align-items-center gap-1">
+                        <div class="reaction-picker-wrap">
+                            <div class="reaction-picker" role="menu" aria-label="เลือกความรู้สึก">${pickerBtns}</div>
+                            <button type="button" class="reaction-pill js-react-main ${post.my_reaction ? 'active' : ''}" data-post-id="${post.id}" data-my-reaction="${escapeHtml(post.my_reaction || '')}">
+                                <span class="js-react-icon">${activeMeta ? activeMeta.emoji : '👍'}</span>
+                                <span class="js-react-label">${activeMeta ? escapeHtml(activeMeta.label_th) : 'ถูกใจ'}</span>
+                            </button>
+                            <button type="button" class="reaction-pill js-picker-toggle px-2 ms-1" aria-label="เลือกอีโมจิ" title="เลือกความรู้สึกอื่น">
+                                <i class="far fa-face-smile"></i>
+                            </button>
+                        </div>
+                        <span class="reaction-summary-pill js-reaction-summary ${post.total_reactions ? '' : 'd-none'}">
+                            <span class="js-top-emojis">${topEmojis}</span>
+                            <span class="tabular-nums js-total-reactions">${post.total_reactions || 0}</span>
+                        </span>
+                    </div>
+                    <button type="button" class="reaction-pill js-toggle-comments" data-post-id="${post.id}">
+                        <i class="far fa-comment"></i>
+                        <span class="tabular-nums js-comments-count">${post.comments_count || 0}</span>
+                        <span class="d-none d-sm-inline">ความคิดเห็น</span>
+                    </button>
+                </div>
+
+                <div class="social-comments-wrap mt-2 pt-2 border-top d-none" id="comments-wrap-${post.id}">
+                    <div class="d-flex flex-column gap-2 mb-2 js-comments-list" id="comments-list-${post.id}"></div>
+                    <form class="d-flex align-items-center gap-2 js-comment-form" data-post-id="${post.id}">
+                        <span class="fb-avatar-xs" style="background:${escapeHtml(CURRENT_PROFILE.avatar_color || '#007AFF')};">${escapeHtml(CURRENT_PROFILE.avatar_initials || 'U')}</span>
+                        <input type="text" class="social-comment-input" maxlength="500" placeholder="เขียนความคิดเห็น..." autocomplete="off">
+                        <button type="submit" class="ios-btn-primary ios-btn-sm px-3" style="border-radius:999px;">ส่ง</button>
+                    </form>
+                </div>
+            </article>
+        `;
+    }
+
+    // Sentiment selector in composer
+    document.querySelectorAll('.sentiment-opt').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            selectedSentiment = btn.dataset.sentiment || 'NEUTRAL';
+            document.querySelectorAll('.sentiment-opt').forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+        });
+    });
+
+    // Create post via AJAX
+    const composerForm = document.getElementById('social-composer-form');
+    if (composerForm) {
+        composerForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const textarea = document.getElementById('composer-content');
+            const submitBtn = document.getElementById('btn-submit-post');
+            const content = (textarea.value || '').trim();
+            if (!content) {
+                textarea.focus();
+                showNotice('กรุณาพิมพ์ข้อความก่อนโพสต์', 'warning');
+                return;
+            }
+            submitBtn.disabled = true;
+            try {
+                const data = await apiPost('/api/social/posts', {
+                    content: content,
+                    symbol_tag: document.getElementById('composer-symbol').value || '',
+                    strategy_tag: document.getElementById('composer-strategy').value || '',
+                    sentiment: selectedSentiment
+                });
+                const feedList = document.getElementById('social-feed-list');
+                const emptyState = document.getElementById('social-empty-state');
+                if (emptyState) emptyState.remove();
+                feedList.insertAdjacentHTML('afterbegin', renderPostCardHtml(data.post));
+                textarea.value = '';
+                const totalPostsEl = document.getElementById('community-total-posts');
+                if (totalPostsEl) {
+                    totalPostsEl.textContent = String((parseInt(totalPostsEl.textContent, 10) || 0) + 1);
+                }
+                showNotice('โพสต์เรียบร้อยแล้ว', 'success');
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            } finally {
+                submitBtn.disabled = false;
+            }
+        });
+    }
+
+    // Helper: update reaction UI on a post card
+    function updatePostReactionUI(card, data) {
+        const mainBtn = card.querySelector('.js-react-main');
+        const iconEl = mainBtn.querySelector('.js-react-icon');
+        const labelEl = mainBtn.querySelector('.js-react-label');
+        const summaryEl = card.querySelector('.js-reaction-summary');
+        const topEmojisEl = card.querySelector('.js-top-emojis');
+        const totalEl = card.querySelector('.js-total-reactions');
+
+        const myReaction = data.my_reaction || '';
+        mainBtn.dataset.myReaction = myReaction;
+        if (myReaction && EMOTION_META[myReaction]) {
+            mainBtn.classList.add('active');
+            iconEl.textContent = EMOTION_META[myReaction].emoji;
+            labelEl.textContent = EMOTION_META[myReaction].label_th;
+        } else {
+            mainBtn.classList.remove('active');
+            iconEl.textContent = '👍';
+            labelEl.textContent = 'ถูกใจ';
+        }
+
+        const total = data.total_reactions || 0;
+        totalEl.textContent = String(total);
+        topEmojisEl.textContent = (data.top_emotions || [])
+            .map((emo) => (EMOTION_META[emo] ? EMOTION_META[emo].emoji : ''))
+            .join('');
+        summaryEl.classList.toggle('d-none', total === 0);
+    }
+
+    // Event delegation for feed & sidebar interactions
+    document.addEventListener('click', async (e) => {
+        // Close open pickers when clicking outside
+        if (!e.target.closest('.reaction-picker-wrap')) {
+            document.querySelectorAll('.reaction-picker.open').forEach((p) => p.classList.remove('open'));
+        }
+
+        // Toggle emoji picker on touch/click
+        const pickerToggle = e.target.closest('.js-picker-toggle');
+        if (pickerToggle) {
+            const wrap = pickerToggle.closest('.reaction-picker-wrap');
+            const picker = wrap ? wrap.querySelector('.reaction-picker') : null;
+            if (picker) {
+                const willOpen = !picker.classList.contains('open');
+                document.querySelectorAll('.reaction-picker.open').forEach((p) => p.classList.remove('open'));
+                if (willOpen) picker.classList.add('open');
+            }
+            return;
+        }
+
+        // React via emoji picker button
+        const emojiBtn = e.target.closest('.js-react-emoji');
+        if (emojiBtn) {
+            const postId = emojiBtn.dataset.postId;
+            const emotion = emojiBtn.dataset.emotion;
+            const card = emojiBtn.closest('.social-post-card');
+            const picker = emojiBtn.closest('.reaction-picker');
+            if (picker) picker.classList.remove('open');
+            try {
+                const data = await apiPost(`/api/social/posts/${postId}/react`, { emotion });
+                if (card) updatePostReactionUI(card, data);
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            }
+            return;
+        }
+
+        // React via main reaction pill (1-click toggle LIKE or active emotion)
+        const mainReactBtn = e.target.closest('.js-react-main');
+        if (mainReactBtn) {
+            const postId = mainReactBtn.dataset.postId;
+            const emotion = mainReactBtn.dataset.myReaction || 'LIKE';
+            const card = mainReactBtn.closest('.social-post-card');
+            try {
+                const data = await apiPost(`/api/social/posts/${postId}/react`, { emotion });
+                if (card) updatePostReactionUI(card, data);
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            }
+            return;
+        }
+
+        // Toggle comments drawer
+        const toggleCommentsBtn = e.target.closest('.js-toggle-comments');
+        if (toggleCommentsBtn) {
+            const postId = toggleCommentsBtn.dataset.postId;
+            const wrap = document.getElementById(`comments-wrap-${postId}`);
+            if (wrap) {
+                wrap.classList.toggle('d-none');
+                if (!wrap.classList.contains('d-none')) {
+                    const inp = wrap.querySelector('.social-comment-input');
+                    if (inp) inp.focus();
+                }
+            }
+            return;
+        }
+
+        // Delete post
+        const delPostBtn = e.target.closest('.js-delete-post');
+        if (delPostBtn) {
+            const postId = delPostBtn.dataset.postId;
+            if (!window.confirm('ต้องการลบโพสต์นี้ใช่หรือไม่?')) return;
+            try {
+                await apiPost(`/api/social/posts/${postId}/delete`, {});
+                const card = delPostBtn.closest('.social-post-card');
+                if (card) card.remove();
+                const totalPostsEl = document.getElementById('community-total-posts');
+                if (totalPostsEl) {
+                    totalPostsEl.textContent = String(Math.max(0, (parseInt(totalPostsEl.textContent, 10) || 1) - 1));
+                }
+                showNotice('ลบโพสต์แล้ว', 'info');
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            }
+            return;
+        }
+
+        // Delete comment
+        const delCommentBtn = e.target.closest('.js-delete-comment');
+        if (delCommentBtn) {
+            const commentId = delCommentBtn.dataset.commentId;
+            const postId = delCommentBtn.dataset.postId;
+            try {
+                const data = await apiPost(`/api/social/comments/${commentId}/delete`, {});
+                const item = delCommentBtn.closest('.js-comment-item');
+                if (item) item.remove();
+                const card = document.querySelector(`.social-post-card[data-post-id="${postId}"]`);
+                if (card) {
+                    const cnt = card.querySelector('.js-comments-count');
+                    if (cnt) cnt.textContent = String(data.comments_count || 0);
+                }
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            }
+            return;
+        }
+
+        // Follow / Unfollow user (syncs all buttons for that user across feed & sidebar)
+        const followBtn = e.target.closest('.js-follow-btn');
+        if (followBtn) {
+            const targetId = followBtn.dataset.userId;
+            followBtn.disabled = true;
+            try {
+                const data = await apiPost(`/api/social/follow/${targetId}`, {});
+                document.querySelectorAll(`.js-follow-btn[data-user-id="${targetId}"]`).forEach((b) => {
+                    b.classList.toggle('following', !!data.following);
+                    b.textContent = data.following ? 'กำลังติดตาม' : '+ ติดตาม';
+                });
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            } finally {
+                followBtn.disabled = false;
+            }
+        }
+    });
+
+    // Submit comment via AJAX
+    document.addEventListener('submit', async (e) => {
+        const form = e.target.closest('.js-comment-form');
+        if (!form) return;
+        e.preventDefault();
+        const postId = form.dataset.postId;
+        const input = form.querySelector('.social-comment-input');
+        const submitBtn = form.querySelector('button[type="submit"]');
+        const content = (input.value || '').trim();
+        if (!content) {
+            input.focus();
+            return;
+        }
+        submitBtn.disabled = true;
+        try {
+            const data = await apiPost(`/api/social/posts/${postId}/comment`, { content });
+            const list = document.getElementById(`comments-list-${postId}`);
+            if (list && data.comment) {
+                list.insertAdjacentHTML('beforeend', renderCommentHtml(data.comment, postId));
+            }
+            input.value = '';
+            const card = form.closest('.social-post-card');
+            if (card) {
+                const cnt = card.querySelector('.js-comments-count');
+                if (cnt) cnt.textContent = String(data.comments_count || 0);
+            }
+        } catch (err) {
+            showNotice(err.message, 'danger');
+        } finally {
+            submitBtn.disabled = false;
+        }
+    });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,167 @@
+import hmac
+import secrets
+from flask import Flask, jsonify, render_template, request, session
+from flask_sqlalchemy import SQLAlchemy
+from flask_login import LoginManager
+from config import Config
+
+db = SQLAlchemy()
+login_manager = LoginManager()
+login_manager.login_view = 'auth.login'
+
+_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://code.jquery.com; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com; "
+    "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; "
+    "img-src 'self' data: blob: https:; "
+    "connect-src 'self' https://api.bitkub.com https://cdn.jsdelivr.net; "
+    "frame-ancestors 'self'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+
+_CSRF_EXEMPT_PATHS = {'/api/payments/webhook'}
+
+
+def generate_csrf_token():
+    """Return the per-session CSRF token, creating one if needed."""
+    token = session.get('_csrf_token')
+    if not token:
+        token = secrets.token_hex(32)
+        session['_csrf_token'] = token
+    return token
+
+
+def _is_json_request():
+    if request.path.startswith('/api/'):
+        return True
+    if request.is_json:
+        return True
+    return request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+
+def create_app(config_class=Config):
+    app = Flask(__name__)
+    app.config.from_object(config_class)
+
+    db.init_app(app)
+    login_manager.init_app(app)
+
+    # Expose csrf_token() globally in Jinja templates
+    app.jinja_env.globals['csrf_token'] = generate_csrf_token
+
+    @app.before_request
+    def csrf_protect():
+        if not app.config.get('CSRF_ENABLED', True):
+            return None
+        if request.method == 'GET':
+            if not request.path.startswith('/static/') and request.path != '/health':
+                generate_csrf_token()
+            return None
+        if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE'):
+            return None
+        if request.path in _CSRF_EXEMPT_PATHS or request.path.startswith('/api/webhook/tradingview/'):
+            return None
+
+        expected = session.get('_csrf_token')
+        submitted = (
+            request.form.get('csrf_token')
+            or request.headers.get('X-CSRFToken')
+            or request.headers.get('X-CSRF-Token')
+        )
+        if not submitted and request.is_json:
+            body = request.get_json(silent=True) or {}
+            if isinstance(body, dict):
+                submitted = body.get('csrf_token')
+
+        if not expected or not submitted or not hmac.compare_digest(str(expected), str(submitted)):
+            if _is_json_request():
+                return jsonify({'error': 'Invalid or missing CSRF token'}), 400
+            return render_template(
+                'error.html',
+                code=400,
+                message='Invalid or expired security token. Please refresh the page and try again.'
+            ), 400
+        return None
+
+    @app.after_request
+    def set_security_and_cache_headers(response):
+        response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+        response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
+        response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+        response.headers.setdefault(
+            'Permissions-Policy',
+            'geolocation=(), microphone=(), camera=(), payment=(), usb=()'
+        )
+        response.headers.setdefault('Content-Security-Policy', _CSP_POLICY)
+
+        if request.path.startswith('/static/'):
+            response.headers.setdefault('Cache-Control', 'public, max-age=604800')
+        return response
+
+    # Register Blueprints
+    from app.auth import bp as auth_bp
+    app.register_blueprint(auth_bp)
+
+    from app.main import bp as main_bp
+    app.register_blueprint(main_bp)
+
+    from app.payments import bp as payments_bp
+    app.register_blueprint(payments_bp)
+
+    from app.seo import bp as seo_bp
+    app.register_blueprint(seo_bp)
+
+    from app.simulation import bp as simulation_bp
+    app.register_blueprint(simulation_bp)
+
+    from app.octobot import bp as octobot_bp
+    app.register_blueprint(octobot_bp)
+
+    from app.social import bp as social_bp
+    app.register_blueprint(social_bp)
+
+    try:
+        from app.admin import bp as admin_bp
+        app.register_blueprint(admin_bp)
+    except ImportError:
+        pass
+
+    # Ensure models are imported and DB schema is up to date
+    from app import models  # noqa: F401
+    if not app.config.get('SKIP_DB_MIGRATE', False):
+        from app.db_migrate import ensure_schema
+        ensure_schema(app)
+
+    @app.errorhandler(400)
+    def bad_request(e):
+        if _is_json_request():
+            return jsonify({'error': 'Bad request'}), 400
+        return render_template('error.html', code=400, message='Bad request. Please check your input and try again.'), 400
+
+    @app.errorhandler(403)
+    def forbidden(e):
+        if _is_json_request():
+            return jsonify({'error': 'Forbidden'}), 403
+        return render_template('error.html', code=403, message='Access denied. Administrator privileges required.'), 403
+
+    @app.errorhandler(404)
+    def not_found(e):
+        if _is_json_request():
+            return jsonify({'error': 'Not found'}), 404
+        return render_template('error.html', code=404, message='Page not found.'), 404
+
+    @app.errorhandler(429)
+    def too_many_requests(e):
+        if _is_json_request():
+            return jsonify({'error': 'Too many requests. Please try again later.'}), 429
+        return render_template('error.html', code=429, message='Too many attempts. Please wait a few minutes and try again.'), 429
+
+    @app.errorhandler(500)
+    def server_error(e):
+        if _is_json_request():
+            return jsonify({'error': 'Internal server error'}), 500
+        return render_template('error.html', code=500, message='Something went wrong. Please try again.'), 500
+
+    return app

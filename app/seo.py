@@ -1,0 +1,56 @@
+"""SEO endpoints: /robots.txt and /sitemap.xml."""
+
+from datetime import datetime
+from flask import Blueprint, Response, request
+
+bp = Blueprint('seo', __name__)
+
+PUBLIC_PATHS = [
+    ('/login', 'daily', '1.0'),
+    ('/register', 'weekly', '0.9'),
+    ('/pricing', 'weekly', '0.9'),
+    ('/contact', 'monthly', '0.7'),
+]
+
+
+@bp.route('/robots.txt')
+def robots_txt():
+    base_url = request.url_root.rstrip('/')
+    lines = [
+        'User-agent: *',
+        'Allow: /login',
+        'Allow: /register',
+        'Allow: /pricing',
+        'Allow: /contact',
+        'Disallow: /admin',
+        'Disallow: /api/',
+        'Disallow: /dashboard',
+        'Disallow: /bot',
+        'Disallow: /settings',
+        f'Sitemap: {base_url}/sitemap.xml',
+        '',
+    ]
+    return Response('\n'.join(lines), mimetype='text/plain; charset=utf-8')
+
+
+@bp.route('/sitemap.xml')
+def sitemap_xml():
+    base_url = request.url_root.rstrip('/')
+    today = datetime.utcnow().strftime('%Y-%m-%d')
+    url_entries = []
+    for path, freq, priority in PUBLIC_PATHS:
+        url_entries.append(
+            f'  <url>\n'
+            f'    <loc>{base_url}{path}</loc>\n'
+            f'    <lastmod>{today}</lastmod>\n'
+            f'    <changefreq>{freq}</changefreq>\n'
+            f'    <priority>{priority}</priority>\n'
+            f'  </url>'
+        )
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + '\n'.join(url_entries)
+        + '\n</urlset>\n'
+    )
+    return Response(xml, mimetype='application/xml; charset=utf-8')

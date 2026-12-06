@@ -1,0 +1,210 @@
+"""Idempotent runtime schema migration helper for SQLite and MySQL."""
+
+import os
+import secrets
+from sqlalchemy import inspect, text
+from app import db
+
+DEFAULT_GROQ_API_KEY = os.environ.get('GROQ_API_KEY', '')
+
+# Columns on user (name -> (sqlite_def, mysql_def))
+USER_COLUMNS = {
+    'is_admin': ('BOOLEAN DEFAULT 0', 'TINYINT(1) DEFAULT 0'),
+    'is_active_account': ('BOOLEAN DEFAULT 1', 'TINYINT(1) DEFAULT 1'),
+    'plan': ("VARCHAR(20) DEFAULT 'TRIAL'", "VARCHAR(20) DEFAULT 'TRIAL'"),
+    'plan_expires_at': ('DATETIME', 'DATETIME'),
+    'paper_thb': ('FLOAT DEFAULT 100000.0', 'DOUBLE DEFAULT 100000.0'),
+    'paper_holdings_json': ("TEXT DEFAULT '{}'", 'TEXT'),
+    'paper_state_json': ("TEXT DEFAULT '{}'", 'TEXT'),
+    'webhook_token': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
+    'notify_telegram_token': ("VARCHAR(256) DEFAULT ''", "VARCHAR(256) DEFAULT ''"),
+    'notify_telegram_chat_id': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
+    'notify_discord_webhook': ("VARCHAR(512) DEFAULT ''", "VARCHAR(512) DEFAULT ''"),
+    'created_at': ('DATETIME', 'DATETIME'),
+    'display_name': ("VARCHAR(80) DEFAULT ''", "VARCHAR(80) DEFAULT ''"),
+    'bio': ("VARCHAR(280) DEFAULT ''", "VARCHAR(280) DEFAULT ''"),
+    'avatar_color': ("VARCHAR(24) DEFAULT '#007AFF'", "VARCHAR(24) DEFAULT '#007AFF'"),
+    'cover_theme': ("VARCHAR(32) DEFAULT 'ocean'", "VARCHAR(32) DEFAULT 'ocean'"),
+    'trading_style': ("VARCHAR(48) DEFAULT 'Smart DCA'", "VARCHAR(48) DEFAULT 'Smart DCA'"),
+    'location': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
+    'is_public_profile': ('BOOLEAN DEFAULT 1', 'TINYINT(1) DEFAULT 1'),
+}
+
+# Columns on trade_settings (name -> (sqlite_def, mysql_def))
+TRADE_SETTINGS_COLUMNS = {
+    'dca_amount': ('FLOAT', 'DOUBLE'),
+    'dca_interval': ('VARCHAR(20)', 'VARCHAR(20)'),
+    'dca_time': ('VARCHAR(20)', 'VARCHAR(20)'),
+    'target_percent': ('FLOAT', 'DOUBLE'),
+    'rebalance_threshold': ('FLOAT', 'DOUBLE'),
+    'budget': ('FLOAT', 'DOUBLE'),
+    'rebalance_mode': ("VARCHAR(20) DEFAULT 'percent'", "VARCHAR(20) DEFAULT 'percent'"),
+    'rebalance_basket': ("TEXT DEFAULT ''", 'TEXT'),
+    'current_asset_qty': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'current_cash_qty': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'timeframe': ("VARCHAR(10) DEFAULT '1D'", "VARCHAR(10) DEFAULT '1D'"),
+    'period_1': ('INTEGER', 'INT'),
+    'period_2': ('INTEGER', 'INT'),
+    'period_3': ('INTEGER', 'INT'),
+    'buy_threshold': ('FLOAT', 'DOUBLE'),
+    'sell_threshold': ('FLOAT', 'DOUBLE'),
+    'risk_level': ("VARCHAR(16) DEFAULT 'LOW'", "VARCHAR(16) DEFAULT 'LOW'"),
+    'timeframe_horizon': ("VARCHAR(16) DEFAULT 'LONG'", "VARCHAR(16) DEFAULT 'LONG'"),
+    'stop_loss_pct': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'take_profit_pct': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'trailing_stop_pct': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'grid_lower': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'grid_upper': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'grid_levels': ('INTEGER DEFAULT 5', 'INT DEFAULT 5'),
+    'paper_mode': ('BOOLEAN DEFAULT 0', 'TINYINT(1) DEFAULT 0'),
+    'last_entry_price': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'highest_price_since_entry': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'cooldown_minutes': ('INTEGER DEFAULT 15', 'INT DEFAULT 15'),
+    'ai_confidence_min': ('FLOAT DEFAULT 70.0', 'DOUBLE DEFAULT 70.0'),
+    'ai_model': ("VARCHAR(64) DEFAULT 'openai/gpt-oss-120b'", "VARCHAR(64) DEFAULT 'openai/gpt-oss-120b'"),
+    'last_ai_reason': ("TEXT DEFAULT ''", 'TEXT'),
+    'wallet_id': ('INTEGER', 'INT'),
+    'max_allocation_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'used_allocation_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'next_run_time': ('DATETIME', 'DATETIME'),
+    'last_run': ('DATETIME', 'DATETIME'),
+}
+
+# Columns on trade_history (name -> (sqlite_def, mysql_def))
+TRADE_HISTORY_COLUMNS = {
+    'strategy_id': ('INTEGER', 'INT'),
+    'is_paper': ('BOOLEAN DEFAULT 0', 'TINYINT(1) DEFAULT 0'),
+    'ai_reason': ("TEXT DEFAULT ''", 'TEXT'),
+}
+
+# MySQL column widenings needed for encrypted keys & [PAPER] labels
+MYSQL_WIDEN_COLUMNS = [
+    ('user', 'bitkub_api_key', 512, 'VARCHAR(512)'),
+    ('user', 'bitkub_api_secret', 512, 'VARCHAR(512)'),
+    ('trade_settings', 'strategy_type', 32, 'VARCHAR(32) NOT NULL'),
+    ('trade_history', 'strategy_label', 64, 'VARCHAR(64)'),
+]
+
+
+def _add_missing_columns(app, inspector, existing_tables, table_name, columns_map, is_mysql):
+    if table_name not in existing_tables:
+        return
+    existing_cols = {c['name'] for c in inspector.get_columns(table_name)}
+    table_ident = f'`{table_name}`' if is_mysql else table_name
+    with db.engine.begin() as conn:
+        for col_name, (sqlite_def, mysql_def) in columns_map.items():
+            if col_name not in existing_cols:
+                col_def = mysql_def if is_mysql else sqlite_def
+                try:
+                    conn.execute(text(f'ALTER TABLE {table_ident} ADD COLUMN {col_name} {col_def}'))
+                    app.logger.info(f'Added column {table_name}.{col_name}')
+                except Exception as exc:
+                    app.logger.warning(f'Could not add {table_name}.{col_name}: {exc}')
+
+
+def ensure_schema(app):
+    """Ensure all tables, newly added columns, admin bootstrap, and default settings exist."""
+    with app.app_context():
+        try:
+            db.create_all()
+        except Exception as exc:
+            app.logger.warning(f'db.create_all warning: {exc}')
+
+        try:
+            inspector = inspect(db.engine)
+            dialect = db.engine.dialect.name.lower()
+            is_mysql = 'mysql' in dialect or 'mariadb' in dialect
+            existing_tables = set(inspector.get_table_names())
+
+            _add_missing_columns(app, inspector, existing_tables, 'user', USER_COLUMNS, is_mysql)
+            _add_missing_columns(app, inspector, existing_tables, 'trade_settings', TRADE_SETTINGS_COLUMNS, is_mysql)
+            _add_missing_columns(app, inspector, existing_tables, 'trade_history', TRADE_HISTORY_COLUMNS, is_mysql)
+
+            if is_mysql:
+                with db.engine.begin() as conn:
+                    for table_name, col_name, min_len, mysql_type in MYSQL_WIDEN_COLUMNS:
+                        if table_name not in existing_tables:
+                            continue
+                        cols = {c['name']: c for c in inspector.get_columns(table_name)}
+                        col_info = cols.get(col_name)
+                        if not col_info:
+                            continue
+                        current_len = getattr(col_info.get('type'), 'length', None)
+                        if current_len is not None and current_len < min_len:
+                            try:
+                                conn.execute(
+                                    text(f'ALTER TABLE `{table_name}` MODIFY COLUMN `{col_name}` {mysql_type}')
+                                )
+                                app.logger.info(f'Widened {table_name}.{col_name} to {mysql_type}')
+                            except Exception as exc:
+                                app.logger.warning(f'Could not widen {table_name}.{col_name}: {exc}')
+        except Exception as exc:
+            app.logger.warning(f'ensure_schema DDL skipped or partial: {exc}')
+
+        # Bootstrap admin, backfill user defaults, and seed encrypted platform settings
+        try:
+            from app.models import PlatformSetting, User, set_platform_setting
+
+            # Backfill legacy users with NULL defaults
+            users_updated = False
+            for u in User.query.all():
+                if u.is_active_account is None:
+                    u.is_active_account = True
+                    users_updated = True
+                if u.paper_thb is None:
+                    u.paper_thb = 100000.0
+                    users_updated = True
+                if u.paper_holdings_json is None or u.paper_holdings_json == '':
+                    u.paper_holdings_json = '{}'
+                    users_updated = True
+                if not u.plan:
+                    u.plan = 'TRIAL'
+                    users_updated = True
+                if u.display_name is None:
+                    u.display_name = ''
+                    users_updated = True
+                if u.bio is None:
+                    u.bio = ''
+                    users_updated = True
+                if not u.avatar_color:
+                    u.avatar_color = '#007AFF'
+                    users_updated = True
+                if not u.cover_theme:
+                    u.cover_theme = 'ocean'
+                    users_updated = True
+                if not u.trading_style:
+                    u.trading_style = 'Smart DCA'
+                    users_updated = True
+                if u.location is None:
+                    u.location = ''
+                    users_updated = True
+                if u.is_public_profile is None:
+                    u.is_public_profile = True
+                    users_updated = True
+
+            # Promote user id=1 to admin + LIFETIME if no admin exists yet
+            has_admin = User.query.filter_by(is_admin=True).first() is not None
+            if not has_admin:
+                owner = db.session.get(User, 1)
+                if owner is not None:
+                    owner.is_admin = True
+                    owner.plan = 'LIFETIME'
+                    owner.plan_expires_at = None
+                    users_updated = True
+                    app.logger.info('Promoted user id=1 to admin (LIFETIME)')
+
+            if users_updated:
+                db.session.commit()
+
+            # Seed encrypted default Groq API key if not already set
+            if db.session.get(PlatformSetting, 'groq_api_key') is None:
+                set_platform_setting('groq_api_key', DEFAULT_GROQ_API_KEY, is_secret=True, commit=True)
+
+            # Seed default PromptPay ID & webhook secret if not already set
+            if db.session.get(PlatformSetting, 'promptpay_id') is None:
+                set_platform_setting('promptpay_id', '0812345678', is_secret=False, commit=True)
+            if db.session.get(PlatformSetting, 'payment_webhook_secret') is None:
+                set_platform_setting('payment_webhook_secret', secrets.token_hex(24), is_secret=True, commit=True)
+        except Exception as exc:
+            db.session.rollback()
+            app.logger.warning(f'ensure_schema bootstrap warning: {exc}')

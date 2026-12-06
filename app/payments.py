@@ -1,0 +1,215 @@
+"""SaaS Pricing Catalog, Thai PromptPay EMVCo QR Generator, and Auto-Payment Webhook."""
+
+import hashlib
+import hmac
+import json
+import re
+import secrets
+from datetime import datetime, timedelta
+
+from flask import Blueprint, jsonify, request
+
+from app import db
+from app.models import PaymentOrder, get_platform_setting
+
+bp = Blueprint('payments', __name__)
+
+PLAN_CATALOG = {
+    'TRIAL': {
+        'code': 'TRIAL',
+        'name_th': 'ทดลองใช้ฟรี 2 เดือน',
+        'name_en': '2-Month Free Trial',
+        'price_thb': 0.0,
+        'duration_days': 60,
+        'is_lifetime': False,
+    },
+    'PRO_MONTHLY': {
+        'code': 'PRO_MONTHLY',
+        'name_th': 'Pro รายเดือน',
+        'name_en': 'Pro Monthly',
+        'price_thb': 500.0,
+        'duration_days': 30,
+        'is_lifetime': False,
+    },
+    'LIFETIME': {
+        'code': 'LIFETIME',
+        'name_th': 'ซื้อขาดตลอดชีพ (Lifetime)',
+        'name_en': 'Lifetime Access',
+        'price_thb': 5000.0,
+        'duration_days': None,
+        'is_lifetime': True,
+    },
+}
+
+
+def _tlv(tag: str, value: str) -> str:
+    return f'{tag}{len(value):02d}{value}'
+
+
+def _crc16_ccitt(data: str) -> str:
+    """Calculate CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) as 4-char uppercase hex."""
+    crc = 0xFFFF
+    for byte in data.encode('utf-8'):
+        crc ^= byte << 8
+        for _ in range(8):
+            if crc & 0x8000:
+                crc = ((crc << 1) ^ 0x1021) & 0xFFFF
+            else:
+                crc = (crc << 1) & 0xFFFF
+    return f'{crc:04X}'
+
+
+def generate_promptpay_payload(target_id: str, amount_thb: float = None) -> str:
+    """Generate a standard Thai PromptPay EMVCo QR payload with valid CRC16-CCITT."""
+    digits = re.sub(r'\D', '', str(target_id or ''))
+    if not digits:
+        digits = '0812345678'
+
+    if len(digits) == 10 and digits.startswith('0'):
+        # Thai mobile number -> subtag 01 formatted as 0066XXXXXXXXX
+        target_tag = _tlv('01', f'0066{digits[1:]}')
+    elif len(digits) == 11 and digits.startswith('66'):
+        target_tag = _tlv('01', f'00{digits}')
+    elif len(digits) == 13:
+        # Thai National ID / Tax ID -> subtag 02
+        target_tag = _tlv('02', digits)
+    elif len(digits) >= 15:
+        # e-Wallet ID -> subtag 03
+        target_tag = _tlv('03', digits[:15])
+    else:
+        target_tag = _tlv('01', digits.zfill(13))
+
+    has_amount = amount_thb is not None and float(amount_thb) > 0
+    merchant_info = _tlv('00', 'A000000677010111') + target_tag
+
+    parts = [
+        _tlv('00', '01'),  # Payload Format Indicator
+        _tlv('01', '12' if has_amount else '11'),  # Dynamic vs Static
+        _tlv('29', merchant_info),  # PromptPay Merchant Account Info
+        _tlv('53', '764'),  # Currency: THB
+    ]
+    if has_amount:
+        parts.append(_tlv('54', f'{float(amount_thb):.2f}'))
+    parts.append(_tlv('58', 'TH'))  # Country Code
+
+    body = ''.join(parts) + '6304'
+    return body + _crc16_ccitt(body)
+
+
+def create_payment_order(user, plan_code: str, provider: str = 'PROMPTPAY_AUTO') -> PaymentOrder:
+    """Create a PENDING PaymentOrder with a PromptPay EMVCo QR payload."""
+    code = (plan_code or '').upper().strip()
+    if code not in ('PRO_MONTHLY', 'LIFETIME'):
+        raise ValueError(f'Unsupported paid plan_code: {plan_code}')
+
+    plan = PLAN_CATALOG[code]
+    amount = float(plan['price_thb'])
+    promptpay_id = get_platform_setting('promptpay_id', '0812345678')
+    qr_payload = generate_promptpay_payload(promptpay_id, amount)
+
+    order_ref = f"PAY-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}-{secrets.token_hex(4).upper()}"
+    order = PaymentOrder(
+        order_ref=order_ref,
+        user_id=user.id,
+        plan_code=code,
+        amount_thb=amount,
+        provider=provider,
+        status='PENDING',
+        qr_payload=qr_payload,
+        created_at=datetime.utcnow(),
+    )
+    db.session.add(order)
+    db.session.commit()
+    return order
+
+
+def activate_order_payment(order: PaymentOrder, raw_payload: str = '', slip_ref: str = None) -> bool:
+    """Idempotently mark an order PAID and upgrade the user's plan."""
+    if order is None:
+        return False
+    if order.status == 'PAID':
+        return True
+
+    user = order.user
+    if user is None:
+        return False
+
+    now = datetime.utcnow()
+    code = (order.plan_code or '').upper()
+    plan = PLAN_CATALOG.get(code)
+    if not plan:
+        return False
+
+    order.status = 'PAID'
+    order.paid_at = now
+    if raw_payload:
+        order.raw_webhook = str(raw_payload)[:4000]
+    if slip_ref:
+        order.slip_ref = str(slip_ref)[:128]
+
+    user.plan = code
+    if plan.get('is_lifetime'):
+        user.plan_expires_at = None
+    else:
+        days = int(plan.get('duration_days') or 30)
+        base_dt = user.plan_expires_at if (user.plan_expires_at and user.plan_expires_at > now) else now
+        user.plan_expires_at = base_dt + timedelta(days=days)
+
+    db.session.commit()
+    return True
+
+
+@bp.route('/api/payments/webhook', methods=['POST'])
+def payment_webhook():
+    """HMAC-SHA256 verified Auto-Payment webhook endpoint."""
+    raw_body = request.get_data() or b''
+    signature = (request.headers.get('X-Payment-Signature') or '').strip()
+    webhook_secret = get_platform_setting('payment_webhook_secret', '')
+
+    if not webhook_secret or not signature:
+        return jsonify({'error': 'Missing webhook signature or secret'}), 401
+
+    expected = hmac.new(
+        webhook_secret.encode('utf-8'),
+        raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    # Support optional 'sha256=' prefix
+    provided = signature[7:] if signature.lower().startswith('sha256=') else signature
+    if not hmac.compare_digest(expected.lower(), provided.lower()):
+        return jsonify({'error': 'Invalid webhook signature'}), 401
+
+    try:
+        payload = json.loads(raw_body.decode('utf-8') or '{}')
+    except ValueError:
+        return jsonify({'error': 'Invalid JSON payload'}), 400
+
+    order_ref = (payload.get('order_ref') or '').strip()
+    event_status = (payload.get('status') or 'PAID').upper().strip()
+    slip_ref = (payload.get('slip_ref') or payload.get('transaction_id') or '').strip()
+
+    if not order_ref:
+        return jsonify({'error': 'order_ref is required'}), 400
+
+    order = PaymentOrder.query.filter_by(order_ref=order_ref).first()
+    if not order:
+        return jsonify({'error': 'Order not found'}), 404
+
+    if event_status in ('PAID', 'SUCCESS', 'COMPLETED'):
+        activate_order_payment(order, raw_payload=raw_body.decode('utf-8', errors='ignore'), slip_ref=slip_ref)
+        return jsonify({
+            'ok': True,
+            'order_ref': order.order_ref,
+            'status': order.status,
+            'plan': order.user.plan if order.user else order.plan_code,
+        }), 200
+
+    if event_status in ('FAILED', 'EXPIRED'):
+        if order.status != 'PAID':
+            order.status = event_status
+            order.raw_webhook = raw_body.decode('utf-8', errors='ignore')[:4000]
+            db.session.commit()
+        return jsonify({'ok': True, 'order_ref': order.order_ref, 'status': order.status}), 200
+
+    return jsonify({'error': f'Unsupported status: {event_status}'}), 400

@@ -1,0 +1,331 @@
+{% extends "base.html" %}
+{% block title %}OctoBot Hub — Webhook, Matrix &amp; Profiles — Bitkub Bot{% endblock %}
+{% block page_title %}OctoBot Hub{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+    <!-- 1. Hero Header -->
+    <section class="ios-card ios-glass p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <span class="ios-pill bg-primary-subtle text-primary fw-bold" style="font-size:0.7rem;">
+                        <i class="fas fa-diagram-project me-1"></i>OCTOBOT AUTOMATION SUITE
+                    </span>
+                </div>
+                <h4 class="fw-bold mb-1">OctoBot Hub • ศูนย์ควบคุมสัญญาณ &amp; โปรไฟล์อัตโนมัติ</h4>
+                <small class="text-secondary">TradingView Webhook • Evaluator Matrix (RSI/EMA/MACD/BB) • โปรไฟล์สำเร็จรูป 1 คลิก • แจ้งเตือน Telegram/Discord</small>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+                <a href="{{ url_for('main.bot_control') }}" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold text-decoration-none">
+                    <i class="fas fa-robot me-1"></i>บอทของฉัน
+                </a>
+                <a href="{{ url_for('simulation.simulation_page') }}" class="ios-btn-primary ios-btn-sm px-3 fw-semibold text-decoration-none">
+                    <i class="fas fa-flask me-1"></i>Sim Studio
+                </a>
+            </div>
+        </div>
+    </section>
+
+    <!-- 2. Multi-Evaluator Signal Matrix (OctoBot Matrix Heatmap) -->
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="fas fa-table-cells text-primary me-2"></i>Multi-Evaluator Signal Matrix (คะแนนสัญญาณรวมสด)</h6>
+                <small class="text-secondary" id="matrixUpdated">กำลังคำนวณ RSI + EMA20/50 + MACD + Bollinger จากราคาจริง Bitkub...</small>
+            </div>
+            <button type="button" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold" onclick="loadEvaluatorMatrix()">
+                <i class="fas fa-rotate me-1"></i>รีเฟรช Matrix
+            </button>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 ios-table">
+                <thead>
+                    <tr class="small text-secondary">
+                        <th>เหรียญ</th>
+                        <th class="text-end">ราคาสด</th>
+                        <th class="text-center">RSI(14)</th>
+                        <th class="text-center">EMA Trend</th>
+                        <th class="text-center">MACD</th>
+                        <th class="text-center">Bollinger</th>
+                        <th class="text-center">คะแนนรวม</th>
+                        <th class="text-end">สัญญาณ Matrix</th>
+                    </tr>
+                </thead>
+                <tbody id="matrixBody">
+                    <tr><td colspan="8" class="text-center py-4 text-secondary small"><div class="spinner-border spinner-border-sm text-primary me-2"></div>กำลังโหลด Matrix...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- 3. One-Click OctoBot Profiles -->
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="fas fa-layer-group text-success me-2"></i>โปรไฟล์บอทสำเร็จรูป (One-Click Profiles)</h6>
+                <small class="text-secondary">ติดตั้งชุดบอทหลายตัวพร้อมกันในคลิกเดียว แบบ OctoBot Profile Switcher</small>
+            </div>
+            <label class="d-inline-flex align-items-center gap-2 small mb-0" style="cursor:pointer;">
+                <input type="checkbox" class="ios-toggle" id="profilePaperMode" checked>
+                <span class="fw-semibold"><i class="fas fa-flask text-info me-1"></i>เปิดในโหมดจำลอง (ปลอดภัย)</span>
+            </label>
+        </div>
+
+        <div class="row g-3">
+            {% for p in profiles %}
+            <div class="col-12 col-md-6 col-xl-3">
+                <div class="p-3 rounded-4 h-100 d-flex flex-column justify-content-between gap-2"
+                     style="background: rgba(120,120,128,0.07); border-top: 3px solid {{ p.color }};">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                            <div class="d-flex align-items-center justify-content-center rounded-3 flex-shrink-0"
+                                 style="width:36px;height:36px;background:{{ p.color }}22;color:{{ p.color }};">
+                                <i class="fas {{ p.icon }}"></i>
+                            </div>
+                            <span class="ios-pill {{ 'ios-badge-low' if p.risk == 'LOW' else ('ios-badge-medium' if p.risk == 'MEDIUM' else 'ios-badge-high') }}" style="font-size:0.64rem;">
+                                {{ p.badge }}
+                            </span>
+                        </div>
+                        <div class="fw-bold small mb-1">{{ p.name_th }}</div>
+                        <div class="text-secondary mb-2" style="font-size:0.74rem; line-height:1.4;">{{ p.desc_th }}</div>
+                        <div class="d-flex flex-wrap gap-1">
+                            {% for b in p.bots %}
+                            <span class="ios-pill bg-body-secondary text-secondary" style="font-size:0.65rem;">{{ b.strategy_type }} • {{ b.symbol.replace('_THB','') }}</span>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    <button type="button" class="ios-btn-primary ios-btn-sm w-100 py-2 fw-semibold mt-2" onclick="activateProfile('{{ p.id }}', this)">
+                        <i class="fas fa-bolt me-1"></i>เปิดใช้งานโปรไฟล์นี้
+                    </button>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <!-- 4. TradingView Webhook Automation + Notifications -->
+    <section class="row g-3 g-md-4 mb-4">
+        <!-- TradingView Webhook -->
+        <div class="col-12 col-lg-7">
+            <div class="ios-card p-3 p-md-4 h-100">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <h6 class="fw-bold mb-0"><i class="fas fa-satellite-dish text-primary me-2"></i>TradingView Webhook Automation</h6>
+                        <small class="text-secondary">เชื่อม TradingView Pine Script Alert ยิงคำสั่งซื้อ-ขายอัตโนมัติเข้า Bitkub Bot</small>
+                    </div>
+                    <button type="button" class="ios-btn-secondary ios-btn-sm px-2" onclick="rotateWebhookToken()">
+                        <i class="fas fa-key me-1"></i>เปลี่ยน Token ใหม่
+                    </button>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold text-secondary mb-1">Webhook URL ส่วนตัวของคุณ (นำไปวางใน TradingView Alert)</label>
+                    <div class="input-group">
+                        <input type="text" id="tvWebhookUrl" class="form-control ios-input small" value="{{ webhook_url }}" readonly>
+                        <button type="button" class="ios-btn-primary px-3" onclick="copyWebhookUrl()"><i class="fas fa-copy me-1"></i>คัดลอก</button>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold text-secondary mb-1">ตัวอย่าง JSON Alert Message (วางใน TradingView)</label>
+                    <pre class="p-3 rounded-4 small mb-2" id="tvPayloadSample" style="background: rgba(120,120,128,0.10); overflow-x:auto; font-size:0.75rem;">{
+  "action": "BUY",
+  "symbol": "BTC_THB",
+  "amount_thb": 1000,
+  "mode": "paper",
+  "comment": "TradingView SuperTrend Buy"
+}</pre>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold" onclick="testTradingViewWebhook('BUY')">
+                            <i class="fas fa-play text-success me-1"></i>ทดสอบยิง BUY (Paper ฿500)
+                        </button>
+                        <button type="button" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold" onclick="copySampleJson()">
+                            <i class="fas fa-code me-1"></i>คัดลอก JSON
+                        </button>
+                    </div>
+                </div>
+
+                <div class="mt-3">
+                    <div class="fw-bold small mb-2">ประวัติ Webhook ล่าสุด</div>
+                    <div class="table-responsive" style="max-height:200px; overflow-y:auto;">
+                        <table class="table table-sm align-middle mb-0 ios-table">
+                            <thead><tr class="small text-secondary"><th>เวลา</th><th>คู่เหรียญ</th><th>ฝั่ง</th><th>โหมด</th><th>ผลลัพธ์</th></tr></thead>
+                            <tbody id="webhookLogsBody">
+                                {% for l in webhook_logs %}
+                                <tr class="small">
+                                    <td class="text-secondary tabular-nums text-nowrap">{{ l.timestamp.strftime('%d/%m %H:%M') }}</td>
+                                    <td class="fw-bold">{{ l.symbol }}</td>
+                                    <td><span class="ios-pill {{ 'ios-badge-low' if l.action == 'BUY' else 'ios-badge-high' }}" style="font-size:0.64rem;">{{ l.action }}</span></td>
+                                    <td><span class="ios-pill bg-body-secondary" style="font-size:0.64rem;">{{ l.mode }}</span></td>
+                                    <td class="text-secondary" style="font-size:0.72rem;">{{ l.status }} — {{ l.detail }}</td>
+                                </tr>
+                                {% else %}
+                                <tr><td colspan="5" class="text-center text-secondary py-3 small">ยังไม่มีประวัติ Webhook</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Telegram & Discord Notifications -->
+        <div class="col-12 col-lg-5">
+            <div class="ios-card p-3 p-md-4 h-100">
+                <h6 class="fw-bold mb-1"><i class="fas fa-bell text-warning me-2"></i>แจ้งเตือนเทรดแบบเรียลไทม์</h6>
+                <small class="text-secondary d-block mb-3">รับข้อความแจ้งเตือนเข้ามือถือผ่าน Telegram หรือ Discord ทุกครั้งที่ Webhook / บอททำงาน</small>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold text-secondary mb-1"><i class="fab fa-telegram text-info me-1"></i>Telegram Bot Token</label>
+                    <input type="password" id="tgToken" class="form-control ios-input" value="{{ current_user.notify_telegram_token or '' }}" placeholder="123456:ABC-DEF...">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold text-secondary mb-1">Telegram Chat ID</label>
+                    <input type="text" id="tgChatId" class="form-control ios-input" value="{{ current_user.notify_telegram_chat_id or '' }}" placeholder="เช่น 987654321">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold text-secondary mb-1"><i class="fab fa-discord text-primary me-1"></i>Discord Webhook URL</label>
+                    <input type="text" id="dcWebhook" class="form-control ios-input" value="{{ current_user.notify_discord_webhook or '' }}" placeholder="https://discord.com/api/webhooks/...">
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="ios-btn-primary flex-grow-1 py-2 fw-semibold" onclick="saveNotifications()">
+                        <i class="fas fa-save me-1"></i>บันทึกการแจ้งเตือน
+                    </button>
+                    <button type="button" class="ios-btn-secondary px-3 py-2 fw-semibold" onclick="testNotifications()">
+                        <i class="fas fa-paper-plane me-1"></i>ทดสอบส่ง
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const OCTO_CSRF = "{{ csrf_token() }}";
+function octoToast(msg, type) {
+    if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast(msg, type || 'info');
+}
+
+function scoreBadge(val) {
+    const n = Number(val || 0);
+    const cls = n >= 0.35 ? 'ios-badge-low' : (n <= -0.35 ? 'ios-badge-high' : 'bg-body-secondary text-secondary');
+    return `<span class="ios-pill tabular-nums fw-semibold ${cls}" style="font-size:0.7rem;">${n >= 0 ? '+' : ''}${n.toFixed(2)}</span>`;
+}
+
+async function loadEvaluatorMatrix() {
+    const tbody = document.getElementById('matrixBody');
+    tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-secondary small"><div class="spinner-border spinner-border-sm text-primary me-2"></div>กำลังคำนวณคะแนนสัญญาณ...</td></tr>';
+    try {
+        const r = await fetch('/api/octobot/matrix');
+        const data = await r.json();
+        if (!data.ok) {
+            tbody.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-3 small">${data.error || 'Error'}</td></tr>`;
+            return;
+        }
+        document.getElementById('matrixUpdated').textContent = 'อัปเดตสดเมื่อ ' + data.updated_at + ' (คะแนน -1.00 ขายแรง ถึง +1.00 ซื้อแรง)';
+        tbody.innerHTML = (data.matrix || []).map(row => {
+            const vCls = row.verdict.includes('BUY') ? 'ios-badge-low' : (row.verdict.includes('SELL') ? 'ios-badge-high' : 'bg-secondary-subtle text-secondary');
+            return `
+            <tr class="small">
+                <td class="fw-bold">${row.base}/THB</td>
+                <td class="text-end tabular-nums fw-semibold">฿${Number(row.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+                <td class="text-center">${scoreBadge(row.rsi_score)}<div class="text-secondary" style="font-size:0.64rem;">RSI ${row.rsi_val ?? '-'}</div></td>
+                <td class="text-center">${scoreBadge(row.ema_score)}</td>
+                <td class="text-center">${scoreBadge(row.macd_score)}</td>
+                <td class="text-center">${scoreBadge(row.bb_score)}</td>
+                <td class="text-center">${scoreBadge(row.consensus)}</td>
+                <td class="text-end"><span class="ios-pill fw-bold ${vCls}" style="font-size:0.7rem;">${row.verdict}</span></td>
+            </tr>`;
+        }).join('');
+    } catch (e) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger py-3 small">ไม่สามารถโหลด Matrix ได้</td></tr>';
+    }
+}
+
+async function activateProfile(profileId, btn) {
+    btn.disabled = true;
+    const paper = document.getElementById('profilePaperMode').checked;
+    try {
+        const r = await fetch('/api/octobot/profile/activate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': OCTO_CSRF },
+            body: JSON.stringify({ profile_id: profileId, paper_mode: paper })
+        });
+        const data = await r.json();
+        octoToast(data.ok ? data.message : (data.error || 'Error'), data.ok ? 'success' : 'danger');
+    } finally {
+        btn.disabled = false;
+    }
+}
+
+function copyWebhookUrl() {
+    navigator.clipboard.writeText(document.getElementById('tvWebhookUrl').value);
+    octoToast('คัดลอก Webhook URL แล้ว!', 'success');
+}
+function copySampleJson() {
+    navigator.clipboard.writeText(document.getElementById('tvPayloadSample').textContent);
+    octoToast('คัดลอก JSON Alert Message แล้ว!', 'success');
+}
+
+async function rotateWebhookToken() {
+    if (!confirm('เปลี่ยน Webhook Token ใหม่? (URL เดิมใน TradingView จะใช้ไม่ได้)')) return;
+    const r = await fetch('/api/octobot/webhook/rotate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': OCTO_CSRF },
+        body: '{}'
+    });
+    const data = await r.json();
+    if (data.ok) {
+        document.getElementById('tvWebhookUrl').value = data.webhook_url;
+        octoToast('สร้าง Webhook Token ใหม่เรียบร้อยแล้ว', 'success');
+    }
+}
+
+async function testTradingViewWebhook(action) {
+    const r = await fetch('/api/octobot/webhook/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': OCTO_CSRF },
+        body: JSON.stringify({ action: action, symbol: 'BTC_THB', amount_thb: 500, comment: 'Test Webhook from Hub' })
+    });
+    const data = await r.json();
+    octoToast(data.ok ? ('Webhook สำเร็จ: ' + data.detail) : (data.error || data.detail || 'Error'), data.ok ? 'success' : 'danger');
+    if (data.ok) {
+        const tbody = document.getElementById('webhookLogsBody');
+        const tr = document.createElement('tr');
+        tr.className = 'small';
+        tr.innerHTML = `<td class="text-secondary tabular-nums">เมื่อสักครู่</td><td class="fw-bold">BTC_THB</td><td><span class="ios-pill ios-badge-low" style="font-size:0.64rem;">${action}</span></td><td><span class="ios-pill bg-body-secondary" style="font-size:0.64rem;">PAPER</span></td><td class="text-secondary" style="font-size:0.72rem;">EXECUTED — ${data.detail}</td>`;
+        tbody.prepend(tr);
+    }
+}
+
+async function saveNotifications() {
+    const r = await fetch('/api/octobot/notifications/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': OCTO_CSRF },
+        body: JSON.stringify({
+            telegram_token: document.getElementById('tgToken').value,
+            telegram_chat_id: document.getElementById('tgChatId').value,
+            discord_webhook: document.getElementById('dcWebhook').value,
+        })
+    });
+    const data = await r.json();
+    octoToast(data.ok ? data.message : (data.error || 'Error'), data.ok ? 'success' : 'danger');
+}
+
+async function testNotifications() {
+    const r = await fetch('/api/octobot/notifications/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': OCTO_CSRF },
+        body: '{}'
+    });
+    const data = await r.json();
+    octoToast(data.ok ? data.message : (data.error || 'Error'), data.ok ? 'success' : 'warning');
+}
+
+document.addEventListener('DOMContentLoaded', loadEvaluatorMatrix);
+</script>
+{% endblock %}

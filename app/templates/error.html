@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}ข้อผิดพลาด {{ code }} — Bitkub Bot{% endblock %}
+{% block page_title %}HTTP {{ code }}{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center justify-content-center py-5">
+    <div class="auth-glass-card text-center">
+        <div class="auth-icon-wrapper mb-3" style="background:linear-gradient(135deg, var(--ios-red), var(--ios-orange));box-shadow:0 12px 24px -6px rgba(255,59,48,0.42);" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+                <line x1="12" y1="9" x2="12" y2="13"></line>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+        </div>
+
+        <span class="ios-badge-high mb-2">HTTP {{ code }}</span>
+        <h2 class="fw-bold mb-2" style="font-size:1.5rem;letter-spacing:-0.025em;" data-i18n="error.title">เกิดข้อผิดพลาด</h2>
+        <p class="mb-4" style="font-size:0.92rem;color:var(--ios-text-secondary);">{{ message }}</p>
+
+        <div class="d-flex flex-column flex-sm-row gap-2 justify-content-center">
+            <a href="{{ url_for('main.dashboard') if current_user.is_authenticated else url_for('auth.login') }}" class="ios-btn-primary">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                    <polyline points="9 22 9 12 15 12 15 22"></polyline>
+                </svg>
+                <span data-i18n="{{ 'error.back_dashboard' if current_user.is_authenticated else 'error.back_login' }}">{{ 'กลับไปที่แดชบอร์ด' if current_user.is_authenticated else 'กลับไปหน้าเข้าสู่ระบบ' }}</span>
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+{% block title %}ตั้งค่า — Bitkub Bot{% endblock %}
+{% block page_title %}<span data-i18n="settings.title">ตั้งค่า</span>{% endblock %}
+
+{% block content %}
+<div class="settings-shell mx-auto" style="max-width: 960px;">
+
+    <div class="mb-4">
+        <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em;" data-i18n="settings.title">ตั้งค่า</h2>
+        <p class="text-secondary small mb-0" data-i18n="settings.subtitle">จัดการ Bitkub API Keys ความปลอดภัยการเข้ารหัส ภาษา และธีมของระบบ</p>
+    </div>
+
+    <div class="row g-4">
+        <!-- 1. Bitkub API Configuration (iOS Grouped Settings) -->
+        <div class="col-12 col-lg-7">
+            <div class="ios-card ios-glass p-4 h-100">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <h5 class="fw-bold mb-0"><i class="fas fa-key text-primary me-2"></i><span data-i18n="settings.api_section">เชื่อมต่อ Bitkub API</span></h5>
+                        <small class="text-secondary">Bitkub API v3/v4 สำหรับตรวจสอบยอดและส่งคำสั่งซื้อ-ขาย</small>
+                    </div>
+                    {% if has_api_keys %}
+                    <span class="ios-pill ios-badge-low" id="apiStatusPill">
+                        <i class="fas fa-check-circle me-1"></i>พร้อมใช้งาน
+                    </span>
+                    {% else %}
+                    <span class="ios-pill ios-badge-medium" id="apiStatusPill">
+                        <i class="fas fa-circle-exclamation me-1"></i>ยังไม่ตั้งค่า
+                    </span>
+                    {% endif %}
+                </div>
+
+                {% if has_api_keys %}
+                <div class="ios-list-group mb-3">
+                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
+                        <span class="small text-secondary">API Key ที่บันทึกไว้</span>
+                        <span class="small fw-semibold font-monospace">{{ masked_key }}</span>
+                    </div>
+                </div>
+                {% endif %}
+
+                <form method="POST" action="{{ url_for('main.settings') }}" id="apiSettingsForm" class="d-flex flex-column gap-3">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" id="settingsCsrfToken">
+
+                    <div>
+                        <label for="api_key" class="form-label small fw-semibold text-secondary" data-i18n="settings.api_key">API Key</label>
+                        <div class="input-group">
+                            <input type="password" class="form-control ios-input font-monospace" id="api_key" name="api_key"
+                                   value="{{ current_user.bitkub_api_key or '' }}"
+                                   placeholder="กรอก Bitkub API Key" autocomplete="off" required>
+                            <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_key', this)" title="แสดง/ซ่อน API Key">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="api_secret" class="form-label small fw-semibold text-secondary" data-i18n="settings.api_secret">API Secret</label>
+                        <div class="input-group">
+                            <input type="password" class="form-control ios-input font-monospace" id="api_secret" name="api_secret"
+                                   value="{{ current_user.bitkub_api_secret or '' }}"
+                                   placeholder="{{ 'เว้นว่างหากใช้ค่าเดิม หรือกรอกใหม่' if has_api_keys else 'กรอก Bitkub API Secret' }}"
+                                   autocomplete="off" {% if not has_api_keys %}required{% endif %}>
+                            <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_secret', this)" title="แสดง/ซ่อน API Secret">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Live Connection Test Banner -->
+                    <div id="testConnResult" class="d-none rounded-4 p-3 small fw-medium"></div>
+
+                    <div class="d-flex flex-column flex-sm-row gap-2 pt-1">
+                        <button type="submit" class="ios-btn-primary flex-grow-1 py-2 fw-bold">
+                            <i class="fas fa-floppy-disk me-2"></i><span data-i18n="settings.save_keys">บันทึก API Keys</span>
+                        </button>
+                        <button type="button" id="btnTestConn" class="ios-btn-secondary py-2 px-4 fw-semibold" onclick="testBitkubConnection()">
+                            <i class="fas fa-plug-circle-check me-2"></i><span data-i18n="settings.test_conn">ทดสอบการเชื่อมต่อ</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- 2. Security & Encryption Status + Appearance & Language -->
+        <div class="col-12 col-lg-5 d-flex flex-column gap-4">
+            <!-- Security & Encryption Status Card -->
+            <div class="ios-card p-4">
+                <div class="d-flex align-items-center gap-2 mb-3">
+                    <div class="sec-icon-badge bg-success-subtle text-success">
+                        <i class="fas fa-shield-halved"></i>
+                    </div>
+                    <div>
+                        <h6 class="fw-bold mb-0" data-i18n="settings.security_section">ความปลอดภัยและการเข้ารหัส</h6>
+                        <small class="text-secondary">สถานะการปกป้องบัญชีและ API Keys</small>
+                    </div>
+                </div>
+
+                <div class="ios-list-group">
+                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
+                        <span class="small">การเข้ารหัส API Key</span>
+                        {% if has_api_keys and current_user.api_keys_encrypted %}
+                        <span class="ios-pill ios-badge-low" style="font-size: 0.72rem;"><i class="fas fa-lock me-1"></i>Fernet เข้ารหัสแล้ว</span>
+                        {% elif has_api_keys %}
+                        <span class="ios-pill ios-badge-medium" style="font-size: 0.72rem;">กดบันทึกเพื่อเข้ารหัส</span>
+                        {% else %}
+                        <span class="ios-pill bg-body-secondary text-secondary" style="font-size: 0.72rem;">พร้อมใช้งาน</span>
+                        {% endif %}
+                    </div>
+                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
+                        <span class="small">ป้องกัน CSRF</span>
+                        <span class="ios-pill ios-badge-low" style="font-size: 0.72rem;">เปิดใช้งาน</span>
+                    </div>
+                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
+                        <span class="small">Session Cookie</span>
+                        <span class="ios-pill ios-badge-low" style="font-size: 0.72rem;">HttpOnly • Lax</span>
+                    </div>
+                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
+                        <span class="small">บัญชีผู้ใช้</span>
+                        <span class="small fw-semibold">{{ current_user.username }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Appearance & Language Card -->
+            <div class="ios-card p-4">
+                <div class="d-flex align-items-center gap-2 mb-3">
+                    <div class="sec-icon-badge bg-primary-subtle text-primary">
+                        <i class="fas fa-sliders"></i>
+                    </div>
+                    <div>
+                        <h6 class="fw-bold mb-0" data-i18n="settings.appearance_section">การแสดงผลและภาษา</h6>
+                        <small class="text-secondary">ปรับแต่งภาษาและโหมดหน้าจอ</small>
+                    </div>
+                </div>
+
+                <div class="ios-list-group">
+                    <!-- Language Switcher Row -->
+                    <div class="ios-list-item d-flex flex-wrap justify-content-between align-items-center gap-2 py-3 px-3">
+                        <div class="me-2">
+                            <div class="small fw-semibold" data-i18n="settings.language">ภาษา / Language</div>
+                            <div class="text-secondary" style="font-size: 0.74rem;" data-i18n="settings.language_desc">เลือกภาษาที่แสดงผลทั่วทั้งระบบ</div>
+                        </div>
+                        <div class="ios-segmented flex-shrink-0" style="width: auto; min-width: 164px;">
+                            <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefLangTh" data-lang-switch="th">
+                                ไทย
+                            </button>
+                            <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefLangEn" data-lang-switch="en">
+                                English
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Theme Mode Row -->
+                    <div class="ios-list-item d-flex flex-wrap justify-content-between align-items-center gap-2 py-3 px-3">
+                        <div class="me-2">
+                            <div class="small fw-semibold" data-i18n="settings.theme_mode">โหมดหน้าจอ</div>
+                            <div class="text-secondary" style="font-size: 0.74rem;" data-i18n="settings.theme_desc">สลับระหว่างโหมดสว่างและโหมดมืด</div>
+                        </div>
+                        <div class="ios-segmented flex-shrink-0" style="width: auto; min-width: 164px;">
+                            <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefThemeLight" onclick="setAppTheme('light')">
+                                <i class="fas fa-sun me-1"></i><span data-i18n="settings.light">สว่าง</span>
+                            </button>
+                            <button type="button" class="ios-segmented-btn text-nowrap py-1 px-3" id="prefThemeDark" onclick="setAppTheme('dark')">
+                                <i class="fas fa-moon me-1"></i><span data-i18n="settings.dark">มืด</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="ios-list-item d-flex justify-content-between align-items-center py-2 px-3">
+                        <span class="small">กระดานเทรด</span>
+                        <span class="small fw-semibold text-secondary">Bitkub (THB Spot)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .sec-icon-badge {
+        width: 36px;
+        height: 36px;
+        border-radius: 11px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function toggleSecretVisibility(inputId, btn) {
+        const inp = document.getElementById(inputId);
+        if (!inp) return;
+        const isPassword = inp.type === 'password';
+        inp.type = isPassword ? 'text' : 'password';
+        const icon = btn.querySelector('i');
+        if (icon) {
+            icon.className = isPassword ? 'fas fa-eye-slash' : 'fas fa-eye';
+        }
+    }
+
+    async function testBitkubConnection() {
+        const btn = document.getElementById('btnTestConn');
+        const box = document.getElementById('testConnResult');
+        const statusPill = document.getElementById('apiStatusPill');
+        const csrfToken = document.getElementById('settingsCsrfToken').value;
+        const apiKey = document.getElementById('api_key').value.trim();
+        const apiSecret = document.getElementById('api_secret').value.trim();
+        const isEn = window.I18N && window.I18N.getLang() === 'en';
+
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner-border spinner-border-sm me-2"></span>${isEn ? 'Testing...' : 'กำลังทดสอบ...'}`;
+        box.className = 'rounded-4 p-3 small fw-medium bg-body-secondary text-secondary';
+        box.textContent = isEn ? 'Connecting to Bitkub API v4...' : 'กำลังเชื่อมต่อ Bitkub API v4...';
+
+        try {
+            const res = await fetch("{{ url_for('main.test_connection') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({
+                    csrf_token: csrfToken,
+                    api_key: apiKey,
+                    api_secret: apiSecret
+                })
+            });
+            const data = await res.json();
+
+            if (data.ok && data.connected) {
+                box.className = 'rounded-4 p-3 small fw-medium bg-success-subtle text-success';
+                box.innerHTML = `<i class="fas fa-circle-check me-2"></i>${data.message}`;
+                if (statusPill) {
+                    statusPill.className = 'ios-pill ios-badge-low';
+                    statusPill.innerHTML = `<i class="fas fa-check-circle me-1"></i>${isEn ? 'Connected' : 'เชื่อมต่อแล้ว'}`;
+                }
+            } else {
+                box.className = 'rounded-4 p-3 small fw-medium bg-danger-subtle text-danger';
+                box.innerHTML = `<i class="fas fa-circle-xmark me-2"></i>${data.message || data.error || 'Connection failed'}`;
+            }
+        } catch (err) {
+            box.className = 'rounded-4 p-3 small fw-medium bg-danger-subtle text-danger';
+            box.innerHTML = `<i class="fas fa-circle-xmark me-2"></i>Network error: ${err.message}`;
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = `<i class="fas fa-plug-circle-check me-2"></i><span data-i18n="settings.test_conn">${isEn ? 'Test Connection' : 'ทดสอบการเชื่อมต่อ'}</span>`;
+        }
+    }
+
+    function syncThemeButtons() {
+        const theme = document.documentElement.getAttribute('data-bs-theme') || 'light';
+        document.getElementById('prefThemeLight')?.classList.toggle('active', theme === 'light');
+        document.getElementById('prefThemeDark')?.classList.toggle('active', theme === 'dark');
+    }
+
+    function syncLangButtons() {
+        const lang = (window.I18N && window.I18N.getLang) ? window.I18N.getLang() : 'th';
+        document.getElementById('prefLangTh')?.classList.toggle('active', lang === 'th');
+        document.getElementById('prefLangEn')?.classList.toggle('active', lang === 'en');
+    }
+
+    function setAppTheme(theme) {
+        document.documentElement.setAttribute('data-bs-theme', theme);
+        localStorage.setItem('theme', theme);
+        window.dispatchEvent(new CustomEvent('themechange', { detail: { theme } }));
+        syncThemeButtons();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        syncThemeButtons();
+        syncLangButtons();
+    });
+    window.addEventListener('themechange', syncThemeButtons);
+    window.addEventListener('langchange', syncLangButtons);
+</script>
+{% endblock %}

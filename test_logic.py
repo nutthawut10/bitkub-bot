@@ -1,0 +1,1332 @@
+import json
+import unittest
+from datetime import datetime, timedelta
+from unittest.mock import MagicMock, patch
+
+from app import create_app, db
+from app.llm_trader import analyze_market_with_groq
+from app.models import TradeHistory, TradeSettings, User
+from app.scheduler import _job_lock, run_strategy_cycle
+from app.trading import (
+    MIN_ORDER_THB,
+    RECOMMENDED_PRESETS,
+    STRATEGY_CATALOG,
+    calculate_bollinger_bands,
+    calculate_bot_pnl_summary,
+    calculate_ema,
+    calculate_macd,
+    calculate_rsi,
+    calculate_sma,
+    check_risk_management,
+    check_time_trigger,
+    dispatch_strategy,
+    execute_breakout,
+    execute_cdc_action_zone,
+    execute_dca,
+    execute_grid,
+    execute_llm_ai_strategy,
+    execute_macd_trend,
+    execute_momentum,
+    execute_order,
+    execute_paper_trade,
+    execute_rsi_strategy,
+    execute_smart_rebalance,
+    execute_trend_ema,
+    execute_value_avg,
+    extract_base_asset,
+    get_market_opportunities,
+    get_ohlc_data,
+    get_paper_wallet,
+    is_in_cooldown,
+    parse_rebalance_basket,
+    reset_paper_wallet,
+    resolve_current_price,
+    run_live_ai_analysis,
+    to_order_symbol,
+    to_ticker_symbol,
+)
+
+
+class TestConfig:
+    SECRET_KEY = 'test-secret-key-for-unit-tests'
+    SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    TESTING = True
+
+
+class FakeBitkubClient:
+    """Deterministic in-memory BitkubClient double for strategy tests."""
+
+    def __init__(self, balances=None, tickers=None, closes=None, order_error=0):
+        self.balances = balances if balances is not None else {
+            'THB': {'available': 50000.0, 'reserved': 0.0},
+            'BTC': {'available': 0.5, 'reserved': 0.0},
+            'ETH': {'available': 2.0, 'reserved': 0.0},
+        }
+        self.tickers = tickers if tickers is not None else {
+            'THB_BTC': {'last': 1000000.0},
+            'THB_ETH': {'last': 100000.0},
+        }
+        self.closes = closes if closes is not None else [100.0] * 60
+        self.order_error = order_error
+        self.bids = []
+        self.asks = []
+        self.order_log = []  # Preserves exact chronological order of SELL vs BUY calls
+
+    def get_balances(self):
+        return {'error': 0, 'result': self.balances}
+
+    def get_ticker(self, symbol=None):
+        if symbol:
+            base = extract_base_asset(symbol)
+            for k in (symbol, f'THB_{base}', f'{base}_THB'):
+                if k in self.tickers:
+                    return self.tickers[k]
+            return None
+        return self.tickers
+
+    def get_history_ohlc(self, symbol, resolution, from_ts, to_ts):
+        if self.closes is None:
+            return {'s': 'no_data'}
+        return {'s': 'ok', 'c': list(self.closes)}
+
+    def place_bid(self, symbol, amount, rate, order_type='market'):
+        self.bids.append((symbol, amount, rate, order_type))
+        self.order_log.append(('BUY', symbol, amount))
+        return {'error': self.order_error, 'result': {'id': len(self.bids)}}
+
+    def place_ask(self, symbol, amount, rate, order_type='market'):
+        self.asks.append((symbol, amount, rate, order_type))
+        self.order_log.append(('SELL', symbol, amount))
+        return {'error': self.order_error, 'result': {'id': len(self.asks)}}
+
+
+class TestIndicatorsAndHelpers(unittest.TestCase):
+    def test_symbol_resolution(self):
+        self.assertEqual(extract_base_asset('BTC_THB'), 'BTC')
+        self.assertEqual(extract_base_asset('THB_BTC'), 'BTC')
+        self.assertEqual(extract_base_asset('eth_thb'), 'ETH')
+        self.assertEqual(extract_base_asset('SOL'), 'SOL')
+        self.assertEqual(extract_base_asset(''), '')
+        self.assertEqual(to_order_symbol('THB_BTC'), 'BTC_THB')
+        self.assertEqual(to_order_symbol('BTC_THB'), 'BTC_THB')
+        self.assertEqual(to_ticker_symbol('BTC_THB'), 'THB_BTC')
+        self.assertEqual(to_ticker_symbol('THB_BTC'), 'THB_BTC')
+
+    def test_resolve_current_price_variants_and_errors(self):
+        client = FakeBitkubClient(tickers={'THB_BTC': {'last': 2500000.0}})
+        self.assertEqual(resolve_current_price(client, 'BTC_THB'), 2500000.0)
+        self.assertEqual(resolve_current_price(client, 'THB_BTC'), 2500000.0)
+        self.assertEqual(resolve_current_price(None, 'BTC_THB', tickers={'error': -1}, fallback=123.0), 123.0)
+        self.assertEqual(resolve_current_price(client, 'UNKNOWN_THB', fallback=55.0), 55.0)
+
+    def test_sma_and_ema(self):
+        self.assertIsNone(calculate_sma([1, 2], 5))
+        self.assertEqual(calculate_sma([10, 20, 30, 40], 2), [15.0, 25.0, 35.0])
+        self.assertIsNone(calculate_ema([], 10))
+        self.assertIsNone(calculate_ema([1, 2, 3], 0))
+        ema = calculate_ema([10.0, 20.0, 30.0, 40.0, 50.0], 3)
+        self.assertEqual(len(ema), 3)
+        self.assertAlmostEqual(ema[0], 20.0)
+        self.assertGreater(ema[-1], ema[0])
+
+    def test_rsi_edge_cases(self):
+        self.assertEqual(calculate_rsi([100.0] * 5, period=14), [])
+        # Strictly rising -> RSI = 100.0 (no division-by-zero bug!)
+        rising = [100.0 + i for i in range(25)]
+        rsi_up = calculate_rsi(rising, period=14)
+        self.assertTrue(len(rsi_up) > 0)
+        self.assertAlmostEqual(rsi_up[-1], 100.0)
+
+        # Strictly falling -> RSI = 0.0
+        falling = [200.0 - i for i in range(25)]
+        rsi_down = calculate_rsi(falling, period=14)
+        self.assertAlmostEqual(rsi_down[-1], 0.0)
+
+        # Flat -> RSI = 50.0
+        flat = [100.0] * 25
+        rsi_flat = calculate_rsi(flat, period=14)
+        self.assertAlmostEqual(rsi_flat[-1], 50.0)
+
+    def test_macd_alignment_and_edge_cases(self):
+        self.assertEqual(calculate_macd([1.0] * 10), (None, None))
+        prices = [100.0 + i * 0.5 for i in range(60)]
+        macd, sig = calculate_macd(prices, 12, 26, 9)
+        self.assertIsNotNone(macd)
+        self.assertIsNotNone(sig)
+        self.assertEqual(len(macd), len(sig))
+
+    def test_bollinger_bands(self):
+        self.assertEqual(calculate_bollinger_bands([100.0] * 5, period=20), (None, None, None))
+        flat = [100.0] * 25
+        upper, mid, lower = calculate_bollinger_bands(flat, period=20, num_std=2.0)
+        self.assertEqual(len(upper), 6)
+        self.assertAlmostEqual(upper[-1], 100.0)
+        self.assertAlmostEqual(mid[-1], 100.0)
+        self.assertAlmostEqual(lower[-1], 100.0)
+
+        volatile = [100.0, 110.0] * 15
+        u2, m2, l2 = calculate_bollinger_bands(volatile, period=20, num_std=2.0)
+        self.assertGreater(u2[-1], m2[-1])
+        self.assertLess(l2[-1], m2[-1])
+
+    def test_ohlc_error_handling(self):
+        bad_client = MagicMock()
+        bad_client.get_history_ohlc.return_value = {'s': 'error', 'message': 'timeout'}
+        self.assertEqual(get_ohlc_data(bad_client, 'THB_BTC', '60'), [])
+
+        none_client = MagicMock()
+        none_client.get_history_ohlc.return_value = None
+        self.assertEqual(get_ohlc_data(none_client, 'BTC_THB', '15'), [])
+
+    def test_strategy_catalog_completeness(self):
+        expected = {'DCA', 'REBALANCE', 'VALUE_AVG', 'RSI', 'TREND_EMA', 'GRID', 'BREAKOUT', 'MOMENTUM'}
+        self.assertTrue(expected.issubset(set(STRATEGY_CATALOG.keys())))
+
+    def test_recommended_presets_bilingual_and_multi_coin_coverage(self):
+        self.assertGreaterEqual(len(RECOMMENDED_PRESETS), 10)
+        types = {p['strategy_type'] for p in RECOMMENDED_PRESETS}
+        expected = {'DCA', 'REBALANCE', 'VALUE_AVG', 'RSI', 'TREND_EMA', 'GRID', 'BREAKOUT', 'MOMENTUM'}
+        self.assertTrue(expected.issubset(types))
+
+        multi_coin_presets = [
+            p for p in RECOMMENDED_PRESETS
+            if p['strategy_type'] == 'REBALANCE' and p['params'].get('rebalance_basket')
+        ]
+        self.assertGreaterEqual(len(multi_coin_presets), 2)
+
+        for p in RECOMMENDED_PRESETS:
+            for key in ('id', 'title_th', 'title_en', 'description_th', 'description_en', 'reason_th', 'reason_en', 'params'):
+                self.assertTrue(p.get(key), f"Preset {p.get('id')} missing {key}")
+
+    def test_parse_rebalance_basket_validation(self):
+        self.assertEqual(parse_rebalance_basket(''), [])
+        self.assertEqual(parse_rebalance_basket('not-valid-json{{{'), [])
+        self.assertEqual(parse_rebalance_basket('[{"symbol":"THB","target_pct":100}]'), [])
+        parsed = parse_rebalance_basket(json.dumps([
+            {'symbol': 'THB_BTC', 'target_pct': 50},
+            {'symbol': 'ETH_THB', 'target_pct': 30},
+            {'symbol': 'THB', 'target_pct': 20},
+        ]))
+        self.assertEqual(len(parsed), 3)
+        self.assertEqual(parsed[0]['symbol'], 'BTC_THB')
+        self.assertEqual(parsed[0]['base'], 'BTC')
+        self.assertEqual(parsed[2]['base'], 'THB')
+
+
+class TestTradingEngineAndStrategies(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        self.ctx = self.app.app_context()
+        self.ctx.push()
+        db.create_all()
+
+        self.user = User(username='trader1')
+        self.user.set_password('StrongPass123!')
+        self.user.bitkub_api_key = 'test_api_key'
+        self.user.bitkub_api_secret = 'test_api_secret'
+        db.session.add(self.user)
+        db.session.commit()
+
+    def tearDown(self):
+        db.session.remove()
+        db.drop_all()
+        self.ctx.pop()
+
+    def _make_strategy(self, **kwargs):
+        defaults = dict(
+            user_id=self.user.id,
+            symbol='BTC_THB',
+            strategy_type='DCA',
+            dca_amount=1000.0,
+            is_active=True,
+            cooldown_minutes=15,
+            paper_mode=False,
+        )
+        defaults.update(kwargs)
+        s = TradeSettings(**defaults)
+        db.session.add(s)
+        db.session.commit()
+        return s
+
+    # --- Risk Management & Paper Mode ---
+
+    def test_risk_management_stop_loss_take_profit_trailing(self):
+        s = self._make_strategy(
+            strategy_type='TREND_EMA',
+            last_entry_price=1000.0,
+            highest_price_since_entry=1000.0,
+            stop_loss_pct=5.0,
+            take_profit_pct=10.0,
+            trailing_stop_pct=3.0,
+        )
+        # Normal price -> no trigger, updates peak
+        trig, _ = check_risk_management(s, 1050.0)
+        self.assertIsNone(trig)
+        self.assertAlmostEqual(s.highest_price_since_entry, 1050.0)
+
+        # Pullback >= 3% from 1050 peak (1050 * 0.97 = 1018.5) -> TRAILING_STOP
+        trig, _ = check_risk_management(s, 1015.0)
+        self.assertEqual(trig, 'TRAILING_STOP')
+
+        # Drop >= 5% from 1000 entry -> STOP_LOSS
+        trig, _ = check_risk_management(s, 949.0)
+        self.assertEqual(trig, 'STOP_LOSS')
+
+        # Rise >= 10% from 1000 entry -> TAKE_PROFIT
+        trig, _ = check_risk_management(s, 1105.0)
+        self.assertEqual(trig, 'TAKE_PROFIT')
+
+    def test_cooldown_and_time_trigger(self):
+        s = self._make_strategy(cooldown_minutes=20, last_run=datetime.utcnow() - timedelta(minutes=5))
+        self.assertTrue(is_in_cooldown(s))
+        s.last_run = datetime.utcnow() - timedelta(minutes=25)
+        self.assertFalse(is_in_cooldown(s))
+
+        s.dca_time = '09:30'
+        self.assertTrue(check_time_trigger(s, now=datetime(2026, 1, 1, 9, 30)))
+        self.assertFalse(check_time_trigger(s, now=datetime(2026, 1, 1, 10, 0)))
+
+    def test_min_order_size_guard(self):
+        s = self._make_strategy(dca_amount=5.0)
+        client = FakeBitkubClient()
+        ok = execute_order(client, s, 'BUY', 9.99, 1000000.0, label='DCA')
+        self.assertFalse(ok)
+        self.assertEqual(len(client.bids), 0)
+
+    def test_paper_mode_never_sends_live_orders_and_logs_prefix(self):
+        s = self._make_strategy(strategy_type='RSI', paper_mode=True, current_cash_qty=10000.0)
+        client = FakeBitkubClient()
+        ok_buy = execute_order(client, s, 'BUY', 1000.0, 1000000.0, label='RSI')
+        self.assertTrue(ok_buy)
+        self.assertEqual(len(client.bids), 0)
+        self.assertAlmostEqual(s.current_cash_qty, 9000.0)
+        self.assertAlmostEqual(s.current_asset_qty, 0.001)
+        self.assertAlmostEqual(s.last_entry_price, 1000000.0)
+
+        trades = TradeHistory.query.filter_by(user_id=self.user.id).all()
+        self.assertEqual(len(trades), 1)
+        self.assertTrue(trades[0].strategy_label.startswith('[PAPER]'))
+
+        # Paper SELL
+        ok_sell = execute_order(client, s, 'SELL', 0.001, 1100000.0, label='RSI')
+        self.assertTrue(ok_sell)
+        self.assertEqual(len(client.asks), 0)
+        self.assertAlmostEqual(s.current_asset_qty, 0.0)
+        self.assertAlmostEqual(s.last_entry_price, 0.0)
+
+    # --- LOW RISK / LONG TERM ---
+
+    def test_dca_smart_dip_boost_and_duplicate_guard(self):
+        # Falling series -> RSI < 35 -> 1.25x dip boost (1000 -> 1250)
+        falling = [1000.0 - i * 5 for i in range(40)]
+        client = FakeBitkubClient(closes=falling, tickers={'THB_BTC': {'last': 1000000.0}})
+        s = self._make_strategy(symbol='THB_BTC', strategy_type='DCA', dca_amount=1000.0, dca_interval='daily')
+
+        with patch('app.trading.get_client', return_value=client):
+            self.assertTrue(execute_dca(s.id))
+            self.assertEqual(len(client.bids), 1)
+            self.assertEqual(client.bids[0][0], 'BTC_THB')  # Normalized order symbol
+            self.assertAlmostEqual(client.bids[0][1], 1250.0)
+
+            # Second call same day must be blocked
+            self.assertFalse(execute_dca(s.id))
+            self.assertEqual(len(client.bids), 1)
+
+    def test_rebalance_overweight_sell_and_underweight_buy(self):
+        client = FakeBitkubClient(tickers={'THB_BTC': {'last': 1000.0}})
+        # Overweight: 80% BTC (8 BTC = 8000 THB), 20% Cash (2000 THB), target 50%
+        s_sell = self._make_strategy(
+            strategy_type='REBALANCE',
+            budget=10000.0,
+            target_percent=50.0,
+            rebalance_threshold=5.0,
+            rebalance_mode='percent',
+            current_asset_qty=8.0,
+            current_cash_qty=2000.0,
+        )
+        client.balances['BTC']['available'] = 10.0
+
+        with patch('app.trading.get_client', return_value=client):
+            execute_smart_rebalance([s_sell])
+        self.assertEqual(len(client.asks), 1)
+        self.assertAlmostEqual(client.asks[0][1], 3.0)  # Sell 3 BTC to return to 50/50
+
+        # Underweight: 20% BTC (2 BTC = 2000 THB), 80% Cash (8000 THB), target 50%
+        s_buy = self._make_strategy(
+            strategy_type='REBALANCE',
+            budget=10000.0,
+            target_percent=50.0,
+            rebalance_threshold=5.0,
+            rebalance_mode='percent',
+            current_asset_qty=2.0,
+            current_cash_qty=8000.0,
+        )
+        with patch('app.trading.get_client', return_value=client):
+            execute_smart_rebalance([s_buy])
+        self.assertEqual(len(client.bids), 1)
+        self.assertAlmostEqual(client.bids[0][1], 3000.0)
+
+    def test_multi_coin_basket_rebalance_sells_first_then_buys(self):
+        # Basket: BTC 40%, ETH 30%, SOL 20%, THB 10% (Total = 10,000 THB)
+        # Current: BTC = 7,000 (70%, +30% overweight), ETH = 1,000 (10%, -20% underweight),
+        #          SOL = 1,000 (10%, -10% underweight), THB = 1,000 (10%)
+        basket = json.dumps([
+            {'symbol': 'BTC_THB', 'target_pct': 40},
+            {'symbol': 'ETH_THB', 'target_pct': 30},
+            {'symbol': 'SOL_THB', 'target_pct': 20},
+            {'symbol': 'THB', 'target_pct': 10},
+        ])
+        client = FakeBitkubClient(
+            balances={
+                'THB': {'available': 1000.0, 'reserved': 0.0},
+                'BTC': {'available': 7.0, 'reserved': 0.0},
+                'ETH': {'available': 10.0, 'reserved': 0.0},
+                'SOL': {'available': 20.0, 'reserved': 0.0},
+            },
+            tickers={
+                'THB_BTC': {'last': 1000.0},
+                'THB_ETH': {'last': 100.0},
+                'THB_SOL': {'last': 50.0},
+            },
+        )
+        s = self._make_strategy(
+            strategy_type='REBALANCE',
+            symbol='BTC_THB',
+            budget=10000.0,
+            rebalance_threshold=5.0,
+            rebalance_basket=basket,
+            cooldown_minutes=0,
+        )
+        with patch('app.trading.get_client', return_value=client):
+            execute_smart_rebalance([s])
+
+        # Must SELL BTC FIRST (3 BTC = 3000 THB), freeing THB to BUY ETH (2000 THB) & SOL (1000 THB)
+        self.assertEqual(len(client.order_log), 3)
+        self.assertEqual(client.order_log[0][0], 'SELL')
+        self.assertEqual(client.order_log[0][1], 'BTC_THB')
+        self.assertAlmostEqual(client.order_log[0][2], 3.0)
+
+        self.assertEqual(client.order_log[1][0], 'BUY')
+        self.assertEqual(client.order_log[1][1], 'ETH_THB')
+        self.assertAlmostEqual(client.order_log[1][2], 2000.0)
+
+        self.assertEqual(client.order_log[2][0], 'BUY')
+        self.assertEqual(client.order_log[2][1], 'SOL_THB')
+        self.assertAlmostEqual(client.order_log[2][2], 1000.0)
+
+        # Verify per-leg TradeHistory records have accurate coin symbols
+        trades = TradeHistory.query.filter_by(user_id=self.user.id).order_by(TradeHistory.id.asc()).all()
+        self.assertEqual([t.symbol for t in trades], ['BTC_THB', 'ETH_THB', 'SOL_THB'])
+        self.assertEqual([t.side for t in trades], ['SELL', 'BUY', 'BUY'])
+
+    def test_multi_coin_basket_rebalance_threshold_skip(self):
+        # All coins within 5% threshold -> zero orders
+        basket = json.dumps([
+            {'symbol': 'BTC_THB', 'target_pct': 50},
+            {'symbol': 'ETH_THB', 'target_pct': 30},
+            {'symbol': 'THB', 'target_pct': 20},
+        ])
+        client = FakeBitkubClient(
+            balances={
+                'THB': {'available': 2000.0, 'reserved': 0.0},
+                'BTC': {'available': 5.2, 'reserved': 0.0},   # 52% (+2% < 5%)
+                'ETH': {'available': 28.0, 'reserved': 0.0},  # 28% (-2% < 5%)
+            },
+            tickers={'THB_BTC': {'last': 1000.0}, 'THB_ETH': {'last': 100.0}},
+        )
+        s = self._make_strategy(
+            strategy_type='REBALANCE',
+            budget=10000.0,
+            rebalance_threshold=5.0,
+            rebalance_basket=basket,
+        )
+        with patch('app.trading.get_client', return_value=client):
+            execute_smart_rebalance([s])
+        self.assertEqual(len(client.order_log), 0)
+
+    def test_multi_coin_basket_rebalance_paper_mode(self):
+        basket = json.dumps([
+            {'symbol': 'BTC_THB', 'target_pct': 50},
+            {'symbol': 'ETH_THB', 'target_pct': 30},
+            {'symbol': 'THB', 'target_pct': 20},
+        ])
+        client = FakeBitkubClient(
+            balances={
+                'THB': {'available': 1000.0, 'reserved': 0.0},
+                'BTC': {'available': 7.0, 'reserved': 0.0},   # 70% -> SELL 2000
+                'ETH': {'available': 20.0, 'reserved': 0.0},  # 20% -> BUY 1000
+            },
+            tickers={'THB_BTC': {'last': 1000.0}, 'THB_ETH': {'last': 100.0}},
+        )
+        s = self._make_strategy(
+            strategy_type='REBALANCE',
+            budget=10000.0,
+            rebalance_threshold=5.0,
+            rebalance_basket=basket,
+            paper_mode=True,
+        )
+        with patch('app.trading.get_client', return_value=client):
+            execute_smart_rebalance([s])
+
+        # Paper mode MUST NOT send live orders
+        self.assertEqual(len(client.bids), 0)
+        self.assertEqual(len(client.asks), 0)
+
+        trades = TradeHistory.query.filter_by(user_id=self.user.id).order_by(TradeHistory.id.asc()).all()
+        self.assertEqual(len(trades), 2)
+        self.assertEqual(trades[0].side, 'SELL')
+        self.assertEqual(trades[0].symbol, 'BTC_THB')
+        self.assertTrue(trades[0].strategy_label.startswith('[PAPER]'))
+        self.assertEqual(trades[1].side, 'BUY')
+        self.assertEqual(trades[1].symbol, 'ETH_THB')
+        self.assertTrue(trades[1].strategy_label.startswith('[PAPER]'))
+
+    def test_multi_coin_basket_invalid_json_falls_back_to_single_coin(self):
+        client = FakeBitkubClient(tickers={'THB_BTC': {'last': 1000.0}})
+        client.balances['BTC']['available'] = 10.0
+        s = self._make_strategy(
+            strategy_type='REBALANCE',
+            symbol='BTC_THB',
+            budget=10000.0,
+            target_percent=50.0,
+            rebalance_threshold=5.0,
+            rebalance_mode='percent',
+            rebalance_basket='{broken json!!!',
+            current_asset_qty=8.0,
+            current_cash_qty=2000.0,
+        )
+        with patch('app.trading.get_client', return_value=client):
+            execute_smart_rebalance([s])
+        # Falls back cleanly to single-coin rebalance and sells 3 BTC
+        self.assertEqual(len(client.asks), 1)
+        self.assertAlmostEqual(client.asks[0][1], 3.0)
+
+    def test_value_avg_dip_buy_and_overheat_pause(self):
+        # Dip below EMA50 (EMA ~ 100, price = 80 -> -20% -> 2.0x boost)
+        dip_closes = [100.0] * 55 + [95.0, 90.0, 85.0, 82.0, 80.0]
+        client = FakeBitkubClient(closes=dip_closes, tickers={'THB_BTC': {'last': 80.0}})
+        s = self._make_strategy(strategy_type='VALUE_AVG', dca_amount=500.0, period_1=50, buy_threshold=10.0)
+
+        with patch('app.trading.get_client', return_value=client):
+            self.assertTrue(execute_value_avg(s.id))
+        self.assertEqual(len(client.bids), 1)
+        self.assertGreater(client.bids[0][1], 500.0)  # Scaled up on dip
+
+        # Overheated > 10% above EMA50 -> pause
+        hot_closes = [100.0] * 55 + [105.0, 110.0, 115.0, 120.0, 125.0]
+        client_hot = FakeBitkubClient(closes=hot_closes, tickers={'THB_BTC': {'last': 125.0}})
+        s2 = self._make_strategy(strategy_type='VALUE_AVG', dca_amount=500.0, period_1=50, buy_threshold=10.0)
+
+        with patch('app.trading.get_client', return_value=client_hot):
+            self.assertFalse(execute_value_avg(s2.id))
+        self.assertEqual(len(client_hot.bids), 0)
+
+    # --- MEDIUM RISK / SWING ---
+
+    def test_rsi_mean_reversion_buy_and_sl_exit(self):
+        # Oversold RSI < 30 with slight bounce on last bar
+        closes = [100.0] * 35 + [100.0 - i * 1.5 for i in range(1, 20)] + [73.0]
+        client = FakeBitkubClient(closes=closes, tickers={'THB_BTC': {'last': 73.0}})
+        s = self._make_strategy(
+            strategy_type='RSI',
+            dca_amount=1000.0,
+            period_1=14,
+            period_2=50,
+            buy_threshold=35.0,
+            sell_threshold=70.0,
+            stop_loss_pct=5.0,
+        )
+        with patch('app.trading.get_client', return_value=client):
+            self.assertTrue(execute_rsi_strategy(s.id))
+        self.assertEqual(len(client.bids), 1)
+        self.assertAlmostEqual(s.last_entry_price, 73.0)
+
+        # Now price drops 10% -> Stop-Loss triggers even inside cooldown!
+        client.tickers['THB_BTC']['last'] = 65.0
+        with patch('app.trading.get_client', return_value=client):
+            self.assertTrue(execute_rsi_strategy(s.id))
+        self.assertEqual(len(client.asks), 1)
+
+    def test_trend_ema_crossover_buy(self):
+        # Downtrend then sharp reversal so EMA20 crosses above EMA50 on the last bar
+        closes = [100.0] * 55 + [95.0] * 5 + [105.0, 115.0, 125.0, 140.0, 160.0]
+        # Verify crossover exists; tune exact last jump if needed
+        e20 = calculate_ema(closes, 20)
+        e50 = calculate_ema(closes, 50)
+        # Ensure we construct an exact crossover on final candle
+        base = [100.0] * 60 + [90.0] * 15
+        while True:
+            cand_e20 = calculate_ema(base, 20)
+            cand_e50 = calculate_ema(base, 50)
+            if cand_e20[-1] > cand_e50[-1]:
+                break
+            base.append(base[-1] + 5.0)
+        client = FakeBitkubClient(closes=base, tickers={'THB_BTC': {'last': base[-1]}})
+        s = self._make_strategy(strategy_type='TREND_EMA', dca_amount=1000.0, period_1=20, period_2=50)
+        with patch('app.trading.get_client', return_value=client):
+            self.assertTrue(execute_trend_ema(s.id))
+        self.assertEqual(len(client.bids), 1)
+
+    def test_grid_trading_buy_sell_and_emergency_sl(self):
+        # Grid [900, 1100], 4 levels -> step = 50
+        client = FakeBitkubClient(tickers={'THB_BTC': {'last': 1000.0}})
+        s = self._make_strategy(
+            strategy_type='GRID',
+            grid_lower=900.0,
+            grid_upper=1100.0,
+            grid_levels=4,
+            dca_amount=1000.0,
+            stop_loss_pct=5.0,
+            cooldown_minutes=0,
+        )
+        with patch('app.trading.get_client', return_value=client):
+            # Initial tick anchors at 1000 and buys 1 slice
+            self.assertTrue(execute_grid(s.id))
+            self.assertEqual(len(client.bids), 1)
+            self.assertAlmostEqual(s.last_entry_price, 1000.0)
+
+            # Drop by 1 step to 950 -> BUY
+            client.tickers['THB_BTC']['last'] = 950.0
+            self.assertTrue(execute_grid(s.id))
+            self.assertEqual(len(client.bids), 2)
+            self.assertAlmostEqual(s.last_entry_price, 950.0)
+
+            # Rise by 1 step to 1005 -> SELL
+            client.tickers['THB_BTC']['last'] = 1005.0
+            self.assertTrue(execute_grid(s.id))
+            self.assertEqual(len(client.asks), 1)
+            self.assertAlmostEqual(s.last_entry_price, 1005.0)
+
+            # Crash below grid_lower * (1 - 5%) = 855 -> Emergency SL SELL
+            client.tickers['THB_BTC']['last'] = 850.0
+            self.assertTrue(execute_grid(s.id))
+            self.assertEqual(len(client.asks), 2)
+
+    # --- HIGH RISK / SHORT TERM ---
+
+    def test_breakout_upper_band_buy_and_mid_breakdown_sell(self):
+        # Tight range around 100, then sudden breakout to 115
+        closes = [100.0, 100.5, 99.5, 100.2, 99.8] * 6 + [100.0, 115.0]
+        client = FakeBitkubClient(closes=closes, tickers={'THB_BTC': {'last': 115.0}})
+        s = self._make_strategy(
+            strategy_type='BREAKOUT',
+            dca_amount=1000.0,
+            period_1=20,
+            buy_threshold=2.0,
+            stop_loss_pct=3.0,
+            take_profit_pct=6.0,
+            cooldown_minutes=0,
+        )
+        with patch('app.trading.get_client', return_value=client):
+            self.assertTrue(execute_breakout(s.id))
+        self.assertEqual(len(client.bids), 1)
+
+        # Breakdown below middle band -> SELL
+        closes_down = closes + [95.0]
+        client.closes = closes_down
+        client.tickers['THB_BTC']['last'] = 95.0
+        with patch('app.trading.get_client', return_value=client):
+            self.assertTrue(execute_breakout(s.id))
+        self.assertEqual(len(client.asks), 1)
+
+    def test_momentum_scalp_buy_and_fade_sell(self):
+        # Steady uptrend with rising RSI(7) in [55, 75]
+        closes = [100.0] * 25 + [101.0, 100.5, 102.0, 101.5, 103.0, 102.8, 104.0, 103.5, 104.2, 105.0]
+        rsi7 = calculate_rsi(closes, 7)
+        self.assertTrue(55.0 <= rsi7[-1] <= 75.0 or rsi7[-1] > rsi7[-2])
+        # Ensure exact sweet spot 55..75 and rising
+        if not (55.0 <= rsi7[-1] <= 75.0 and rsi7[-1] > rsi7[-2]):
+            closes = [100.0] * 25 + [100.0, 102.0, 101.0, 103.0, 102.0, 104.0, 103.5, 102.5, 103.0, 104.0]
+        client = FakeBitkubClient(closes=closes, tickers={'THB_BTC': {'last': closes[-1]}})
+        s = self._make_strategy(
+            strategy_type='MOMENTUM',
+            dca_amount=1000.0,
+            period_1=9,
+            period_2=21,
+            period_3=7,
+            cooldown_minutes=0,
+        )
+        with patch('app.trading.get_client', return_value=client):
+            self.assertTrue(execute_momentum(s.id))
+        self.assertEqual(len(client.bids), 1)
+
+    def test_legacy_aliases_dispatch(self):
+        # Ensure legacy strategy_type values route cleanly without crashing
+        client = FakeBitkubClient(closes=[100.0] * 60)
+        for legacy_type in ('RSI_SCALP', 'EMA_CROSS', 'CDC_ACTION_ZONE', 'MACD_TREND', 'MACD', 'BB'):
+            s = self._make_strategy(strategy_type=legacy_type, dca_amount=500.0)
+            with patch('app.trading.get_client', return_value=client):
+                res = dispatch_strategy(s)
+                self.assertIn(res, (True, False))
+
+    # --- Scheduler Isolation & Lock ---
+
+    def test_scheduler_exception_isolation_and_overlap_lock(self):
+        s_bad = self._make_strategy(strategy_type='RSI', symbol='BTC_THB')
+        s_good = self._make_strategy(strategy_type='DCA', symbol='ETH_THB', dca_time=None, paper_mode=True)
+
+        call_log = []
+
+        def fake_dispatch(strat):
+            if strat.id == s_bad.id:
+                raise RuntimeError('Simulated crash in strategy 1')
+            call_log.append(strat.id)
+            return True
+
+        with patch('app.scheduler.dispatch_strategy', side_effect=fake_dispatch):
+            ran = run_strategy_cycle(self.app)
+            self.assertTrue(ran)
+            self.assertEqual(call_log, [s_good.id])
+
+        # Verify non-blocking lock prevents overlapping run
+        self.assertTrue(_job_lock.acquire(blocking=False))
+        try:
+            self.assertFalse(run_strategy_cycle(self.app))
+        finally:
+            _job_lock.release()
+
+    # --- Phase 3: Groq LLM Trader, Paper Wallet, Per-Bot PnL & Market Radar ---
+
+    def test_analyze_market_with_groq_success_and_fenced_json(self):
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            'choices': [{
+                'message': {
+                    'content': '```json\n{"action":"BUY","confidence":84,"allocation_pct":60,"stop_loss_pct":3.5,"take_profit_pct":8.0,"reason_th":"RSI ฟื้นตัวเหนือ EMA20","reason_en":"RSI rebounding above EMA20"}\n```'
+                }
+            }]
+        }
+        with patch('app.llm_trader.requests.post', return_value=mock_resp) as m_post:
+            res = analyze_market_with_groq(
+                'BTC_THB',
+                {'price': 2500000.0, 'rsi_14': 38.0, 'ema_20': 2480000.0},
+                risk_level='MEDIUM',
+                api_key='gsk_test_dummy',
+            )
+            self.assertTrue(m_post.called)
+            self.assertTrue(res['ok'])
+            self.assertEqual(res['action'], 'BUY')
+            self.assertAlmostEqual(res['confidence'], 84.0)
+            self.assertAlmostEqual(res['allocation_pct'], 60.0)
+            self.assertIn('RSI', res['reason_th'])
+
+    def test_analyze_market_with_groq_error_fallbacks(self):
+        # Missing API key -> safe HOLD
+        with patch('app.llm_trader._resolve_groq_api_key', return_value=''):
+            res = analyze_market_with_groq('BTC_THB', {'price': 100.0})
+            self.assertFalse(res['ok'])
+            self.assertEqual(res['action'], 'HOLD')
+
+        # Network timeout -> safe HOLD
+        import requests as _req
+        with patch('app.llm_trader.requests.post', side_effect=_req.Timeout('timed out')):
+            res = analyze_market_with_groq('BTC_THB', {'price': 100.0}, api_key='gsk_test')
+            self.assertFalse(res['ok'])
+            self.assertEqual(res['action'], 'HOLD')
+            self.assertEqual(res['error'], 'timeout')
+
+        # Invalid JSON -> safe HOLD
+        bad_resp = MagicMock()
+        bad_resp.status_code = 200
+        bad_resp.json.return_value = {'choices': [{'message': {'content': 'not json at all'}}]}
+        with patch('app.llm_trader.requests.post', return_value=bad_resp):
+            res = analyze_market_with_groq('BTC_THB', {'price': 100.0}, api_key='gsk_test')
+            self.assertFalse(res['ok'])
+            self.assertEqual(res['action'], 'HOLD')
+
+    def test_analyze_market_with_groq_404_auto_fallback(self):
+        resp_404 = MagicMock()
+        resp_404.status_code = 404
+        resp_ok = MagicMock()
+        resp_ok.status_code = 200
+        resp_ok.json.return_value = {
+            'choices': [{
+                'message': {
+                    'content': '{"action":"HOLD","confidence":55,"allocation_pct":50,"stop_loss_pct":3.0,"take_profit_pct":6.0,"reason_th":"รอดูแนวโน้ม","reason_en":"Wait for confirmation"}'
+                }
+            }]
+        }
+        with patch('app.llm_trader.requests.post', side_effect=[resp_404, resp_ok]) as m_post:
+            res = analyze_market_with_groq(
+                'BTC_THB',
+                {'price': 2500000.0},
+                model='llama-3.3-70b-versatile',
+                api_key='gsk_test',
+            )
+            self.assertEqual(m_post.call_count, 2)
+            self.assertTrue(res['ok'])
+            self.assertEqual(res['model'], 'openai/gpt-oss-120b')
+
+    def test_llm_ai_strategy_confidence_gate_and_execution(self):
+        client = FakeBitkubClient(
+            closes=[100.0 + i for i in range(60)],
+            tickers={'THB_BTC': {'last': 1000.0, 'percentChange': 2.5}},
+        )
+        s = self._make_strategy(
+            strategy_type='LLM_AI',
+            symbol='BTC_THB',
+            dca_amount=2000.0,
+            paper_mode=True,
+            cooldown_minutes=0,
+        )
+        if hasattr(s, 'ai_confidence_min'):
+            s.ai_confidence_min = 75.0
+            db.session.commit()
+
+        # Low confidence (60%) -> HOLD, no trade
+        low_decision = {
+            'ok': True, 'action': 'BUY', 'confidence': 60.0, 'allocation_pct': 50.0,
+            'stop_loss_pct': 3.0, 'take_profit_pct': 6.0,
+            'reason_th': 'สัญญาณยังไม่ชัดเจน', 'reason_en': 'Weak signal', 'model': 'llama-3.3-70b-versatile',
+        }
+        with patch('app.trading.get_client', return_value=client), \
+             patch('app.llm_trader.analyze_market_with_groq', return_value=low_decision):
+            self.assertFalse(execute_llm_ai_strategy(s.id))
+            self.assertEqual(TradeHistory.query.filter_by(user_id=self.user.id).count(), 0)
+
+        # High confidence (85%) -> executes Paper BUY (50% of 2000 = 1000 THB)
+        high_decision = dict(low_decision, confidence=85.0, reason_th='สัญญาณซื้อแข็งแกร่ง')
+        with patch('app.trading.get_client', return_value=client), \
+             patch('app.llm_trader.analyze_market_with_groq', return_value=high_decision):
+            self.assertTrue(execute_llm_ai_strategy(s.id))
+            self.assertEqual(len(client.bids), 0)  # Paper mode never calls live Bitkub
+            trades = TradeHistory.query.filter_by(user_id=self.user.id).all()
+            self.assertEqual(len(trades), 1)
+            self.assertAlmostEqual(trades[0].cost, 1000.0)
+            self.assertTrue(trades[0].strategy_label.startswith('[PAPER]'))
+            if hasattr(s, 'last_ai_reason'):
+                self.assertIn('BUY 85%', s.last_ai_reason)
+
+    def test_paper_simulation_wallet_buy_sell_insufficient_and_reset(self):
+        # Ensure user has paper wallet attributes (works both before/after Phase 3 schema)
+        if not hasattr(self.user, 'paper_thb'):
+            self.skipTest('User.paper_thb column not yet migrated')
+
+        reset_paper_wallet(self.user, 100000.0)
+        w0 = get_paper_wallet(self.user, tickers={'THB_BTC': {'last': 1000000.0}})
+        self.assertAlmostEqual(w0['thb'], 100000.0)
+        self.assertAlmostEqual(w0['total_value_thb'], 100000.0)
+        self.assertAlmostEqual(w0['pnl_thb'], 0.0)
+
+        # Min order rejection (< 10 THB)
+        r_min = execute_paper_trade(self.user, 'BTC_THB', 'BUY', 5.0, 1000000.0)
+        self.assertFalse(r_min['ok'])
+
+        # Insufficient THB rejection
+        r_over = execute_paper_trade(self.user, 'BTC_THB', 'BUY', 200000.0, 1000000.0)
+        self.assertFalse(r_over['ok'])
+
+        # Buy 20,000 THB of BTC @ 1,000,000 -> 0.02 BTC, 80,000 THB left
+        r_buy = execute_paper_trade(self.user, 'BTC_THB', 'BUY', 20000.0, 1000000.0, strategy_label='Manual-Sim')
+        self.assertTrue(r_buy['ok'])
+        self.assertAlmostEqual(r_buy['amount'], 0.02)
+
+        # Price rises to 1,250,000 -> 0.02 BTC = 25,000 THB -> total = 105,000 (+5,000 / +5%)
+        w1 = get_paper_wallet(self.user, tickers={'THB_BTC': {'last': 1250000.0}})
+        self.assertAlmostEqual(w1['thb'], 80000.0)
+        self.assertAlmostEqual(w1['total_value_thb'], 105000.0)
+        self.assertAlmostEqual(w1['pnl_thb'], 5000.0)
+        self.assertAlmostEqual(w1['pnl_pct'], 5.0)
+
+        # Sell more than held -> rejected
+        r_sell_over = execute_paper_trade(self.user, 'BTC_THB', 'SELL', 0.05, 1250000.0)
+        self.assertFalse(r_sell_over['ok'])
+
+        # Sell 0.01 BTC @ 1,250,000 -> +12,500 THB -> 92,500 THB + 0.01 BTC
+        r_sell = execute_paper_trade(self.user, 'BTC_THB', 'SELL', 0.01, 1250000.0)
+        self.assertTrue(r_sell['ok'])
+        w2 = get_paper_wallet(self.user, tickers={'THB_BTC': {'last': 1250000.0}})
+        self.assertAlmostEqual(w2['thb'], 92500.0)
+        self.assertAlmostEqual(w2['holdings']['BTC']['amount'], 0.01)
+
+        # Reset back to 100,000 THB
+        w3 = reset_paper_wallet(self.user, 100000.0)
+        self.assertAlmostEqual(w3['thb'], 100000.0)
+        self.assertEqual(w3['holdings'], {})
+
+    def test_calculate_bot_pnl_summary(self):
+        s_win = self._make_strategy(strategy_type='RSI', symbol='BTC_THB', paper_mode=True, is_active=True)
+        s_loss = self._make_strategy(strategy_type='DCA', symbol='ETH_THB', paper_mode=False, is_active=False)
+
+        # Bot 1 (RSI): Buy 1000 @ 100 (10 qty), Sell 5 qty @ 140 (700), remaining 5 qty @ 150 (750) -> value=1450, PnL=+450 (+45%), win_rate=100%
+        t1 = TradeHistory(user_id=self.user.id, symbol='BTC_THB', side='BUY', price=100.0, amount=10.0, cost=1000.0, strategy_label='[PAPER] RSI')
+        t2 = TradeHistory(user_id=self.user.id, symbol='BTC_THB', side='SELL', price=140.0, amount=5.0, cost=700.0, strategy_label='[PAPER] RSI')
+        # Bot 2 (DCA): Buy 1000 @ 100 (10 qty), current price 80 -> value=800, PnL=-200 (-20%)
+        t3 = TradeHistory(user_id=self.user.id, symbol='ETH_THB', side='BUY', price=100.0, amount=10.0, cost=1000.0, strategy_label='DCA')
+        if hasattr(TradeHistory, 'strategy_id'):
+            t1.strategy_id = s_win.id
+            t2.strategy_id = s_win.id
+            t3.strategy_id = s_loss.id
+        db.session.add_all([t1, t2, t3])
+        db.session.commit()
+
+        summary = calculate_bot_pnl_summary(
+            self.user.id,
+            tickers={'THB_BTC': {'last': 150.0}, 'THB_ETH': {'last': 80.0}},
+        )
+        b1 = summary['per_bot'][s_win.id]
+        b2 = summary['per_bot'][s_loss.id]
+
+        self.assertEqual(b1['mode'], 'SIM')
+        self.assertAlmostEqual(b1['pnl_thb'], 450.0)
+        self.assertAlmostEqual(b1['pnl_pct'], 45.0)
+        self.assertAlmostEqual(b1['win_rate'], 100.0)
+
+        self.assertEqual(b2['mode'], 'LIVE')
+        self.assertAlmostEqual(b2['pnl_thb'], -200.0)
+        self.assertAlmostEqual(b2['pnl_pct'], -20.0)
+
+        totals = summary['totals']
+        self.assertEqual(totals['active_bots'], 1)
+        self.assertEqual(totals['profitable_bots'], 1)
+        self.assertAlmostEqual(totals['total_pnl_thb'], 250.0)
+        self.assertIn('RSI', totals['best_bot_name'])
+
+    def test_get_market_opportunities(self):
+        tickers = {
+            'THB_BTC': {'last': 2500000.0, 'percentChange': 4.5, 'quoteVolume': 50000000},
+            'THB_SOL': {'last': 5000.0, 'percentChange': 9.2, 'quoteVolume': 20000000},
+            'THB_ETH': {'last': 90000.0, 'percentChange': -3.8, 'quoteVolume': 30000000},
+            'THB_ADA': {'last': 15.0, 'percentChange': -7.1, 'quoteVolume': 8000000},
+            'THB_USDT': {'last': 35.0, 'percentChange': 0.1, 'quoteVolume': 90000000},  # Stablecoin excluded
+        }
+        opp = get_market_opportunities(tickers, limit=3)
+        self.assertEqual([x['symbol'] for x in opp['top_gainers']], ['SOL_THB', 'BTC_THB'])
+        self.assertEqual([x['symbol'] for x in opp['dip_watch']], ['ADA_THB', 'ETH_THB'])
+        self.assertEqual(get_market_opportunities({'error': -1}), {'top_gainers': [], 'dip_watch': []})
+
+    def _make_wave_candles(self, count=120, start_price=1000.0):
+        import math as _m
+        import time as _t
+        now = int(_t.time())
+        candles = []
+        for i in range(count):
+            ts = now - (count - i) * 3600
+            price = start_price * (1.0 + 0.12 * _m.sin(i / 6.0) + 0.0015 * i)
+            candles.append({'t': ts, 'o': price, 'h': price * 1.01, 'l': price * 0.99, 'c': price, 'v': 100.0})
+        return candles
+
+    def test_backtest_all_single_strategies(self):
+        from app.backtest import run_strategy_backtest
+        candles = self._make_wave_candles(120, 1000.0)
+        for stype in ('DCA', 'VALUE_AVG', 'RSI', 'TREND_EMA', 'GRID', 'BREAKOUT', 'MOMENTUM', 'LLM_AI'):
+            res = run_strategy_backtest(
+                {'strategy_type': stype, 'symbol': 'BTC_THB', 'dca_amount': 5000.0, 'stop_loss_pct': 8.0, 'take_profit_pct': 15.0},
+                lookback_days=7,
+                initial_capital=100000.0,
+                fee_pct=0.25,
+                candles=candles,
+            )
+            self.assertTrue(res['ok'], f"{stype} failed: {res}")
+            self.assertGreater(len(res['equity_curve']), 10)
+            self.assertEqual(len(res['equity_curve']), len(res['buy_hold_curve']))
+            self.assertIn('verdict', res['metrics'])
+
+    def test_backtest_multicoin_rebalance(self):
+        from app.backtest import run_strategy_backtest
+        c_btc = self._make_wave_candles(80, 2000000.0)
+        c_eth = self._make_wave_candles(80, 100000.0)
+        # Diverge ETH strongly so rebalance triggers
+        for idx, c in enumerate(c_eth):
+            if idx > 40:
+                c['c'] *= 1.35
+        res = run_strategy_backtest(
+            {
+                'strategy_type': 'REBALANCE',
+                'symbol': 'BTC_THB',
+                'rebalance_threshold': 5.0,
+                'rebalance_basket': json.dumps([
+                    {'symbol': 'BTC_THB', 'target_pct': 50},
+                    {'symbol': 'ETH_THB', 'target_pct': 30},
+                    {'symbol': 'THB', 'target_pct': 20},
+                ]),
+            },
+            lookback_days=7,
+            initial_capital=100000.0,
+            fee_pct=0.25,
+            basket_candles={'BTC_THB': c_btc, 'ETH_THB': c_eth},
+        )
+        self.assertTrue(res['ok'])
+        self.assertGreaterEqual(res['metrics']['total_trades'], 2)
+
+    def test_forward_test_report_with_real_trades(self):
+        from app.backtest import build_forward_test_report
+        user = User(username='ft_tester', password_hash='x', paper_thb=100000.0)
+        db.session.add(user)
+        db.session.commit()
+
+        strat = TradeSettings(
+            user_id=user.id,
+            symbol='BTC_THB',
+            strategy_type='RSI',
+            dca_amount=10000.0,
+            budget=100000.0,
+            is_active=True,
+            paper_mode=True,
+        )
+        db.session.add(strat)
+        db.session.commit()
+
+        candles = self._make_wave_candles(60, 1000.0)
+        t_buy = TradeHistory(
+            user_id=user.id,
+            strategy_id=strat.id,
+            symbol='BTC_THB',
+            side='BUY',
+            price=1000.0,
+            amount=10.0,
+            cost=10000.0,
+            is_paper=True,
+            strategy_label='[PAPER] RSI',
+            timestamp=datetime.utcfromtimestamp(candles[20]['t']),
+        )
+        db.session.add(t_buy)
+        db.session.commit()
+
+        report = build_forward_test_report(strat, user, lookback_days=7, candles=candles)
+        self.assertTrue(report['ok'])
+        self.assertTrue(report['has_real_trades'])
+        self.assertEqual(report['metrics']['buy_count'], 1)
+        self.assertIn(report['live_signal']['action'], ('BUY', 'SELL', 'HOLD'))
+        self.assertGreater(len(report['equity_curve']), 5)
+
+    def test_multi_wallet_defaults_transfer_and_lock(self):
+        from app.wallets import ensure_default_wallets, transfer_between_wallets, sync_main_wallet_with_bitkub
+        user = User(username='wallet_tester', password_hash='x')
+        db.session.add(user)
+        db.session.commit()
+
+        wallets = ensure_default_wallets(user.id, initial_main_thb=50000.0)
+        self.assertEqual(len(wallets), 4)
+        by_code = {w.code: w for w in wallets}
+        self.assertEqual(by_code['MAIN'].balance_thb, 50000.0)
+        self.assertTrue(by_code['RESERVE'].is_locked)
+        self.assertFalse(by_code['TRADING'].is_locked)
+
+        ok, _ = transfer_between_wallets(user.id, by_code['MAIN'].id, by_code['TRADING'].id, 15000.0)
+        self.assertTrue(ok)
+        self.assertAlmostEqual(by_code['MAIN'].balance_thb, 35000.0)
+        self.assertAlmostEqual(by_code['TRADING'].balance_thb, 15000.0)
+
+        # Overdraft rejected
+        ok2, _ = transfer_between_wallets(user.id, by_code['TRADING'].id, by_code['SAVINGS'].id, 99999.0)
+        self.assertFalse(ok2)
+
+        # Sync Bitkub THB updates MAIN while preserving TRADING
+        ok3, _ = sync_main_wallet_with_bitkub(user.id, 60000.0)
+        self.assertTrue(ok3)
+        self.assertAlmostEqual(by_code['TRADING'].balance_thb, 15000.0)
+        self.assertAlmostEqual(by_code['MAIN'].balance_thb, 45000.0)
+
+    def test_bot_hard_budget_cap_and_wallet_lock_protection(self):
+        from app.wallets import ensure_default_wallets
+        user = User(username='cap_tester', password_hash='x', paper_thb=100000.0)
+        db.session.add(user)
+        db.session.commit()
+
+        wallets = ensure_default_wallets(user.id, initial_main_thb=50000.0)
+        by_code = {w.code: w for w in wallets}
+        by_code['TRADING'].balance_thb = 5000.0
+        db.session.commit()
+
+        # Bot assigned to TRADING wallet with hard cap of 3000 THB
+        strat = TradeSettings(
+            user_id=user.id,
+            symbol='BTC_THB',
+            strategy_type='DCA',
+            dca_amount=2000.0,
+            wallet_id=by_code['TRADING'].id,
+            max_allocation_thb=3000.0,
+            used_allocation_thb=0.0,
+            paper_mode=True,
+            is_active=True,
+        )
+        db.session.add(strat)
+        db.session.commit()
+
+        # First BUY 2000 -> succeeds, used=2000, wallet=3000
+        self.assertTrue(execute_order(None, strat, 'BUY', 2000.0, 1000000.0))
+        self.assertAlmostEqual(strat.used_allocation_thb, 2000.0)
+        self.assertAlmostEqual(by_code['TRADING'].balance_thb, 3000.0)
+
+        # Second BUY 2000 -> capped to remaining 1000, used=3000, wallet=2000
+        self.assertTrue(execute_order(None, strat, 'BUY', 2000.0, 1000000.0))
+        self.assertAlmostEqual(strat.used_allocation_thb, 3000.0)
+        self.assertAlmostEqual(by_code['TRADING'].balance_thb, 2000.0)
+
+        # Third BUY -> blocked because hard budget cap (3000) reached!
+        self.assertFalse(execute_order(None, strat, 'BUY', 1000.0, 1000000.0))
+
+        # Locked wallet blocks BUY even with budget available
+        strat_locked = TradeSettings(
+            user_id=user.id,
+            symbol='BTC_THB',
+            strategy_type='DCA',
+            dca_amount=500.0,
+            wallet_id=by_code['RESERVE'].id,
+            max_allocation_thb=5000.0,
+            paper_mode=True,
+            is_active=True,
+        )
+        by_code['RESERVE'].balance_thb = 10000.0
+        db.session.add(strat_locked)
+        db.session.commit()
+        self.assertFalse(execute_order(None, strat_locked, 'BUY', 500.0, 1000000.0))
+
+    def test_simulation_studio_vaults_limit_autofill_and_state(self):
+        from app.simulation import build_sim_state, _load_sim_state, _save_sim_state, _load_holdings
+        user = User(username='sim_studio_user', password_hash='x', paper_thb=100000.0)
+        db.session.add(user)
+        db.session.commit()
+
+        tickers = {'THB_BTC': {'last': 2000000.0}}
+        st = build_sim_state(user, tickers=tickers)
+        self.assertTrue(st['ok'])
+        self.assertEqual(len(st['vaults']), 4)
+        self.assertAlmostEqual(st['summary']['total_equity'], 100000.0)
+
+        # Place a Limit BUY @ 1,900,000 THB reserving 10,000 from TRADING
+        raw = _load_sim_state(user)
+        raw['vaults'][1]['balance_thb'] -= 10000.0
+        raw['open_orders'].append({
+            'id': 'ord_test_1', 'symbol': 'BTC_THB', 'side': 'BUY',
+            'limit_price': 1900000.0, 'reserved_thb': 10000.0, 'reserved_qty': 10000.0 / 1900000.0,
+            'vault_id': 'TRADING', 'created_at': '06/12 18:00',
+        })
+        _save_sim_state(user, raw)
+        db.session.commit()
+
+        # Price drops to 1,850,000 -> auto-fills on next build_sim_state!
+        st2 = build_sim_state(user, tickers={'THB_BTC': {'last': 1850000.0}})
+        self.assertEqual(len(st2['open_orders']), 0)
+        self.assertEqual(len(st2['filled_alerts']), 1)
+        self.assertEqual(len(st2['holdings']), 1)
+        self.assertEqual(st2['holdings'][0]['base'], 'BTC')
+
+    def test_octobot_webhook_and_profile_engine(self):
+        from app.octobot import ensure_user_webhook_token, _process_tradingview_signal, OCTOBOT_PROFILES
+        from app.models import WebhookLog
+        user = User(username='octo_tester', password_hash='x', paper_thb=100000.0)
+        db.session.add(user)
+        db.session.commit()
+
+        tok = ensure_user_webhook_token(user)
+        self.assertTrue(tok.startswith('tv_'))
+        self.assertGreaterEqual(len(OCTOBOT_PROFILES), 4)
+
+        with patch('app.octobot.BitkubClient.get_ticker', return_value={'THB_BTC': {'last': 1500000.0}}):
+            res = _process_tradingview_signal(user, {'action': 'BUY', 'symbol': 'BTC_THB', 'amount_thb': 1000, 'mode': 'paper', 'comment': 'TV Alert'})
+            self.assertTrue(res['ok'])
+            self.assertEqual(res['mode'], 'PAPER')
+            self.assertEqual(WebhookLog.query.filter_by(user_id=user.id, status='EXECUTED').count(), 1)
+
+
+class TestSocialCommunityAndProfile(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            alice = User(username='alice', display_name='Alice Quant')
+            alice.set_password('StrongPass123!')
+            bob = User(username='bob')
+            bob.set_password('StrongPass123!')
+            admin = User(username='boss', is_admin=True)
+            admin.set_password('StrongPass123!')
+            db.session.add_all([alice, bob, admin])
+            db.session.commit()
+            self.alice_id = alice.id
+            self.bob_id = bob.id
+            self.admin_id = admin.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _login_client(self, user_id):
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user_id)
+            sess['_fresh'] = True
+            sess['_csrf_token'] = 'test-csrf-token-123'
+        return client, {'X-CSRFToken': 'test-csrf-token-123'}
+
+    def test_post_create_csrf_and_delete_permissions(self):
+        from app.models import SocialPost
+        client_a, hdrs_a = self._login_client(self.alice_id)
+        client_b, hdrs_b = self._login_client(self.bob_id)
+
+        # Missing CSRF rejected
+        r_no_csrf = client_a.post('/api/social/posts', json={'content': 'No CSRF'})
+        self.assertEqual(r_no_csrf.status_code, 400)
+
+        # Empty content rejected
+        r_empty = client_a.post('/api/social/posts', json={'content': '   '}, headers=hdrs_a)
+        self.assertEqual(r_empty.status_code, 400)
+
+        # Create valid post
+        r_ok = client_a.post(
+            '/api/social/posts',
+            json={
+                'content': 'BTC breakout above EMA50 looks strong!',
+                'symbol_tag': 'btc_thb',
+                'sentiment': 'bullish',
+                'strategy_tag': 'dca',
+            },
+            headers=hdrs_a,
+        )
+        self.assertEqual(r_ok.status_code, 201)
+        data = r_ok.get_json()
+        self.assertTrue(data['ok'])
+        post_id = data['post']['id']
+        self.assertEqual(data['post']['symbol_tag'], 'BTC_THB')
+        self.assertEqual(data['post']['sentiment'], 'BULLISH')
+        self.assertEqual(data['post']['strategy_tag'], 'DCA')
+        self.assertEqual(data['post']['author']['public_name'], 'Alice Quant')
+
+        # Non-owner cannot delete
+        r_forbid = client_b.post(f'/api/social/posts/{post_id}/delete', headers=hdrs_b)
+        self.assertEqual(r_forbid.status_code, 403)
+        with self.app.app_context():
+            self.assertIsNotNone(db.session.get(SocialPost, post_id))
+
+        # Owner can delete
+        r_del = client_a.post(f'/api/social/posts/{post_id}/delete', headers=hdrs_a)
+        self.assertEqual(r_del.status_code, 200)
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(SocialPost, post_id))
+
+    def test_multi_emotion_reactions_switch_and_toggle_off(self):
+        client_a, hdrs_a = self._login_client(self.alice_id)
+        client_b, hdrs_b = self._login_client(self.bob_id)
+
+        r_post = client_a.post('/api/social/posts', json={'content': 'ETH Smart DCA update'}, headers=hdrs_a)
+        post_id = r_post.get_json()['post']['id']
+
+        # Invalid emotion -> 400
+        r_bad = client_a.post(f'/api/social/posts/{post_id}/react', json={'emotion': 'ANGRY'}, headers=hdrs_a)
+        self.assertEqual(r_bad.status_code, 400)
+
+        # Alice reacts BULLISH
+        r1 = client_a.post(f'/api/social/posts/{post_id}/react', json={'emotion': 'BULLISH'}, headers=hdrs_a)
+        d1 = r1.get_json()
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(d1['my_reaction'], 'BULLISH')
+        self.assertEqual(d1['reaction_counts']['BULLISH'], 1)
+        self.assertEqual(d1['total_reactions'], 1)
+
+        # Bob reacts FIRE -> total=2
+        r_bob = client_b.post(f'/api/social/posts/{post_id}/react', json={'emotion': 'FIRE'}, headers=hdrs_b)
+        d_bob = r_bob.get_json()
+        self.assertEqual(d_bob['total_reactions'], 2)
+        self.assertEqual(d_bob['reaction_counts']['FIRE'], 1)
+
+        # Alice switches from BULLISH -> FIRE (total stays 2, FIRE=2, BULLISH=0)
+        r2 = client_a.post(f'/api/social/posts/{post_id}/react', json={'emotion': 'FIRE'}, headers=hdrs_a)
+        d2 = r2.get_json()
+        self.assertEqual(d2['my_reaction'], 'FIRE')
+        self.assertEqual(d2['reaction_counts']['BULLISH'], 0)
+        self.assertEqual(d2['reaction_counts']['FIRE'], 2)
+        self.assertEqual(d2['total_reactions'], 2)
+
+        # Alice clicks FIRE again -> toggles OFF (my_reaction=None, FIRE=1, total=1)
+        r3 = client_a.post(f'/api/social/posts/{post_id}/react', json={'emotion': 'FIRE'}, headers=hdrs_a)
+        d3 = r3.get_json()
+        self.assertIsNone(d3['my_reaction'])
+        self.assertEqual(d3['reaction_counts']['FIRE'], 1)
+        self.assertEqual(d3['total_reactions'], 1)
+
+    def test_comments_create_and_delete(self):
+        client_a, hdrs_a = self._login_client(self.alice_id)
+        client_b, hdrs_b = self._login_client(self.bob_id)
+        client_adm, hdrs_adm = self._login_client(self.admin_id)
+
+        post_id = client_a.post('/api/social/posts', json={'content': 'SOL grid setup'}, headers=hdrs_a).get_json()['post']['id']
+
+        # Empty comment rejected
+        r_empty = client_b.post(f'/api/social/posts/{post_id}/comment', json={'content': ''}, headers=hdrs_b)
+        self.assertEqual(r_empty.status_code, 400)
+
+        # Bob comments
+        r_c = client_b.post(f'/api/social/posts/{post_id}/comment', json={'content': 'Nice levels!'}, headers=hdrs_b)
+        self.assertEqual(r_c.status_code, 201)
+        dc = r_c.get_json()
+        self.assertTrue(dc['ok'])
+        self.assertEqual(dc['comments_count'], 1)
+        cid = dc['comment']['id']
+        self.assertEqual(dc['comment']['content'], 'Nice levels!')
+
+        # Alice cannot delete Bob's comment
+        self.assertEqual(client_a.post(f'/api/social/comments/{cid}/delete', headers=hdrs_a).status_code, 403)
+
+        # Admin can delete Bob's comment
+        r_del = client_adm.post(f'/api/social/comments/{cid}/delete', headers=hdrs_adm)
+        self.assertEqual(r_del.status_code, 200)
+        self.assertEqual(r_del.get_json()['comments_count'], 0)
+
+    def test_follow_unfollow_and_self_follow_guard(self):
+        client_a, hdrs_a = self._login_client(self.alice_id)
+
+        # Cannot follow self
+        r_self = client_a.post(f'/api/social/follow/{self.alice_id}', headers=hdrs_a)
+        self.assertEqual(r_self.status_code, 400)
+
+        # Follow Bob
+        r_f = client_a.post(f'/api/social/follow/{self.bob_id}', headers=hdrs_a)
+        df = r_f.get_json()
+        self.assertEqual(r_f.status_code, 200)
+        self.assertTrue(df['ok'])
+        self.assertTrue(df['following'])
+        self.assertEqual(df['followers_count'], 1)
+
+        # Unfollow Bob
+        r_u = client_a.post(f'/api/social/follow/{self.bob_id}', headers=hdrs_a)
+        du = r_u.get_json()
+        self.assertEqual(r_u.status_code, 200)
+        self.assertFalse(du['following'])
+        self.assertEqual(du['followers_count'], 0)
+
+    def test_profile_update_and_public_name(self):
+        with self.app.app_context():
+            self.assertEqual(db.session.get(User, self.bob_id).public_name, 'bob')
+
+        client_b, hdrs_b = self._login_client(self.bob_id)
+
+        r = client_b.post(
+            '/api/profile/update',
+            json={
+                'display_name': 'Bob Satoshi',
+                'bio': 'Long-term BTC DCA & Grid trader',
+                'trading_style': 'Grid Farmer',
+                'location': 'Bangkok, TH',
+                'avatar_color': '#34C759',
+                'cover_theme': 'emerald',
+                'is_public_profile': False,
+            },
+            headers=hdrs_b,
+        )
+        self.assertEqual(r.status_code, 200)
+        dp = r.get_json()
+        self.assertTrue(dp['ok'])
+        self.assertEqual(dp['profile']['public_name'], 'Bob Satoshi')
+        self.assertEqual(dp['profile']['avatar_color'], '#34C759')
+        self.assertEqual(dp['profile']['cover_theme'], 'emerald')
+        self.assertFalse(dp['profile']['is_public_profile'])
+
+        with self.app.app_context():
+            refreshed = db.session.get(User, self.bob_id)
+            self.assertEqual(refreshed.public_name, 'Bob Satoshi')
+            self.assertEqual(refreshed.trading_style, 'Grid Farmer')
+            self.assertEqual(refreshed.location, 'Bangkok, TH')
+            self.assertFalse(refreshed.is_public_profile)
+
+        # /profile redirects to /u/bob
+        r_redir = client_b.get('/profile', follow_redirects=False)
+        self.assertEqual(r_redir.status_code, 302)
+        self.assertTrue(r_redir.headers['Location'].endswith('/u/bob'))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,602 @@
+/* ==========================================================================
+   Bitkub Bot — Bilingual i18n Engine (Default: Thai 'th', supports 'en')
+   ========================================================================== */
+
+(function () {
+    'use strict';
+
+    const LANG_KEY = 'bitkub_lang';
+
+    const DICT = {
+        th: {
+            // Brand & Navigation
+            'brand.subtitle': 'เทรดอัตโนมัติอัจฉริยะ',
+            'nav.workspace': 'เมนูหลัก',
+            'nav.dashboard': 'แดชบอร์ด',
+            'nav.strategies': 'บอท & กลยุทธ์',
+            'nav.bot': 'บอท',
+            'nav.quick_trade': 'เทรดด่วน',
+            'nav.trade': 'เทรด',
+            'nav.settings': 'ตั้งค่า',
+            'nav.pricing': 'แพ็กเกจ',
+            'nav.contact': 'ติดต่อ',
+            'nav.admin': 'แอดมิน',
+            'nav.logout': 'ออกจากระบบ',
+            'nav.sign_in': 'เข้าสู่ระบบ',
+            'nav.get_started': 'เริ่มฟรี 2 เดือน',
+            'nav.api_status': 'เชื่อมต่อ Bitkub API v4',
+            'nav.api_desc': 'เข้ารหัส API Key และคุมความเสี่ยงอัตโนมัติ',
+            'nav.toggle_theme': 'สลับโหมดสว่าง/มืด',
+
+            // Plan Badges
+            'plan.trial': 'ทดลองฟรี',
+            'plan.pro': 'PRO รายเดือน',
+            'plan.lifetime': 'LIFETIME',
+            'plan.free': 'ฟรี',
+            'plan.days_left': 'วัน',
+
+            // Auth / Landing (Concise)
+            'auth.eyebrow': 'Bitkub API v4 • Groq AI • พอร์ตจำลอง ฿100,000',
+            'auth.eyebrow_reg': 'สมัครรับสิทธิ์ทดลองใช้ฟรี 60 วัน + เงินจำลอง ฿100,000',
+            'auth.hero_title_1': 'เทรด Bitkub อัตโนมัติด้วย ',
+            'auth.hero_title_accent': 'AI & วินัยระดับโปร',
+            'auth.hero_sub': 'ให้บอทดูแลพอร์ต 24 ชม. ทั้ง Groq AI วิเคราะห์กราฟ, กองทุน Rebalance หลายเหรียญ, Grid และ DCA พร้อมพอร์ตจำลอง ฿100,000 ให้ฝึกฟรีก่อนใช้เงินจริง',
+            'auth.reg_title_1': 'เริ่มต้นเทรดอัตโนมัติ ',
+            'auth.reg_title_accent': 'ฟรี 2 เดือนเต็ม',
+            'auth.reg_sub': 'สมัครสมาชิกวันนี้รับสิทธิ์ทดลองใช้ทุกฟีเจอร์ 60 วัน พร้อมเงินจำลอง ฿100,000 และ Groq AI Trader ในตัว',
+            'auth.card_ai_title': 'Groq AI Trader',
+            'auth.card_ai_desc': 'AI วิเคราะห์ RSI/EMA/BB พร้อมให้เหตุผลภาษาไทยและระดับความมั่นใจ',
+            'auth.card_sim_title': 'พอร์ตจำลอง ฿100,000',
+            'auth.card_sim_desc': 'ฝึกเทรดจริงและรันบอทด้วยราคาสดจาก Bitkub โดยไม่เสี่ยงเงินจริง',
+            'auth.card_low_title': 'กองทุนหลายเหรียญ & DCA',
+            'auth.card_low_desc': 'จัดพอร์ต Rebalance หลายเหรียญอัตโนมัติ และ Smart DCA ช้อนซื้อตอนย่อ',
+            'auth.card_med_title': 'สวิง & กริดเทรดดิ้ง',
+            'auth.card_med_desc': 'บอท Grid เก็บกำไรไซด์เวย์, EMA 20/50 และ RSI พร้อม SL/TP',
+            'auth.card_high_title': 'ระยะสั้น & โมเมนตัม',
+            'auth.card_high_desc': 'Bollinger Breakout และ Momentum Scalping ป้องกันพอร์ตด้วย Trailing Stop',
+            'auth.card_sec_title': 'ปลอดภัยระดับ Production',
+            'auth.card_sec_desc': 'เข้ารหัส API Key ด้วย Fernet, ป้องกัน CSRF และ Rate Limit ทุกคำขอ',
+            'auth.badge_ai': 'AI ใหม่',
+            'auth.badge_sim': 'ฟรี ฿100K',
+            'auth.badge_hardened': 'ปลอดภัยสูง',
+            'auth.badge_encrypted': 'เข้ารหัสแล้ว',
+            'auth.pricing_trial': 'ทดลองฟรี 2 เดือน',
+            'auth.pricing_pro': 'Pro ฿500/ด.',
+            'auth.pricing_life': 'ซื้อขาด ฿5,000',
+            'auth.view_pricing': 'ดูแพ็กเกจทั้งหมด',
+            'auth.contact_us': 'ติดต่อสอบถาม',
+            'auth.login_title': 'ยินดีต้อนรับกลับ',
+            'auth.login_sub': 'เข้าสู่ระบบเพื่อจัดการพอร์ตและบอทเทรดของคุณ',
+            'auth.register_title': 'สร้างบัญชีใหม่',
+            'auth.register_sub': 'เริ่มต้นระบบเทรดคริปโตอัตโนมัติของคุณ',
+            'auth.username': 'ชื่อผู้ใช้',
+            'auth.choose_username': 'ตั้งชื่อผู้ใช้',
+            'auth.username_ph': 'กรอกชื่อผู้ใช้ของคุณ',
+            'auth.choose_username_ph': 'เช่น trader_pro',
+            'auth.password': 'รหัสผ่าน',
+            'auth.set_password': 'ตั้งรหัสผ่าน',
+            'auth.password_ph': 'กรอกรหัสผ่านของคุณ',
+            'auth.set_password_ph': 'อย่างน้อย 8 ตัวอักษร',
+            'auth.password_hint': 'ใช้รหัสผ่านอย่างน้อย 8 ตัวอักษรเพื่อความปลอดภัยสูงสุด',
+            'auth.btn_login': 'เข้าสู่ระบบ',
+            'auth.btn_register': 'สร้างบัญชี',
+            'auth.no_account': 'ยังไม่มีบัญชีใช่ไหม?',
+            'auth.create_account': 'สมัครสมาชิก',
+            'auth.has_account': 'มีบัญชีอยู่แล้ว?',
+
+            // Risk Badges
+            'risk.low': 'ความเสี่ยงต่ำ',
+            'risk.medium': 'ความเสี่ยงกลาง',
+            'risk.high': 'ความเสี่ยงสูง',
+            'risk.all': 'ทั้งหมด',
+            'horizon.long': 'ระยะยาว',
+            'horizon.short': 'ระยะสั้น',
+
+            // Error Page
+            'error.title': 'เกิดข้อผิดพลาด',
+            'error.back_dashboard': 'กลับไปที่แดชบอร์ด',
+            'error.back_login': 'กลับไปหน้าเข้าสู่ระบบ',
+
+            // Dashboard
+            'dash.title': 'แดชบอร์ดพอร์ตโฟลิโอ',
+            'dash.total_balance': 'มูลค่าพอร์ตรวม (THB)',
+            'dash.live_connected': 'เชื่อมต่อ Bitkub แล้ว',
+            'dash.api_offline': 'ยังไม่ได้เชื่อมต่อ API',
+            'dash.active_bots': 'บอทที่ทำงานอยู่',
+            'dash.paper_bots': 'โหมดจำลอง',
+            'dash.thb_available': 'เงินบาทพร้อมใช้',
+            'dash.assets_held': 'จำนวนเหรียญที่ถือ',
+            'dash.allocation_title': 'สัดส่วนสินทรัพย์ในพอร์ต',
+            'dash.allocation_sub': 'แสดงสัดส่วนเหรียญเทียบมูลค่ารวม',
+            'dash.perf_title': 'แนวโน้มมูลค่าพอร์ต',
+            'dash.perf_sub': 'บันทึกมูลค่าพอร์ตย้อนหลัง (THB)',
+            'dash.quick_trade': 'ซื้อ/ขายด่วน (Manual Trade)',
+            'dash.buy': 'ซื้อ (Buy)',
+            'dash.sell': 'ขาย (Sell)',
+            'dash.select_coin': 'เลือกเหรียญ',
+            'dash.amount_thb': 'จำนวนเงิน (THB)',
+            'dash.amount_coin': 'จำนวนเหรียญ',
+            'dash.submit_buy': 'ส่งคำสั่งซื้อทันที',
+            'dash.submit_sell': 'ส่งคำสั่งขายทันที',
+            'dash.min_order_note': 'ขั้นต่ำ Bitkub 10 THB ต่อคำสั่ง',
+            'dash.holdings': 'สินทรัพย์ที่ถือครอง',
+            'dash.recent_activity': 'ประวัติธุรกรรมล่าสุด',
+            'dash.tab_trades': 'ประวัติเทรด',
+            'dash.tab_txns': 'ฝาก / ถอน',
+            'dash.no_trades': 'ยังไม่มีประวัติการเทรด',
+            'dash.no_txns': 'ยังไม่มีประวัติการฝาก/ถอน',
+            'dash.no_assets': 'ยังไม่มีสินทรัพย์ในพอร์ต',
+
+            // Bot Control & Strategies
+            'bot.title': 'จัดการบอท & กลยุทธ์',
+            'bot.subtitle': 'เลือกกลยุทธ์ตามระดับความเสี่ยง ระยะเวลา หรือจัดพอร์ตกองทุน Rebalance หลายเหรียญ',
+            'bot.presets_title': 'กลยุทธ์แนะนำ (กดใช้ได้ทันที)',
+            'bot.presets_sub': 'ค่าพารามิเตอร์ที่ปรับแต่งมาอย่างเหมาะสม พร้อมคู่มือภาพเคลื่อนไหว',
+            'bot.apply_preset': 'ใช้ค่าแนะนำ',
+            'bot.animated_guide': 'คู่มือ Animation',
+            'bot.guide_short': 'วิธีทำงาน',
+            'bot.create_title': 'สร้าง / ตั้งค่าบอทใหม่',
+            'bot.edit_title': 'แก้ไขกลยุทธ์บอท',
+            'bot.active_title': 'รายการบอทของคุณ',
+            'bot.history_title': 'ประวัติการทำงานของบอท',
+            'bot.strategy_type': 'ประเภทกลยุทธ์',
+            'bot.coin_pair': 'คู่เหรียญ',
+            'bot.risk_mgmt': 'การจัดการความเสี่ยง & โหมดจำลอง',
+            'bot.paper_mode': 'โหมดเทรดจำลอง (Paper Trade)',
+            'bot.paper_desc': 'จำลองการซื้อขายด้วยราคาจริงโดยไม่ส่งคำสั่งจริงไป Bitkub',
+            'bot.save_bot': 'บันทึกกลยุทธ์',
+            'bot.rebalance_single': 'เหรียญเดียว (Single Coin)',
+            'bot.rebalance_fund': 'กองทุนหลายเหรียญ (Multi-Coin Fund)',
+            'bot.add_coin': 'เพิ่มเหรียญเข้ากองทุน',
+            'bot.total_alloc': 'สัดส่วนรวม',
+            'bot.must_equal_100': 'ต้องรวมกันเท่ากับ 100%',
+            'bot.fund_presets': 'สูตรกองทุนแนะนำ',
+            'bot.no_bots': 'ยังไม่มีบอทที่ตั้งค่าไว้ เลือกจากกลยุทธ์แนะนำด้านบนได้เลย',
+            'bot.status_running': 'กำลังทำงาน',
+            'bot.status_paused': 'หยุดชั่วคราว',
+            'bot.mode_paper': 'จำลอง (Paper)',
+            'bot.mode_live': 'เทรดจริง (Live)',
+
+            // Settings
+            'settings.title': 'ตั้งค่าระบบ',
+            'settings.subtitle': 'จัดการการเชื่อมต่อ Bitkub API ความปลอดภัย ภาษา และธีม',
+            'settings.api_section': 'การเชื่อมต่อ Bitkub API',
+            'settings.api_key': 'Bitkub API Key',
+            'settings.api_secret': 'Bitkub API Secret',
+            'settings.test_conn': 'ทดสอบการเชื่อมต่อ',
+            'settings.save_keys': 'บันทึก API Keys',
+            'settings.security_section': 'ความปลอดภัย & การเข้ารหัส',
+            'settings.appearance_section': 'รูปลักษณ์ & ภาษา',
+            'settings.theme_mode': 'โหมดสี (Theme)',
+            'settings.theme_desc': 'สลับระหว่างโหมดสว่างและโหมดมืดสไตล์ iOS',
+            'settings.light': 'สว่าง',
+            'settings.dark': 'มืด',
+            'settings.language': 'ภาษา (Language)',
+            'settings.language_desc': 'เลือกภาษาที่แสดงผลในแอป',
+
+            // Coin Picker
+            'picker.search_ph': 'ค้นหาเหรียญ เช่น BTC, ETH, SOL...',
+            'picker.no_results': 'ไม่พบเหรียญที่ค้นหา',
+            'picker.select_coin': 'เลือกเหรียญ...',
+            'picker.live_price': 'ราคาล่าสุด',
+
+            // Strategy Guide Modal
+            'guide.modal_title': 'คู่มือการทำงานกลยุทธ์ (Interactive Guide)',
+            'guide.how_it_works': 'หลักการทำงาน',
+            'guide.best_for': 'เหมาะกับใคร',
+            'guide.pros': 'จุดเด่น',
+            'guide.risks': 'ข้อควรระวัง / ความเสี่ยง',
+            'guide.apply_btn': 'ใช้การตั้งค่าแนะนำของกลยุทธ์นี้',
+            'guide.close': 'ปิดหน้าต่าง',
+
+            // Groq AI
+            'ai.title': 'วิเคราะห์ตลาดด้วย Groq AI',
+            'ai.subtitle': 'เลือกเหรียญเพื่อให้ AI วิเคราะห์สัญญาณสดพร้อมเหตุผลและ SL/TP',
+            'ai.analyze_btn': 'วิเคราะห์ด้วย AI ทันที',
+            'ai.analyzing': 'กำลังวิเคราะห์...',
+            'ai.confidence': 'ความมั่นใจ AI',
+            'ai.min_confidence': 'ความมั่นใจขั้นต่ำ (%)',
+            'ai.model': 'โมเดล AI',
+            'ai.last_reason': 'เหตุผลล่าสุดจาก AI',
+            'ai.action': 'คำแนะนำ',
+
+            // Per-Bot PnL
+            'pnl.title': 'สรุปกำไร/ขาดทุนรายบอท',
+            'pnl.subtitle': 'ติดตามผลงานของทุกบอทแบบเรียลไทม์',
+            'pnl.total_pnl': 'กำไร/ขาดทุนรวม',
+            'pnl.win_rate': 'Win Rate',
+            'pnl.trades': 'รายการเทรด',
+            'pnl.invested': 'เงินลงทุน',
+            'pnl.best_bot': 'บอททำกำไรสูงสุด',
+            'pnl.no_data': 'ยังไม่มีข้อมูลกำไร/ขาดทุนของบอท',
+
+            // Simulation Wallet
+            'sim.title': 'พอร์ตจำลอง (Simulation)',
+            'sim.live_tab': 'พอร์ตจริง (Bitkub)',
+            'sim.sim_tab': 'พอร์ตจำลอง (฿100k)',
+            'sim.balance': 'เงินจำลองคงเหลือ',
+            'sim.total_value': 'มูลค่าพอร์ตจำลองรวม',
+            'sim.reset_btn': 'รีเซ็ต ฿100,000',
+            'sim.mode_badge': 'โหมดฝึกซ้อม',
+
+            // Market Opportunity Radar
+            'radar.title': 'เรดาร์โอกาสทำกำไร (Live)',
+            'radar.gainers': 'เหรียญกำลังพุ่ง',
+            'radar.dips': 'เหรียญย่อตัวน่าจับตา',
+
+            // Pricing & Auto-Payment
+            'pricing.title': 'แพ็กเกจการใช้งาน',
+            'pricing.subtitle': 'เริ่มต้นฟรี 2 เดือนเต็ม อัปเกรดได้ทุกเมื่อด้วยระบบชำระเงินอัตโนมัติ PromptPay QR',
+            'pricing.trial_name': 'ทดลองใช้ฟรี 2 เดือน',
+            'pricing.trial_price': '฿0',
+            'pricing.trial_period': '60 วันสำหรับผู้ใช้ใหม่ทุกคน',
+            'pricing.pro_name': 'Pro รายเดือน',
+            'pricing.pro_price': '฿500',
+            'pricing.pro_period': '/ เดือน',
+            'pricing.life_name': 'ซื้อขาดตลอดชีพ (Lifetime)',
+            'pricing.life_price': '฿5,000',
+            'pricing.life_period': 'จ่ายครั้งเดียว ใช้ได้ตลอดชีพ',
+            'pricing.popular': 'คุ้มที่สุด',
+            'pricing.select_btn': 'เลือกแพ็กเกจนี้',
+            'pricing.current_plan': 'แพ็กเกจปัจจุบันของคุณ',
+            'pricing.checkout_title': 'ชำระเงินอัตโนมัติ (PromptPay QR)',
+            'pricing.scan_qr': 'สแกน QR Code ด้วยแอปธนาคาร ระบบเปิดใช้งานอัตโนมัติ',
+            'pricing.sandbox_pay': 'ทดสอบ Auto-Payment สำเร็จ (Sandbox)',
+
+            // Contact
+            'contact.title': 'ติดต่อเรา',
+            'contact.subtitle': 'สอบถามการใช้งาน แจ้งปัญหา หรือขอคำแนะนำการตั้งค่าบอท',
+            'contact.name': 'ชื่อของคุณ',
+            'contact.email': 'อีเมลติดต่อกลับ',
+            'contact.subject': 'หัวข้อ',
+            'contact.message': 'รายละเอียดข้อความ',
+            'contact.send_btn': 'ส่งข้อความ',
+            'contact.channels': 'ช่องทางติดต่อด่วน',
+
+            // Admin
+            'admin.title': 'แผงควบคุมผู้ดูแลระบบ (Admin)',
+            'admin.users': 'จัดการผู้ใช้',
+            'admin.payments': 'รายการชำระเงิน',
+            'admin.inbox': 'กล่องข้อความติดต่อ',
+            'admin.settings': 'ตั้งค่าแพลตฟอร์ม & API'
+        },
+
+        en: {
+            // Brand & Navigation
+            'brand.subtitle': 'Smart Trading',
+            'nav.workspace': 'Workspace',
+            'nav.dashboard': 'Dashboard',
+            'nav.strategies': 'Bot & Strategies',
+            'nav.bot': 'Bot',
+            'nav.quick_trade': 'Quick Trade',
+            'nav.trade': 'Trade',
+            'nav.settings': 'Settings',
+            'nav.pricing': 'Pricing',
+            'nav.contact': 'Contact',
+            'nav.admin': 'Admin',
+            'nav.logout': 'Logout',
+            'nav.sign_in': 'Sign In',
+            'nav.get_started': 'Try Free 2 Mo',
+            'nav.api_status': 'Bitkub API v4',
+            'nav.api_desc': 'Encrypted keys & automated risk controls active.',
+            'nav.toggle_theme': 'Toggle Appearance',
+
+            // Plan Badges
+            'plan.trial': 'Free Trial',
+            'plan.pro': 'PRO Monthly',
+            'plan.lifetime': 'LIFETIME',
+            'plan.free': 'Free',
+            'plan.days_left': 'd left',
+
+            // Auth / Landing (Concise)
+            'auth.eyebrow': 'Bitkub API v4 • Groq AI • ฿100,000 Simulation',
+            'auth.eyebrow_reg': '60-Day Free Trial + ฿100,000 Virtual Wallet',
+            'auth.hero_title_1': 'Automate Bitkub with ',
+            'auth.hero_title_accent': 'AI & Precision.',
+            'auth.hero_sub': 'Run 24/7 Groq AI Trading, Multi-Coin Rebalance Funds, Grid, and Smart DCA — plus practice risk-free with a ฿100,000 Simulation Wallet.',
+            'auth.reg_title_1': 'Start Automated Trading ',
+            'auth.reg_title_accent': 'Free for 2 Months.',
+            'auth.reg_sub': 'Sign up to unlock a 60-day Free Trial, ฿100,000 virtual funds, and live Groq AI market analysis.',
+            'auth.card_ai_title': 'Groq AI Trader',
+            'auth.card_ai_desc': 'AI scans RSI/EMA/BB and explains every BUY/SELL signal with confidence %.',
+            'auth.card_sim_title': '฿100,000 Sim Wallet',
+            'auth.card_sim_desc': 'Practice manual & bot trading on live Bitkub prices with zero real risk.',
+            'auth.card_low_title': 'Multi-Coin Fund & DCA',
+            'auth.card_low_desc': 'Auto-rebalance multi-coin baskets and Smart DCA with RSI dip-boost.',
+            'auth.card_med_title': 'Swing & Grid Trading',
+            'auth.card_med_desc': 'Range-bound Grid Bots, EMA 20/50 Trend, and RSI Mean Reversion.',
+            'auth.card_high_title': 'Short-Term Momentum',
+            'auth.card_high_desc': 'Bollinger Breakout and Momentum Scalping guarded by Trailing Stop.',
+            'auth.card_sec_title': 'Production Security',
+            'auth.card_sec_desc': 'Fernet-encrypted API keys, CSRF protection, and login rate limiting.',
+            'auth.badge_ai': 'NEW AI',
+            'auth.badge_sim': 'FREE ฿100K',
+            'auth.badge_hardened': 'Hardened',
+            'auth.badge_encrypted': 'Encrypted',
+            'auth.pricing_trial': 'Free 2 Months',
+            'auth.pricing_pro': 'Pro ฿500/mo',
+            'auth.pricing_life': 'Lifetime ฿5,000',
+            'auth.view_pricing': 'View Plans',
+            'auth.contact_us': 'Contact Us',
+            'auth.login_title': 'Welcome Back',
+            'auth.login_sub': 'Sign in to access your trading desk',
+            'auth.register_title': 'Create Account',
+            'auth.register_sub': 'Start automating your crypto portfolio',
+            'auth.username': 'Username',
+            'auth.choose_username': 'Choose Username',
+            'auth.username_ph': 'Enter your username',
+            'auth.choose_username_ph': 'e.g. trader_pro',
+            'auth.password': 'Password',
+            'auth.set_password': 'Set Password',
+            'auth.password_ph': 'Enter your password',
+            'auth.set_password_ph': 'Minimum 8 characters',
+            'auth.password_hint': 'Use at least 8 characters for strong account security.',
+            'auth.btn_login': 'Sign In',
+            'auth.btn_register': 'Create Account',
+            'auth.no_account': 'New to Bitkub Bot?',
+            'auth.create_account': 'Create Account',
+            'auth.has_account': 'Already have an account?',
+
+            // Risk Badges
+            'risk.low': 'Low Risk',
+            'risk.medium': 'Medium Risk',
+            'risk.high': 'High Risk',
+            'risk.all': 'All',
+            'horizon.long': 'Long-Term',
+            'horizon.short': 'Short-Term',
+
+            // Error Page
+            'error.title': 'Something Went Wrong',
+            'error.back_dashboard': 'Back to Dashboard',
+            'error.back_login': 'Return to Sign In',
+
+            // Dashboard
+            'dash.title': 'Portfolio Dashboard',
+            'dash.total_balance': 'Total Portfolio Value (THB)',
+            'dash.live_connected': 'Bitkub Connected',
+            'dash.api_offline': 'API Not Connected',
+            'dash.active_bots': 'Active Bots',
+            'dash.paper_bots': 'Paper Mode',
+            'dash.thb_available': 'Available THB',
+            'dash.assets_held': 'Assets Held',
+            'dash.allocation_title': 'Asset Allocation',
+            'dash.allocation_sub': 'Portfolio distribution by live THB value',
+            'dash.perf_title': 'Portfolio Performance',
+            'dash.perf_sub': 'Historical portfolio value (THB)',
+            'dash.quick_trade': 'Quick Manual Trade',
+            'dash.buy': 'Buy',
+            'dash.sell': 'Sell',
+            'dash.select_coin': 'Select Coin',
+            'dash.amount_thb': 'Amount (THB)',
+            'dash.amount_coin': 'Coin Amount',
+            'dash.submit_buy': 'Place Buy Order',
+            'dash.submit_sell': 'Place Sell Order',
+            'dash.min_order_note': 'Bitkub minimum order is 10 THB',
+            'dash.holdings': 'Asset Holdings',
+            'dash.recent_activity': 'Recent Activity',
+            'dash.tab_trades': 'Trades',
+            'dash.tab_txns': 'Deposits / Withdrawals',
+            'dash.no_trades': 'No trades recorded yet',
+            'dash.no_txns': 'No deposit or withdrawal records yet',
+            'dash.no_assets': 'No assets in portfolio yet',
+
+            // Bot Control & Strategies
+            'bot.title': 'Bot & Strategies',
+            'bot.subtitle': 'Choose strategies by risk & horizon, or build a Multi-Coin Rebalance Fund',
+            'bot.presets_title': 'Recommended Presets (One-Click)',
+            'bot.presets_sub': 'Curated parameters with interactive animated guides',
+            'bot.apply_preset': 'Apply Preset',
+            'bot.animated_guide': 'Animated Guide',
+            'bot.guide_short': 'How it works',
+            'bot.create_title': 'Create / Configure Strategy',
+            'bot.edit_title': 'Edit Strategy',
+            'bot.active_title': 'Your Active Bots',
+            'bot.history_title': 'Bot Execution History',
+            'bot.strategy_type': 'Strategy Type',
+            'bot.coin_pair': 'Coin Pair',
+            'bot.risk_mgmt': 'Risk Management & Paper Mode',
+            'bot.paper_mode': 'Paper Trade Simulation',
+            'bot.paper_desc': 'Simulate fills at live ticker price without sending real orders to Bitkub',
+            'bot.save_bot': 'Save Strategy',
+            'bot.rebalance_single': 'Single Coin',
+            'bot.rebalance_fund': 'Multi-Coin Fund',
+            'bot.add_coin': 'Add Coin to Fund',
+            'bot.total_alloc': 'Total Allocation',
+            'bot.must_equal_100': 'Must total 100%',
+            'bot.fund_presets': 'Recommended Fund Mixes',
+            'bot.no_bots': 'No bots configured yet. Pick a recommended preset above!',
+            'bot.status_running': 'Running',
+            'bot.status_paused': 'Paused',
+            'bot.mode_paper': 'Paper',
+            'bot.mode_live': 'Live',
+
+            // Settings
+            'settings.title': 'Settings',
+            'settings.subtitle': 'Manage Bitkub API connection, security, language, and theme',
+            'settings.api_section': 'Bitkub API Connection',
+            'settings.api_key': 'Bitkub API Key',
+            'settings.api_secret': 'Bitkub API Secret',
+            'settings.test_conn': 'Test Connection',
+            'settings.save_keys': 'Save API Keys',
+            'settings.security_section': 'Security & Encryption',
+            'settings.appearance_section': 'Appearance & Language',
+            'settings.theme_mode': 'Theme Mode',
+            'settings.theme_desc': 'Switch between iOS Light and Dark glass themes',
+            'settings.light': 'Light',
+            'settings.dark': 'Dark',
+            'settings.language': 'Language',
+            'settings.language_desc': 'Choose application display language',
+
+            // Coin Picker
+            'picker.search_ph': 'Search coin e.g. BTC, ETH, SOL...',
+            'picker.no_results': 'No matching coins found',
+            'picker.select_coin': 'Select coin...',
+            'picker.live_price': 'Live',
+
+            // Strategy Guide Modal
+            'guide.modal_title': 'Interactive Strategy Guide',
+            'guide.how_it_works': 'How It Works',
+            'guide.best_for': 'Best For',
+            'guide.pros': 'Strengths',
+            'guide.risks': 'Risks & Cautions',
+            'guide.apply_btn': 'Apply Recommended Preset',
+            'guide.close': 'Close',
+
+            // Groq AI
+            'ai.title': 'Groq AI Market Analyzer',
+            'ai.subtitle': 'Pick any coin for instant AI BUY/SELL/HOLD decision, confidence & SL/TP',
+            'ai.analyze_btn': 'Analyze with AI',
+            'ai.analyzing': 'Analyzing...',
+            'ai.confidence': 'AI Confidence',
+            'ai.min_confidence': 'Min Confidence (%)',
+            'ai.model': 'AI Model',
+            'ai.last_reason': 'Latest AI Reasoning',
+            'ai.action': 'Decision',
+
+            // Per-Bot PnL
+            'pnl.title': 'Per-Bot Profit & Loss',
+            'pnl.subtitle': 'Real-time performance of every bot',
+            'pnl.total_pnl': 'Total Bot PnL',
+            'pnl.win_rate': 'Win Rate',
+            'pnl.trades': 'Trades',
+            'pnl.invested': 'Invested',
+            'pnl.best_bot': 'Top Performing Bot',
+            'pnl.no_data': 'No bot PnL data recorded yet',
+
+            // Simulation Wallet
+            'sim.title': 'Simulation Wallet',
+            'sim.live_tab': 'Live (Bitkub)',
+            'sim.sim_tab': 'Simulation (฿100k)',
+            'sim.balance': 'Virtual THB Cash',
+            'sim.total_value': 'Total Sim Value',
+            'sim.reset_btn': 'Reset ฿100,000',
+            'sim.mode_badge': 'Practice Mode',
+
+            // Market Opportunity Radar
+            'radar.title': 'Market Opportunity Radar',
+            'radar.gainers': 'Top Gainers',
+            'radar.dips': 'Dip Watch',
+
+            // Pricing & Auto-Payment
+            'pricing.title': 'Simple, Transparent Pricing',
+            'pricing.subtitle': 'Start with a 2-Month Free Trial. Upgrade anytime via Automated PromptPay QR.',
+            'pricing.trial_name': '2-Month Free Trial',
+            'pricing.trial_price': '฿0',
+            'pricing.trial_period': '60 days for every new account',
+            'pricing.pro_name': 'Pro Monthly',
+            'pricing.pro_price': '฿500',
+            'pricing.pro_period': '/ month',
+            'pricing.life_name': 'Lifetime Access',
+            'pricing.life_price': '฿5,000',
+            'pricing.life_period': 'One-time payment forever',
+            'pricing.popular': 'Best Value',
+            'pricing.select_btn': 'Choose Plan',
+            'pricing.current_plan': 'Current Active Plan',
+            'pricing.checkout_title': 'Automated PromptPay Checkout',
+            'pricing.scan_qr': 'Scan with any Thai banking app for instant activation',
+            'pricing.sandbox_pay': 'Simulate Auto-Payment Success (Sandbox)',
+
+            // Contact
+            'contact.title': 'Contact Support',
+            'contact.subtitle': 'Questions about setup, strategies, or billing? Send us a message.',
+            'contact.name': 'Your Name',
+            'contact.email': 'Email Address',
+            'contact.subject': 'Subject',
+            'contact.message': 'Message',
+            'contact.send_btn': 'Send Message',
+            'contact.channels': 'Direct Support Channels',
+
+            // Admin
+            'admin.title': 'Admin Control Center',
+            'admin.users': 'Users',
+            'admin.payments': 'Payments',
+            'admin.inbox': 'Contact Inbox',
+            'admin.settings': 'Platform Settings'
+        }
+    };
+
+    function getLang() {
+        const saved = localStorage.getItem(LANG_KEY);
+        return saved === 'en' ? 'en' : 'th';
+    }
+
+    function t(key, fallback) {
+        const lang = getLang();
+        if (DICT[lang] && Object.prototype.hasOwnProperty.call(DICT[lang], key)) {
+            return DICT[lang][key];
+        }
+        if (DICT.th && Object.prototype.hasOwnProperty.call(DICT.th, key)) {
+            return DICT.th[key];
+        }
+        return fallback !== undefined ? fallback : key;
+    }
+
+    function updateSwitchers(lang) {
+        document.querySelectorAll('[data-lang-switch]').forEach((btn) => {
+            const btnLang = btn.getAttribute('data-lang-switch');
+            btn.classList.toggle('active', btnLang === lang);
+            btn.setAttribute('aria-pressed', String(btnLang === lang));
+        });
+    }
+
+    function apply(root) {
+        const scope = root || document;
+        const lang = getLang();
+        document.documentElement.setAttribute('lang', lang);
+
+        scope.querySelectorAll('[data-i18n]').forEach((el) => {
+            const key = el.getAttribute('data-i18n');
+            if (!key) return;
+            const val = t(key);
+            if (val !== key) {
+                el.textContent = val;
+            }
+        });
+
+        scope.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+            const key = el.getAttribute('data-i18n-placeholder');
+            if (!key) return;
+            const val = t(key);
+            if (val !== key) {
+                el.setAttribute('placeholder', val);
+            }
+        });
+
+        scope.querySelectorAll('[data-i18n-title]').forEach((el) => {
+            const key = el.getAttribute('data-i18n-title');
+            if (!key) return;
+            const val = t(key);
+            if (val !== key) {
+                el.setAttribute('title', val);
+            }
+        });
+
+        updateSwitchers(lang);
+    }
+
+    function setLang(lang) {
+        const normalized = lang === 'en' ? 'en' : 'th';
+        localStorage.setItem(LANG_KEY, normalized);
+        apply(document);
+        window.dispatchEvent(new CustomEvent('langchange', { detail: { lang: normalized } }));
+    }
+
+    window.I18N = {
+        getLang,
+        setLang,
+        t,
+        apply,
+        dict: DICT
+    };
+
+    document.addEventListener('DOMContentLoaded', function () {
+        apply(document);
+
+        document.addEventListener('click', function (e) {
+            const btn = e.target.closest('[data-lang-switch]');
+            if (!btn) return;
+            e.preventDefault();
+            setLang(btn.getAttribute('data-lang-switch'));
+        });
+    });
+})();

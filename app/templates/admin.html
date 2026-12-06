@@ -1,0 +1,301 @@
+{% extends "base.html" %}
+{% block title %}Admin Console — Bitkub Bot{% endblock %}
+{% block page_title %}<span data-i18n="admin.title">จัดการระบบ (Admin)</span>{% endblock %}
+
+{% block content %}
+<div class="admin-shell mx-auto" style="max-width: 1440px;">
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <div>
+            <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em;" data-i18n="admin.title">ศูนย์จัดการระบบ (Admin)</h2>
+            <p class="text-secondary small mb-0" data-i18n="admin.subtitle">จัดการสมาชิก แพ็กเกจ การชำระเงิน กล่องข้อความ และการตั้งค่า Groq AI</p>
+        </div>
+        <span class="ios-pill bg-primary-subtle text-primary small fw-semibold">
+            <i class="fas fa-crown me-1"></i>Admin: {{ current_user.username }}
+        </span>
+    </div>
+
+    <!-- 1. Overview KPIs -->
+    <section class="admin-stat-grid mb-4">
+        <div class="ios-card p-3">
+            <div class="text-secondary small" data-i18n="admin.total_users">ผู้ใช้ทั้งหมด</div>
+            <div class="fs-4 fw-bold tabular-nums">{{ stats.total_users }}</div>
+        </div>
+        <div class="ios-card p-3">
+            <div class="text-secondary small" data-i18n="admin.active_plans">แพ็กเกจใช้งานอยู่</div>
+            <div class="fs-4 fw-bold tabular-nums text-success">{{ stats.active_plans }}</div>
+        </div>
+        <div class="ios-card p-3">
+            <div class="text-secondary small" data-i18n="admin.revenue">รายได้รวม (THB)</div>
+            <div class="fs-4 fw-bold tabular-nums text-primary">฿{{ "{:,.0f}".format(stats.total_revenue_thb) }}</div>
+        </div>
+        <div class="ios-card p-3">
+            <div class="text-secondary small" data-i18n="admin.active_bots">บอทกำลังทำงาน</div>
+            <div class="fs-4 fw-bold tabular-nums">{{ stats.active_bots }}</div>
+        </div>
+        <div class="ios-card p-3">
+            <div class="text-secondary small" data-i18n="admin.pending_pay">รอตรวจชำระเงิน</div>
+            <div class="fs-4 fw-bold tabular-nums text-warning">{{ stats.pending_payments }}</div>
+        </div>
+        <div class="ios-card p-3">
+            <div class="text-secondary small" data-i18n="admin.unread_msg">ข้อความใหม่</div>
+            <div class="fs-4 fw-bold tabular-nums text-info">{{ stats.unread_messages }}</div>
+        </div>
+    </section>
+
+    <!-- Admin Section Tabs -->
+    <div class="ios-segmented mb-4 overflow-auto" id="adminTabs" style="max-width: 100%;">
+        <button type="button" class="ios-segmented-btn active text-nowrap px-3" onclick="switchAdminTab('users', this)">
+            <i class="fas fa-users me-1"></i>ผู้ใช้ ({{ users|length }})
+        </button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('payments', this)">
+            <i class="fas fa-qrcode me-1"></i>ชำระเงิน ({{ orders|length }})
+        </button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('inbox', this)">
+            <i class="fas fa-inbox me-1"></i>ข้อความ ({{ messages|length }})
+        </button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('platform', this)">
+            <i class="fas fa-gear me-1"></i>ตั้งค่าระบบ
+        </button>
+    </div>
+
+    <!-- 2. User Management -->
+    <section id="adminTab_users" class="ios-card p-3 p-md-4 mb-4">
+        <h6 class="fw-bold mb-3"><i class="fas fa-users text-primary me-2"></i>จัดการผู้ใช้งาน (Multi-User)</h6>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 ios-table">
+                <thead>
+                    <tr>
+                        <th>ID / ผู้ใช้</th>
+                        <th>แพ็กเกจ</th>
+                        <th>วันหมดอายุ</th>
+                        <th class="text-center">บอท</th>
+                        <th class="text-end">พอร์ตจำลอง</th>
+                        <th>สถานะ</th>
+                        <th class="text-end">จัดการ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for u in users %}
+                    <tr>
+                        <td>
+                            <div class="fw-bold d-flex align-items-center gap-1">
+                                <span>#{{ u.id }} {{ u.username }}</span>
+                                {% if u.is_admin %}<span class="ios-pill bg-primary-subtle text-primary" style="font-size: 0.65rem;">ADMIN</span>{% endif %}
+                            </div>
+                        </td>
+                        <td>
+                            <span class="ios-pill {{ 'ios-badge-low' if u.plan in ('LIFETIME', 'PRO_MONTHLY') else ('ios-badge-medium' if u.plan == 'TRIAL' else 'bg-body-secondary text-secondary') }}">
+                                {{ u.plan or 'TRIAL' }}
+                            </span>
+                        </td>
+                        <td class="small text-secondary tabular-nums text-nowrap">
+                            {% if u.plan == 'LIFETIME' %}
+                                ตลอดชีพ
+                            {% elif u.plan_expires_at %}
+                                {{ u.plan_expires_at.strftime('%d %b %Y') }} ({{ u.plan_days_left }}d)
+                            {% else %}
+                                -
+                            {% endif %}
+                        </td>
+                        <td class="text-center tabular-nums">{{ bot_counts.get(u.id, 0) }}</td>
+                        <td class="text-end tabular-nums small">฿{{ "{:,.0f}".format(u.paper_thb or 0) }}</td>
+                        <td>
+                            <span class="ios-pill {{ 'ios-badge-low' if u.is_active_account else 'ios-badge-high' }}">
+                                {{ 'ปกติ' if u.is_active_account else 'ระงับ' }}
+                            </span>
+                        </td>
+                        <td class="text-end">
+                            <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                                <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline-flex gap-1 m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="action" value="set_plan">
+                                    <select name="plan" class="form-select form-select-sm ios-select py-0" style="width: auto; font-size: 0.72rem;">
+                                        <option value="TRIAL" {% if u.plan == 'TRIAL' %}selected{% endif %}>TRIAL</option>
+                                        <option value="PRO_MONTHLY" {% if u.plan == 'PRO_MONTHLY' %}selected{% endif %}>PRO</option>
+                                        <option value="LIFETIME" {% if u.plan == 'LIFETIME' %}selected{% endif %}>LIFETIME</option>
+                                        <option value="FREE" {% if u.plan == 'FREE' %}selected{% endif %}>FREE</option>
+                                    </select>
+                                    <button type="submit" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 0.72rem;">บันทึก</button>
+                                </form>
+                                <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="action" value="extend_days">
+                                    <input type="hidden" name="days" value="30">
+                                    <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" style="font-size: 0.72rem;" title="ต่ออายุ +30 วัน">+30d</button>
+                                </form>
+                                <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="action" value="reset_paper">
+                                    <button type="submit" class="btn btn-outline-info btn-sm py-0 px-2" style="font-size: 0.72rem;" title="รีเซ็ตพอร์ตจำลอง ฿100k">Sim</button>
+                                </form>
+                                {% if u.id != current_user.id %}
+                                <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="action" value="toggle_active">
+                                    <button type="submit" class="btn btn-outline-{{ 'danger' if u.is_active_account else 'success' }} btn-sm py-0 px-2" style="font-size: 0.72rem;">
+                                        {{ 'ระงับ' if u.is_active_account else 'ปลด' }}
+                                    </button>
+                                </form>
+                                <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="action" value="toggle_admin">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.72rem;" title="สลับสิทธิ์ Admin">
+                                        <i class="fas fa-crown"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- 3. Payments & Auto-Pay -->
+    <section id="adminTab_payments" class="ios-card p-3 p-md-4 mb-4 d-none">
+        <h6 class="fw-bold mb-3"><i class="fas fa-qrcode text-primary me-2"></i>คำสั่งชำระเงิน (PromptPay / Auto-Payment)</h6>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 ios-table">
+                <thead>
+                    <tr>
+                        <th>Ref</th>
+                        <th>ผู้ใช้</th>
+                        <th>แพ็กเกจ</th>
+                        <th class="text-end">ยอดเงิน</th>
+                        <th>สลิป / ช่องทาง</th>
+                        <th>สถานะ</th>
+                        <th class="text-end">อนุมัติ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for o in orders %}
+                    <tr>
+                        <td class="font-monospace small fw-semibold">{{ o.order_ref }}</td>
+                        <td class="small">{{ user_map.get(o.user_id, '#' ~ o.user_id) }}</td>
+                        <td><span class="ios-pill bg-primary-subtle text-primary">{{ o.plan_code }}</span></td>
+                        <td class="text-end fw-bold tabular-nums">฿{{ "{:,.0f}".format(o.amount_thb or 0) }}</td>
+                        <td class="small text-secondary">{{ o.slip_ref or o.provider }}</td>
+                        <td>
+                            <span class="ios-pill {{ 'ios-badge-low' if o.status == 'PAID' else ('ios-badge-medium' if o.status == 'PENDING' else 'ios-badge-high') }}">
+                                {{ o.status }}
+                            </span>
+                        </td>
+                        <td class="text-end">
+                            {% if o.status == 'PENDING' %}
+                            <div class="d-inline-flex gap-1">
+                                <form method="POST" action="{{ url_for('admin.manage_payment', order_id=o.id, decision='approve') }}" class="d-inline m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="btn btn-success btn-sm py-0 px-2" style="font-size: 0.72rem;">อนุมัติ</button>
+                                </form>
+                                <form method="POST" action="{{ url_for('admin.manage_payment', order_id=o.id, decision='reject') }}" class="d-inline m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2" style="font-size: 0.72rem;">ปฏิเสธ</button>
+                                </form>
+                            </div>
+                            {% else %}
+                            <span class="text-secondary small">{{ o.paid_at.strftime('%d %b %H:%M') if o.paid_at else '-' }}</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="7" class="text-center py-4 text-secondary">ยังไม่มีคำสั่งชำระเงิน</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- 4. Contact Inbox -->
+    <section id="adminTab_inbox" class="ios-card p-3 p-md-4 mb-4 d-none">
+        <h6 class="fw-bold mb-3"><i class="fas fa-inbox text-primary me-2"></i>กล่องข้อความจากลูกค้า</h6>
+        <div class="ios-list-group">
+            {% for m in messages %}
+            <div class="ios-list-item p-3 d-flex flex-column gap-2">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <span class="fw-bold small">{{ m.subject }}</span>
+                        <span class="text-secondary small ms-2">โดย {{ m.name }} ({{ m.email }})</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="ios-pill {{ 'ios-badge-medium' if m.status == 'NEW' else ('ios-badge-low' if m.status == 'REPLIED' else 'bg-body-secondary text-secondary') }}">
+                            {{ m.status }}
+                        </span>
+                        <small class="text-secondary tabular-nums">{{ m.created_at.strftime('%d %b %H:%M') }}</small>
+                    </div>
+                </div>
+                <div class="small text-secondary" style="white-space: pre-wrap;">{{ m.message }}</div>
+                <div class="d-flex gap-2 justify-content-end">
+                    <form method="POST" action="{{ url_for('admin.update_message', msg_id=m.id, new_status='READ') }}" class="m-0">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.72rem;">อ่านแล้ว</button>
+                    </form>
+                    <form method="POST" action="{{ url_for('admin.update_message', msg_id=m.id, new_status='REPLIED') }}" class="m-0">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" style="font-size: 0.72rem;">ตอบกลับแล้ว</button>
+                    </form>
+                </div>
+            </div>
+            {% else %}
+            <div class="p-4 text-center text-secondary small">ยังไม่มีข้อความติดต่อเข้ามา</div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <!-- 5. Platform Settings -->
+    <section id="adminTab_platform" class="ios-card p-4 mb-4 d-none">
+        <h6 class="fw-bold mb-3"><i class="fas fa-gear text-primary me-2"></i>ตั้งค่าระบบ (Groq AI & Auto-Payment)</h6>
+        <form method="POST" action="{{ url_for('admin.update_platform_settings') }}" class="d-flex flex-column gap-3" style="max-width: 680px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div>
+                <label class="form-label small fw-semibold text-secondary">
+                    Groq API Key (เข้ารหัส Fernet อัตโนมัติ)
+                    {% if platform_cfg.has_groq_key %}
+                    <span class="ios-pill ios-badge-low ms-1" style="font-size: 0.68rem;">ตั้งค่าแล้ว: {{ platform_cfg.masked_groq_key }}</span>
+                    {% endif %}
+                </label>
+                <input type="password" name="groq_api_key" class="form-control ios-input font-monospace" placeholder="เว้นว่างเพื่อใช้คีย์เดิม หรือกรอก gsk_... ใหม่" autocomplete="off">
+            </div>
+
+            <div>
+                <label class="form-label small fw-semibold text-secondary">PromptPay ID (เบอร์โทร 10 หลัก หรือ เลขบัตร 13 หลัก)</label>
+                <input type="text" name="promptpay_id" class="form-control ios-input font-monospace" value="{{ platform_cfg.promptpay_id }}" placeholder="0812345678">
+            </div>
+
+            <div>
+                <label class="form-label small fw-semibold text-secondary">
+                    Auto-Payment Webhook Secret (HMAC-SHA256)
+                    {% if platform_cfg.has_webhook_secret %}
+                    <span class="ios-pill ios-badge-low ms-1" style="font-size: 0.68rem;">{{ platform_cfg.masked_webhook_secret }}</span>
+                    {% endif %}
+                </label>
+                <input type="password" name="payment_webhook_secret" class="form-control ios-input font-monospace" placeholder="เว้นว่างเพื่อใช้ค่าเดิม" autocomplete="off">
+            </div>
+
+            <div>
+                <label class="form-label small fw-semibold text-secondary">ประกาศระบบ (System Announcement)</label>
+                <input type="text" name="system_announcement" class="form-control ios-input" value="{{ platform_cfg.system_announcement }}" placeholder="ข้อความประกาศบนระบบ (เว้นว่างหากไม่มี)">
+            </div>
+
+            <button type="submit" class="ios-btn-primary py-2 px-4 fw-bold align-self-start">
+                <i class="fas fa-floppy-disk me-2"></i>บันทึกการตั้งค่าระบบ
+            </button>
+        </form>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function switchAdminTab(tab, btn) {
+        document.querySelectorAll('#adminTabs .ios-segmented-btn').forEach(b => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        ['users', 'payments', 'inbox', 'platform'].forEach(t => {
+            document.getElementById(`adminTab_${t}`)?.classList.toggle('d-none', t !== tab);
+        });
+    }
+</script>
+{% endblock %}

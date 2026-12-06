@@ -1,0 +1,777 @@
+{% extends "base.html" %}
+{% block title %}พอร์ตจำลองเต็มรูปแบบ (Simulation Studio) — Bitkub Bot{% endblock %}
+{% block page_title %}พอร์ตจำลอง{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0" id="simStudioRoot">
+    <!-- 1. Hero Live Simulation Portfolio Summary -->
+    <section class="ios-card ios-glass p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                    <span class="ios-pill bg-info-subtle text-info fw-bold d-inline-flex align-items-center gap-1" style="font-size:0.7rem;">
+                        <span class="bt-live-dot"></span>SIMULATION • ราคาจริง Bitkub
+                    </span>
+                    <span class="text-secondary small tabular-nums" id="simUpdatedAt">กำลังโหลด...</span>
+                </div>
+                <div class="d-flex align-items-baseline gap-2 flex-wrap">
+                    <div class="fw-bold tabular-nums" id="simTotalEquity" style="font-size: clamp(1.8rem, 4.5vw, 2.6rem); line-height:1.15;">฿100,000.00</div>
+                    <span class="ios-pill fw-bold tabular-nums" id="simPnlPill" style="font-size:0.8rem;">+฿0.00 (0.00%)</span>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    <span class="ios-pill bg-body-secondary text-secondary small tabular-nums" id="simCashBadge">เงินสด: ฿0</span>
+                    <span class="ios-pill bg-body-secondary text-secondary small tabular-nums" id="simCoinsBadge">เหรียญ: ฿0</span>
+                    <span class="ios-pill bg-body-secondary text-secondary small tabular-nums d-none" id="simReservedBadge">รอแมตช์ Limit: ฿0</span>
+                </div>
+            </div>
+
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <label class="d-inline-flex align-items-center gap-1 small text-secondary mb-0 me-1" style="cursor:pointer;">
+                    <input type="checkbox" class="ios-toggle" id="simAutoPoll" checked style="transform:scale(0.82);">
+                    <span style="font-size:0.74rem;">สด 10วิ</span>
+                </label>
+                <button type="button" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold" onclick="openSimModal('deposit')">
+                    <i class="fas fa-plus-circle text-success me-1"></i>เติมเงินปลอม
+                </button>
+                <button type="button" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold" onclick="openSimModal('transfer')">
+                    <i class="fas fa-arrow-right-arrow-left text-primary me-1"></i>โอนระหว่างพอร์ต
+                </button>
+                <button type="button" class="ios-btn-secondary ios-btn-sm px-2 px-md-3 fw-semibold text-danger" onclick="openSimModal('reset')">
+                    <i class="fas fa-rotate-left me-1"></i>รีเซ็ต
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- 2. Sub-Portfolios / Vaults (แบ่งพอร์ตจำลอง Dynamic) -->
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="fas fa-layer-group text-primary me-2"></i>แบ่งพอร์ตจำลอง (Sub-Portfolios)</h6>
+                <small class="text-secondary">แยกเงินจำลองเป็นพอร์ตหลัก พอร์ตเทรด พอร์ตเก็บออม ล็อกกำไร หรือสร้างพอร์ตเพิ่มได้ทันที</small>
+            </div>
+            <button type="button" class="ios-btn-primary ios-btn-sm px-3 fw-semibold" onclick="openSimModal('createVault')">
+                <i class="fas fa-plus me-1"></i>สร้างพอร์ตใหม่
+            </button>
+        </div>
+
+        <div class="progress rounded-pill mb-3" id="simVaultBar" style="height: 10px; background: rgba(120,120,128,0.14);"></div>
+        <div class="row g-2 g-md-3" id="simVaultGrid"></div>
+    </section>
+
+    <!-- 3. Live Bitkub Trade Chart + Dynamic Order Terminal -->
+    <section class="row g-3 g-md-4 mb-4">
+        <!-- Left: Live Market Trade Chart -->
+        <div class="col-12 col-lg-7">
+            <div class="ios-card chart-card p-3 p-md-4 h-100 d-flex flex-column">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <h6 class="fw-bold mb-0"><i class="fas fa-chart-line text-primary me-2"></i><span id="simChartSym">BTC/THB</span></h6>
+                        <span class="fw-bold tabular-nums" id="simChartPrice">-</span>
+                        <span class="ios-pill tabular-nums fw-bold" id="simChartPct" style="font-size:0.72rem;">0.00%</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-1 flex-wrap" id="simChartPeriods">
+                        <button type="button" class="bt-period-pill" data-days="7" onclick="setSimChartDays(7, this)">7D</button>
+                        <button type="button" class="bt-period-pill active" data-days="30" onclick="setSimChartDays(30, this)">30D</button>
+                        <button type="button" class="bt-period-pill" data-days="90" onclick="setSimChartDays(90, this)">90D</button>
+                        <button type="button" class="bt-period-pill" data-days="365" onclick="setSimChartDays(365, this)">1Y</button>
+                        <button type="button" class="bt-period-pill" data-days="1095" onclick="setSimChartDays(1095, this)">3Y</button>
+                        <button type="button" class="bt-period-pill" data-days="1825" onclick="setSimChartDays(1825, this)">5Y</button>
+                    </div>
+                </div>
+                <div class="flex-grow-1" style="min-height: 290px; position: relative;">
+                    <canvas id="simLiveChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Dynamic Market / Limit Order Terminal -->
+        <div class="col-12 col-lg-5">
+            <div class="ios-card p-3 p-md-4 h-100">
+                <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                    <h6 class="fw-bold mb-0"><i class="fas fa-bolt text-warning me-2"></i>ส่งคำสั่งเทรดจำลอง</h6>
+                    <div class="ios-segmented flex-shrink-0" style="width:auto;" id="simOrderTypeSeg">
+                        <button type="button" class="ios-segmented-btn active px-3 py-1 text-nowrap" style="font-size:0.76rem;" onclick="setSimOrderType('market', this)">Market</button>
+                        <button type="button" class="ios-segmented-btn px-3 py-1 text-nowrap" style="font-size:0.76rem;" onclick="setSimOrderType('limit', this)">Limit</button>
+                    </div>
+                </div>
+
+                <div class="ios-segmented mb-3" id="simSideSeg">
+                    <button type="button" class="ios-segmented-btn active" onclick="setSimSide('BUY', this)"><span class="text-success fw-bold">ซื้อ (BUY)</span></button>
+                    <button type="button" class="ios-segmented-btn" onclick="setSimSide('SELL', this)"><span class="text-danger fw-bold">ขาย (SELL)</span></button>
+                </div>
+
+                <div class="d-flex flex-column gap-3">
+                    <div>
+                        <label class="form-label small fw-semibold text-secondary mb-1">คู่เหรียญ (ราคาสด Bitkub)</label>
+                        <select id="simSymbolSelect" class="form-select ios-select fw-semibold" data-coin-picker onchange="onSimSymbolChange()">
+                            {% for sym in available_symbols %}
+                            <option value="{{ sym }}" data-price="{{ symbol_prices.get(sym, 0) }}" {% if sym == 'BTC_THB' %}selected{% endif %}>{{ sym }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="form-label small fw-semibold text-secondary mb-1" id="simVaultLabel">ใช้เงินจากพอร์ตจำลอง</label>
+                        <select id="simOrderVault" class="form-select ios-select" onchange="updateSimOrderPreview()"></select>
+                    </div>
+
+                    <div id="simLimitPriceWrap" class="d-none">
+                        <div class="d-flex justify-content-between mb-1">
+                            <label class="form-label small fw-semibold text-secondary mb-0">ราคา Limit (THB)</label>
+                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" style="font-size:0.72rem;" onclick="fillLiveLimitPrice()">ใช้ราคาตลาดตอนนี้</button>
+                        </div>
+                        <input type="number" id="simLimitPrice" class="form-control ios-input tabular-nums" step="any" min="0" placeholder="ระบุราคาที่ต้องการ" oninput="updateSimOrderPreview()">
+                    </div>
+
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label small fw-semibold text-secondary mb-0" id="simAmtLabel">จำนวนเงิน (THB)</label>
+                            <span class="small text-secondary tabular-nums" id="simAvailLabel">คงเหลือ: ฿0</span>
+                        </div>
+                        <input type="number" id="simAmountInput" class="form-control ios-input tabular-nums" step="any" min="0" placeholder="เช่น 5000" oninput="updateSimOrderPreview()">
+                        <div class="d-flex gap-1 mt-2">
+                            <button type="button" class="ios-pill flex-grow-1 text-center" onclick="setSimPct(0.25)">25%</button>
+                            <button type="button" class="ios-pill flex-grow-1 text-center" onclick="setSimPct(0.50)">50%</button>
+                            <button type="button" class="ios-pill flex-grow-1 text-center" onclick="setSimPct(0.75)">75%</button>
+                            <button type="button" class="ios-pill flex-grow-1 text-center" onclick="setSimPct(1.00)">100%</button>
+                        </div>
+                    </div>
+
+                    <div class="p-2 px-3 rounded-3 d-flex justify-content-between align-items-center small" style="background: rgba(120,120,128,0.08);">
+                        <span class="text-secondary" id="simEstLabel">คาดว่าจะได้รับ (หักค่าธรรมเนียม 0.25%)</span>
+                        <span class="fw-bold tabular-nums" id="simEstValue">-</span>
+                    </div>
+
+                    <button type="button" id="simSubmitBtn" class="ios-btn-primary w-100 py-3 fw-bold" onclick="submitSimTrade()">
+                        <i class="fas fa-bolt me-1"></i>ซื้อ BTC (Market)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 4. Dynamic Workspace Tabs: Holdings | Open Orders | Trade History | Charts -->
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div class="bt-lab-tabs" id="simBottomTabs">
+                <button type="button" class="active" data-stab="holdings" onclick="switchSimTab('holdings', this)">เหรียญที่ถือ (<span id="tabHoldCnt">0</span>)</button>
+                <button type="button" data-stab="orders" onclick="switchSimTab('orders', this)">Limit ค้างอยู่ (<span id="tabOrdCnt">0</span>)</button>
+                <button type="button" data-stab="trades" onclick="switchSimTab('trades', this)">ประวัติเทรด</button>
+                <button type="button" data-stab="charts" onclick="switchSimTab('charts', this)">กราฟพอร์ตจำลอง</button>
+            </div>
+            <button type="button" class="ios-btn-secondary ios-btn-sm px-3" onclick="fetchSimState(true)">
+                <i class="fas fa-rotate me-1"></i>อัปเดตสด
+            </button>
+        </div>
+
+        <!-- Tab 1: Holdings -->
+        <div id="stab_holdings" class="table-responsive">
+            <table class="table table-hover align-middle mb-0 ios-table">
+                <thead>
+                    <tr class="small text-secondary">
+                        <th>เหรียญ</th>
+                        <th class="text-end">จำนวนถือครอง</th>
+                        <th class="text-end">ต้นทุนเฉลี่ย</th>
+                        <th class="text-end">ราคาสด Bitkub</th>
+                        <th class="text-end">มูลค่า (฿)</th>
+                        <th class="text-end">กำไร/ขาดทุน</th>
+                        <th class="text-end">จัดการ</th>
+                    </tr>
+                </thead>
+                <tbody id="simHoldingsBody"></tbody>
+            </table>
+        </div>
+
+        <!-- Tab 2: Open Limit Orders -->
+        <div id="stab_orders" class="table-responsive d-none">
+            <table class="table table-hover align-middle mb-0 ios-table">
+                <thead>
+                    <tr class="small text-secondary">
+                        <th>เวลาตั้ง</th>
+                        <th>คู่เหรียญ</th>
+                        <th>ฝั่ง</th>
+                        <th class="text-end">ราคา Limit</th>
+                        <th class="text-end">มูลค่าจอง (฿)</th>
+                        <th class="text-end">ยกเลิก</th>
+                    </tr>
+                </thead>
+                <tbody id="simOrdersBody"></tbody>
+            </table>
+        </div>
+
+        <!-- Tab 3: Trade History -->
+        <div id="stab_trades" class="table-responsive d-none" style="max-height:360px; overflow-y:auto;">
+            <table class="table table-hover align-middle mb-0 ios-table">
+                <thead>
+                    <tr class="small text-secondary">
+                        <th>เวลา</th>
+                        <th>ประเภท</th>
+                        <th>คู่เหรียญ</th>
+                        <th>ฝั่ง</th>
+                        <th class="text-end">ราคา</th>
+                        <th class="text-end">จำนวน</th>
+                        <th class="text-end">มูลค่า (฿)</th>
+                        <th>หมายเหตุ</th>
+                    </tr>
+                </thead>
+                <tbody id="simTradesBody"></tbody>
+            </table>
+        </div>
+
+        <!-- Tab 4: Portfolio Allocation & Live Equity Curve -->
+        <div id="stab_charts" class="d-none">
+            <div class="row g-3">
+                <div class="col-12 col-lg-5">
+                    <div class="p-3 rounded-4" style="background: rgba(120,120,128,0.06);">
+                        <div class="fw-bold small mb-2">สัดส่วนสินทรัพย์จำลอง (THB + เหรียญ)</div>
+                        <div style="height:240px; position:relative;"><canvas id="simAllocCanvas"></canvas></div>
+                    </div>
+                </div>
+                <div class="col-12 col-lg-7">
+                    <div class="p-3 rounded-4" style="background: rgba(120,120,128,0.06);">
+                        <div class="fw-bold small mb-2">กราฟมูลค่าพอร์ตจำลองตามเวลาจริง (THB)</div>
+                        <div style="height:240px; position:relative;"><canvas id="simEquityCanvas"></canvas></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+<!-- Dynamic Action Modal (Deposit / Transfer / Create Vault / Reset — Zero Reload) -->
+<div class="modal fade" id="simActionModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content bt-lab-content border-0 p-2">
+            <div class="modal-header border-0 pb-1">
+                <h5 class="modal-title fw-bold" id="simModalTitle">จัดการพอร์ตจำลอง</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body pt-2" id="simModalBody"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+window.SYMBOL_PRICES = {{ symbol_prices | tojson }};
+const SIM_CSRF = "{{ csrf_token() }}";
+const CHART_FONT = "'Prompt', -apple-system, BlinkMacSystemFont, sans-serif";
+
+let simState = null;
+let simSide = 'BUY';
+let simOrderType = 'market';
+let simChartDays = 30;
+let simLiveChart = null;
+let simAllocChart = null;
+let simEquityChart = null;
+let simPollTimer = null;
+
+function fmtTHB(n) {
+    const v = Number(n || 0);
+    return (v < 0 ? '-฿' : '฿') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function fmtSignedTHB(n) {
+    const v = Number(n || 0);
+    if (v > 0) return '+฿' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (v < 0) return '-฿' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return '฿0.00';
+}
+function toast(msg, type) {
+    if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast(msg, type || 'info');
+}
+function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+async function simPost(url, payload) {
+    const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': SIM_CSRF },
+        body: JSON.stringify(payload || {})
+    });
+    const data = await r.json();
+    if (!data.ok) {
+        toast(data.error || 'เกิดข้อผิดพลาด', 'danger');
+        return null;
+    }
+    if (data.message) toast(data.message, 'success');
+    applySimState(data);
+    return data;
+}
+
+async function fetchSimState(showToast) {
+    try {
+        const r = await fetch('/api/sim/state');
+        const data = await r.json();
+        if (data && data.ok) {
+            applySimState(data);
+            if (showToast) toast('อัปเดตราคาสดจาก Bitkub แล้ว', 'info');
+        }
+    } catch (e) {}
+}
+
+function applySimState(data) {
+    simState = data;
+    if (data.symbol_prices) window.SYMBOL_PRICES = Object.assign(window.SYMBOL_PRICES || {}, data.symbol_prices);
+    if (data.filled_alerts && data.filled_alerts.length) {
+        data.filled_alerts.forEach(m => toast('🎯 ' + m, 'success'));
+    }
+
+    const s = data.summary || {};
+    document.getElementById('simUpdatedAt').textContent = 'อัปเดตสด ' + (data.updated_at || '');
+    document.getElementById('simTotalEquity').textContent = fmtTHB(s.total_equity);
+
+    const pnlPill = document.getElementById('simPnlPill');
+    pnlPill.textContent = `${fmtSignedTHB(s.pnl_thb)} (${s.pnl_pct >= 0 ? '+' : ''}${Number(s.pnl_pct || 0).toFixed(2)}%)`;
+    pnlPill.className = 'ios-pill fw-bold tabular-nums ' + (s.pnl_thb >= 0 ? 'ios-badge-low' : 'ios-badge-high');
+
+    document.getElementById('simCashBadge').textContent = 'เงินสดรวม: ' + fmtTHB(s.cash_thb);
+    document.getElementById('simCoinsBadge').textContent = 'มูลค่าเหรียญ: ' + fmtTHB(s.coins_value_thb);
+    const resBadge = document.getElementById('simReservedBadge');
+    if (s.reserved_buy_thb > 0) {
+        resBadge.textContent = 'รอแมตช์ Limit: ' + fmtTHB(s.reserved_buy_thb);
+        resBadge.classList.remove('d-none');
+    } else {
+        resBadge.classList.add('d-none');
+    }
+
+    document.getElementById('tabHoldCnt').textContent = s.holdings_count || 0;
+    document.getElementById('tabOrdCnt').textContent = s.open_orders_count || 0;
+
+    renderVaults(data.vaults || [], s.cash_thb || 0);
+    renderHoldings(data.holdings || []);
+    renderOpenOrders(data.open_orders || []);
+    renderTrades(data.trades || []);
+    updateSimOrderPreview();
+
+    if (!document.getElementById('stab_charts').classList.contains('d-none')) {
+        renderPortfolioCharts();
+    }
+}
+
+function renderVaults(vaults, totalCash) {
+    // Allocation bar
+    const bar = document.getElementById('simVaultBar');
+    bar.innerHTML = vaults.map(v => {
+        const pct = totalCash > 0 ? (v.balance_thb / totalCash * 100) : 0;
+        return pct > 0 ? `<div class="progress-bar" style="width:${pct.toFixed(1)}%; background:${esc(v.color)};" title="${esc(v.name)}: ${pct.toFixed(1)}%"></div>` : '';
+    }).join('');
+
+    // Cards
+    document.getElementById('simVaultGrid').innerHTML = vaults.map(v => {
+        const pct = totalCash > 0 ? (v.balance_thb / totalCash * 100).toFixed(0) : 0;
+        return `
+        <div class="col-6 col-xl-3">
+            <div class="p-3 rounded-4 h-100 d-flex flex-column justify-content-between" style="background: rgba(120,120,128,0.07); border-top: 3px solid ${esc(v.color)};">
+                <div>
+                    <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
+                        <span class="fw-bold small text-truncate">${esc(v.name)}</span>
+                        <button type="button" class="btn btn-sm p-1 border-0 ${v.locked ? 'text-danger' : 'text-secondary'}"
+                                title="${v.locked ? 'ปลดล็อก' : 'ล็อกพอร์ต'}" onclick="toggleVaultLock('${esc(v.id)}')">
+                            <i class="fas fa-${v.locked ? 'lock' : 'lock-open'}" style="font-size:0.78rem;"></i>
+                        </button>
+                    </div>
+                    <div class="fw-bold fs-5 tabular-nums">${fmtTHB(v.balance_thb)}</div>
+                    <div class="text-secondary tabular-nums" style="font-size:0.7rem;">${pct}% ของเงินสด ${v.locked ? '• ล็อกอยู่' : ''}</div>
+                </div>
+            </div>
+        </div>`;
+    }).join('');
+
+    // Sync Vault select in Order Terminal (preserve current choice)
+    const sel = document.getElementById('simOrderVault');
+    const prev = sel.value || 'TRADING';
+    sel.innerHTML = vaults.map(v =>
+        `<option value="${esc(v.id)}" ${v.locked && simSide === 'BUY' ? 'disabled' : ''}>${esc(v.name)} — ${fmtTHB(v.balance_thb)}${v.locked ? ' 🔒' : ''}</option>`
+    ).join('');
+    if (vaults.some(v => v.id === prev)) sel.value = prev;
+}
+
+function renderHoldings(items) {
+    const tbody = document.getElementById('simHoldingsBody');
+    if (!items.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-secondary py-4 small">ยังไม่มีเหรียญในพอร์ตจำลอง — ลองซื้อเหรียญจากแถบเทรดด้านบนได้เลย!</td></tr>';
+        return;
+    }
+    tbody.innerHTML = items.map(h => {
+        const cls = h.pnl_thb >= 0 ? 'text-success' : 'text-danger';
+        return `
+        <tr class="small">
+            <td class="fw-bold"><a href="javascript:void(0)" class="text-decoration-none" onclick="pickSimCoin('${esc(h.symbol)}')">${esc(h.base)}/THB</a></td>
+            <td class="text-end tabular-nums">${Number(h.available).toFixed(6)}${h.reserved > 0 ? `<div class="text-secondary" style="font-size:0.65rem;">จอง ${Number(h.reserved).toFixed(4)}</div>` : ''}</td>
+            <td class="text-end tabular-nums text-secondary">฿${Number(h.avg_cost).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+            <td class="text-end tabular-nums fw-semibold">฿${Number(h.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+            <td class="text-end tabular-nums fw-bold">${fmtTHB(h.value_thb)}</td>
+            <td class="text-end tabular-nums fw-bold ${cls}">${fmtSignedTHB(h.pnl_thb)} <span style="font-size:0.7rem;">(${h.pnl_pct >= 0 ? '+' : ''}${h.pnl_pct}%)</span></td>
+            <td class="text-end">
+                <button type="button" class="ios-btn-secondary ios-btn-sm py-0 px-2 text-danger fw-semibold" style="font-size:0.7rem;" onclick="quickSellAll('${esc(h.symbol)}', ${h.available})">ขายทั้งหมด</button>
+            </td>
+        </tr>`;
+    }).join('');
+}
+
+function renderOpenOrders(orders) {
+    const tbody = document.getElementById('simOrdersBody');
+    if (!orders.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-4 small">ไม่มีออเดอร์ Limit ที่รอแมตช์</td></tr>';
+        return;
+    }
+    tbody.innerHTML = orders.map(o => `
+        <tr class="small">
+            <td class="text-secondary tabular-nums">${esc(o.created_at)}</td>
+            <td class="fw-bold">${esc(o.symbol)}</td>
+            <td><span class="ios-pill ${o.side === 'BUY' ? 'ios-badge-low' : 'ios-badge-high'}" style="font-size:0.64rem;">${esc(o.side)}</span></td>
+            <td class="text-end tabular-nums fw-semibold">฿${Number(o.limit_price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+            <td class="text-end tabular-nums">${fmtTHB(o.reserved_thb)}</td>
+            <td class="text-end"><button type="button" class="btn btn-outline-danger btn-sm rounded-pill py-0 px-2" style="font-size:0.7rem;" onclick="cancelSimOrder('${esc(o.id)}')">ยกเลิก</button></td>
+        </tr>
+    `).join('');
+}
+
+function renderTrades(trades) {
+    const tbody = document.getElementById('simTradesBody');
+    if (!trades.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary py-4 small">ยังไม่มีประวัติการเทรดจำลอง</td></tr>';
+        return;
+    }
+    tbody.innerHTML = trades.map(t => `
+        <tr class="small">
+            <td class="text-secondary tabular-nums text-nowrap">${esc(t.time)}</td>
+            <td><span class="ios-pill bg-info-subtle text-info" style="font-size:0.64rem;">${esc(t.label)}</span></td>
+            <td class="fw-bold">${esc(t.symbol)}</td>
+            <td><span class="ios-pill ${t.side === 'BUY' ? 'ios-badge-low' : 'ios-badge-high'}" style="font-size:0.64rem;">${esc(t.side)}</span></td>
+            <td class="text-end tabular-nums">฿${Number(t.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+            <td class="text-end tabular-nums">${Number(t.amount).toFixed(6)}</td>
+            <td class="text-end tabular-nums fw-bold">${fmtTHB(t.cost)}</td>
+            <td class="text-secondary" style="font-size:0.72rem;">${esc(t.reason)}</td>
+        </tr>
+    `).join('');
+}
+
+function setSimOrderType(type, btn) {
+    simOrderType = type;
+    document.querySelectorAll('#simOrderTypeSeg .ios-segmented-btn').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    const wrap = document.getElementById('simLimitPriceWrap');
+    wrap.classList.toggle('d-none', type !== 'limit');
+    if (type === 'limit' && !document.getElementById('simLimitPrice').value) fillLiveLimitPrice();
+    updateSimOrderPreview();
+}
+
+function setSimSide(side, btn) {
+    simSide = side;
+    document.querySelectorAll('#simSideSeg .ios-segmented-btn').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    document.getElementById('simVaultLabel').textContent = side === 'BUY' ? 'ใช้เงินจากพอร์ตจำลอง' : 'รับเงินเข้าพอร์ตจำลอง';
+    if (simState) renderVaults(simState.vaults || [], simState.summary.cash_thb || 0);
+    updateSimOrderPreview();
+}
+
+function getSelectedPrice() {
+    const sym = document.getElementById('simSymbolSelect').value || 'BTC_THB';
+    return Number((window.SYMBOL_PRICES && window.SYMBOL_PRICES[sym]) || 0);
+}
+
+function fillLiveLimitPrice() {
+    const p = getSelectedPrice();
+    if (p > 0) document.getElementById('simLimitPrice').value = p;
+    updateSimOrderPreview();
+}
+
+function getAvailableForOrder() {
+    if (!simState) return 0;
+    const sym = document.getElementById('simSymbolSelect').value || 'BTC_THB';
+    const base = sym.split('_')[0];
+    if (simSide === 'BUY') {
+        const vid = document.getElementById('simOrderVault').value;
+        const v = (simState.vaults || []).find(x => x.id === vid);
+        return v ? Number(v.balance_thb || 0) : 0;
+    }
+    const h = (simState.holdings || []).find(x => x.base === base);
+    return h ? Number(h.available || 0) : 0;
+}
+
+function setSimPct(pct) {
+    const avail = getAvailableForOrder();
+    const val = simSide === 'BUY'
+        ? Math.floor(avail * pct * 100) / 100
+        : Math.floor(avail * pct * 1e6) / 1e6;
+    document.getElementById('simAmountInput').value = val > 0 ? val : '';
+    updateSimOrderPreview();
+}
+
+function updateSimOrderPreview() {
+    const sym = document.getElementById('simSymbolSelect').value || 'BTC_THB';
+    const base = sym.split('_')[0];
+    const avail = getAvailableForOrder();
+    const liveP = getSelectedPrice();
+    const effP = (simOrderType === 'limit' && Number(document.getElementById('simLimitPrice').value) > 0)
+        ? Number(document.getElementById('simLimitPrice').value) : liveP;
+    const amt = Number(document.getElementById('simAmountInput').value || 0);
+
+    document.getElementById('simAmtLabel').textContent = simSide === 'BUY' ? 'จำนวนเงิน (THB)' : `จำนวนเหรียญ (${base})`;
+    document.getElementById('simAvailLabel').textContent = simSide === 'BUY'
+        ? 'คงเหลือ: ' + fmtTHB(avail)
+        : `คงเหลือ: ${avail.toFixed(6)} ${base}`;
+
+    if (amt > 0 && effP > 0) {
+        if (simSide === 'BUY') {
+            const qty = (amt * 0.9975) / effP;
+            document.getElementById('simEstValue').textContent = `${qty.toFixed(6)} ${base}`;
+        } else {
+            const net = (amt * effP) * 0.9975;
+            document.getElementById('simEstValue').textContent = fmtTHB(net);
+        }
+    } else {
+        document.getElementById('simEstValue').textContent = '-';
+    }
+
+    const btn = document.getElementById('simSubmitBtn');
+    const typeLabel = simOrderType === 'limit' ? 'Limit' : 'Market';
+    btn.innerHTML = `<i class="fas fa-bolt me-1"></i>${simSide === 'BUY' ? 'ซื้อ' : 'ขาย'} ${base} (${typeLabel})`;
+    btn.className = (simSide === 'BUY' ? 'ios-btn-primary' : 'ios-btn-danger') + ' w-100 py-3 fw-bold';
+}
+
+async function submitSimTrade() {
+    const sym = document.getElementById('simSymbolSelect').value || 'BTC_THB';
+    const amt = Number(document.getElementById('simAmountInput').value || 0);
+    const limitP = Number(document.getElementById('simLimitPrice').value || 0);
+    const vaultId = document.getElementById('simOrderVault').value || 'TRADING';
+    const btn = document.getElementById('simSubmitBtn');
+    btn.disabled = true;
+    const res = await simPost('/api/sim/trade', {
+        symbol: sym, side: simSide, order_type: simOrderType,
+        amount: amt, limit_price: limitP, vault_id: vaultId
+    });
+    btn.disabled = false;
+    if (res) {
+        document.getElementById('simAmountInput').value = '';
+        updateSimOrderPreview();
+        loadSimChart(sym);
+    }
+}
+
+async function quickSellAll(symbol, qty) {
+    if (!qty || qty <= 0) return;
+    await simPost('/api/sim/trade', {
+        symbol: symbol, side: 'SELL', order_type: 'market',
+        amount: qty, vault_id: 'TRADING'
+    });
+    loadSimChart(symbol);
+}
+
+async function cancelSimOrder(orderId) {
+    await simPost(`/api/sim/order/${encodeURIComponent(orderId)}/cancel`, {});
+}
+
+async function toggleVaultLock(vaultId) {
+    await simPost('/api/sim/vault/toggle-lock', { vault_id: vaultId });
+}
+
+function pickSimCoin(symbol) {
+    const sel = document.getElementById('simSymbolSelect');
+    sel.value = symbol;
+    if (window.CoinPicker && window.CoinPicker.refresh) window.CoinPicker.refresh(sel);
+    onSimSymbolChange();
+}
+
+function onSimSymbolChange() {
+    const sym = document.getElementById('simSymbolSelect').value || 'BTC_THB';
+    if (simOrderType === 'limit') fillLiveLimitPrice();
+    updateSimOrderPreview();
+    loadSimChart(sym);
+}
+
+function switchSimTab(tab, btn) {
+    document.querySelectorAll('#simBottomTabs button').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    ['holdings', 'orders', 'trades', 'charts'].forEach(t => {
+        document.getElementById('stab_' + t).classList.toggle('d-none', t !== tab);
+    });
+    if (tab === 'charts') renderPortfolioCharts();
+}
+
+function setSimChartDays(days, btn) {
+    simChartDays = days;
+    document.querySelectorAll('#simChartPeriods .bt-period-pill').forEach(b => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    loadSimChart(document.getElementById('simSymbolSelect').value || 'BTC_THB');
+}
+
+function loadSimChart(sym) {
+    const symbol = sym || 'BTC_THB';
+    fetch(`/api/market/ohlc?symbol=${encodeURIComponent(symbol)}&days=${simChartDays}`)
+        .then(r => r.json())
+        .then(data => {
+            if (!data || !data.ok) return;
+            document.getElementById('simChartSym').textContent = data.symbol.replace('_THB', '/THB');
+            document.getElementById('simChartPrice').textContent = '฿' + Number(data.last_price || 0).toLocaleString('en-US',{maximumFractionDigits:2});
+            const pctEl = document.getElementById('simChartPct');
+            const pct = Number(data.pct_change || 0);
+            pctEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
+            pctEl.className = 'ios-pill tabular-nums fw-bold ' + (pct >= 0 ? 'ios-badge-low' : 'ios-badge-high');
+
+            if (simLiveChart) { simLiveChart.destroy(); simLiveChart = null; }
+            const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            const textColor = dark ? '#F5F5F7' : '#1C1C1E';
+            const mutedColor = dark ? '#8E8E93' : '#6E6E73';
+            const gridColor = dark ? 'rgba(255,255,255,0.08)' : 'rgba(60,60,67,0.09)';
+            const lineColor = pct >= 0 ? '#34C759' : '#FF3B30';
+            const ctx = document.getElementById('simLiveChart').getContext('2d');
+            const grad = ctx.createLinearGradient(0, 0, 0, 270);
+            grad.addColorStop(0, pct >= 0 ? 'rgba(52,199,89,0.25)' : 'rgba(255,59,48,0.22)');
+            grad.addColorStop(1, 'rgba(52,199,89,0)');
+
+            simLiveChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: data.labels,
+                    datasets: [
+                        { label: 'ราคา (THB)', data: data.prices, borderColor: lineColor, backgroundColor: grad, fill: true, borderWidth: 2.3, tension: 0.25, pointRadius: 0, datalabels: { display: false } },
+                        { label: 'EMA 20', data: data.ema20, borderColor: '#007AFF', borderWidth: 1.4, fill: false, tension: 0.25, pointRadius: 0, datalabels: { display: false } },
+                        { label: 'EMA 50', data: data.ema50, borderColor: '#FF9500', borderDash: [4, 4], borderWidth: 1.4, fill: false, tension: 0.25, pointRadius: 0, datalabels: { display: false } },
+                        { label: 'BUY', data: data.buy_markers, borderColor: '#34C759', backgroundColor: '#34C759', pointStyle: 'triangle', pointRadius: 7, showLine: false, datalabels: { display: false } },
+                        { label: 'SELL', data: data.sell_markers, borderColor: '#FF3B30', backgroundColor: '#FF3B30', pointStyle: 'rectRot', pointRadius: 6, showLine: false, datalabels: { display: false } }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: { position: 'top', labels: { color: textColor, font: { family: CHART_FONT, size: 11 }, usePointStyle: true, boxWidth: 10 } } },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: mutedColor, maxTicksLimit: 7, font: { size: 10, family: CHART_FONT } } },
+                        y: { grid: { color: gridColor }, ticks: { color: mutedColor, font: { size: 10, family: CHART_FONT }, callback: v => '฿' + Number(v).toLocaleString() } }
+                    }
+                }
+            });
+        }).catch(() => {});
+}
+
+function renderPortfolioCharts() {
+    if (!simState || typeof Chart === 'undefined') return;
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const textColor = dark ? '#F5F5F7' : '#1C1C1E';
+    const mutedColor = dark ? '#8E8E93' : '#6E6E73';
+    const gridColor = dark ? 'rgba(255,255,255,0.08)' : 'rgba(60,60,67,0.09)';
+
+    // 1. Allocation Donut
+    if (simAllocChart) { simAllocChart.destroy(); simAllocChart = null; }
+    const aLabels = ['เงินสด THB'];
+    const aData = [simState.summary.cash_thb + simState.summary.reserved_buy_thb];
+    (simState.holdings || []).forEach(h => { aLabels.push(h.base); aData.push(h.value_thb); });
+    const palette = ['#007AFF','#34C759','#FF9500','#AF52DE','#5AC8FA','#FF2D55','#FFCC00'];
+    simAllocChart = new Chart(document.getElementById('simAllocCanvas').getContext('2d'), {
+        type: 'doughnut',
+        data: { labels: aLabels, datasets: [{ data: aData, backgroundColor: palette, borderWidth: 2, borderColor: dark ? '#1C1C1E' : '#FFFFFF' }] },
+        options: {
+            responsive: true, maintainAspectRatio: false, cutout: '64%',
+            plugins: { legend: { position: 'right', labels: { color: textColor, font: { family: CHART_FONT, size: 11 } } } }
+        }
+    });
+
+    // 2. Equity Curve
+    if (simEquityChart) { simEquityChart.destroy(); simEquityChart = null; }
+    const hist = simState.equity_history || [];
+    simEquityChart = new Chart(document.getElementById('simEquityCanvas').getContext('2d'), {
+        type: 'line',
+        data: {
+            labels: hist.map(x => x.label),
+            datasets: [{ label: 'มูลค่าพอร์ตจำลอง (THB)', data: hist.map(x => x.val), borderColor: '#007AFF', backgroundColor: 'rgba(0,122,255,0.16)', fill: true, tension: 0.3, borderWidth: 2.3 }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { grid: { display: false }, ticks: { color: mutedColor, font: { family: CHART_FONT, size: 10 } } },
+                y: { grid: { color: gridColor }, ticks: { color: mutedColor, font: { family: CHART_FONT, size: 10 }, callback: v => '฿' + Number(v).toLocaleString() } }
+            }
+        }
+    });
+}
+
+function openSimModal(mode) {
+    const title = document.getElementById('simModalTitle');
+    const body = document.getElementById('simModalBody');
+    const vaults = (simState && simState.vaults) || [];
+    const vOpts = vaults.map(v => `<option value="${esc(v.id)}">${esc(v.name)} (${fmtTHB(v.balance_thb)})</option>`).join('');
+
+    if (mode === 'deposit') {
+        title.textContent = 'เติมเงินจำลอง (Virtual THB)';
+        body.innerHTML = `
+            <div class="mb-3"><label class="form-label small text-secondary">เข้าพอร์ต</label><select id="mDepVault" class="form-select ios-select">${vOpts}</select></div>
+            <div class="mb-3"><label class="form-label small text-secondary">จำนวนเงินปลอม (THB)</label>
+                <input type="number" id="mDepAmt" class="form-control ios-input tabular-nums" value="50000" min="100">
+                <div class="d-flex gap-1 mt-2">
+                    <button type="button" class="ios-pill" onclick="document.getElementById('mDepAmt').value=10000">+฿10,000</button>
+                    <button type="button" class="ios-pill" onclick="document.getElementById('mDepAmt').value=50000">+฿50,000</button>
+                    <button type="button" class="ios-pill" onclick="document.getElementById('mDepAmt').value=100000">+฿100,000</button>
+                    <button type="button" class="ios-pill" onclick="document.getElementById('mDepAmt').value=500000">+฿500,000</button>
+                </div>
+            </div>
+            <button type="button" class="ios-btn-primary w-100 py-2 fw-bold" onclick="confirmSimDeposit()">ยืนยันเติมเงินจำลอง</button>`;
+    } else if (mode === 'transfer') {
+        title.textContent = 'โอนเงินระหว่างพอร์ตจำลอง';
+        body.innerHTML = `
+            <div class="mb-2"><label class="form-label small text-secondary">จากพอร์ต</label><select id="mTrFrom" class="form-select ios-select">${vOpts}</select></div>
+            <div class="mb-2"><label class="form-label small text-secondary">ไปพอร์ต</label><select id="mTrTo" class="form-select ios-select">${vOpts}</select></div>
+            <div class="mb-3"><label class="form-label small text-secondary">จำนวนเงิน (THB)</label><input type="number" id="mTrAmt" class="form-control ios-input tabular-nums" value="10000" min="1"></div>
+            <button type="button" class="ios-btn-primary w-100 py-2 fw-bold" onclick="confirmSimTransfer()">ยืนยันโอนเงิน</button>`;
+        if (vaults.length > 1) setTimeout(() => { document.getElementById('mTrTo').value = vaults[1].id; }, 10);
+    } else if (mode === 'createVault') {
+        title.textContent = 'สร้างพอร์ตจำลองใหม่';
+        body.innerHTML = `
+            <div class="mb-2"><label class="form-label small text-secondary">ชื่อพอร์ต</label><input type="text" id="mCvName" class="form-control ios-input" placeholder="เช่น กองทุน BTC ระยะยาว"></div>
+            <div class="row g-2 mb-3">
+                <div class="col-7"><label class="form-label small text-secondary">เงินตั้งต้น (THB)</label><input type="number" id="mCvAmt" class="form-control ios-input tabular-nums" value="20000" min="0"></div>
+                <div class="col-5"><label class="form-label small text-secondary">สี</label><select id="mCvColor" class="form-select ios-select"><option value="#AF52DE">ม่วง</option><option value="#00C7BE">เขียวมิ้นท์</option><option value="#FF2D55">ชมพู</option><option value="#007AFF">น้ำเงิน</option></select></div>
+            </div>
+            <button type="button" class="ios-btn-primary w-100 py-2 fw-bold" onclick="confirmCreateVault()">สร้างพอร์ตใหม่</button>`;
+    } else if (mode === 'reset') {
+        title.textContent = 'รีเซ็ตพอร์ตจำลองเริ่มต้นใหม่';
+        body.innerHTML = `
+            <p class="small text-secondary">ล้างเหรียญและออเดอร์จำลองทั้งหมด แล้วเริ่มต้นใหม่ด้วยเงินปลอมตามยอดที่เลือก</p>
+            <div class="mb-3"><label class="form-label small text-secondary">เงินเริ่มต้นใหม่ (THB)</label>
+                <input type="number" id="mResetAmt" class="form-control ios-input tabular-nums" value="100000" min="1000">
+                <div class="d-flex gap-1 mt-2">
+                    <button type="button" class="ios-pill" onclick="document.getElementById('mResetAmt').value=50000">฿50,000</button>
+                    <button type="button" class="ios-pill" onclick="document.getElementById('mResetAmt').value=100000">฿100,000</button>
+                    <button type="button" class="ios-pill" onclick="document.getElementById('mResetAmt').value=500000">฿500,000</button>
+                    <button type="button" class="ios-pill" onclick="document.getElementById('mResetAmt').value=1000000">฿1,000,000</button>
+                </div>
+            </div>
+            <button type="button" class="ios-btn-danger w-100 py-2 fw-bold" onclick="confirmSimReset()">ยืนยันรีเซ็ตพอร์ตจำลอง</button>`;
+    }
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('simActionModal')).show();
+}
+
+function closeSimModal() {
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('simActionModal')).hide();
+}
+async function confirmSimDeposit() {
+    if (await simPost('/api/sim/deposit', { vault_id: document.getElementById('mDepVault').value, amount: document.getElementById('mDepAmt').value })) closeSimModal();
+}
+async function confirmSimTransfer() {
+    if (await simPost('/api/sim/vault/transfer', { from_id: document.getElementById('mTrFrom').value, to_id: document.getElementById('mTrTo').value, amount: document.getElementById('mTrAmt').value })) closeSimModal();
+}
+async function confirmCreateVault() {
+    if (await simPost('/api/sim/vault/create', { name: document.getElementById('mCvName').value, initial_thb: document.getElementById('mCvAmt').value, color: document.getElementById('mCvColor').value })) closeSimModal();
+}
+async function confirmSimReset() {
+    if (await simPost('/api/sim/reset', { initial_capital: document.getElementById('mResetAmt').value })) closeSimModal();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    fetchSimState(false);
+    loadSimChart('BTC_THB');
+    simPollTimer = setInterval(() => {
+        if (document.getElementById('simAutoPoll').checked && !document.hidden) fetchSimState(false);
+    }, 10000);
+});
+window.addEventListener('themechange', () => {
+    loadSimChart(document.getElementById('simSymbolSelect').value || 'BTC_THB');
+    if (!document.getElementById('stab_charts').classList.contains('d-none')) renderPortfolioCharts();
+});
+</script>
+{% endblock %}

@@ -1,0 +1,85 @@
+<div class="d-flex flex-column gap-1 small">
+    {% if s.strategy_type == 'DCA' %}
+        <div><i class="fas fa-baht-sign me-1 text-primary"></i><strong>฿{{ "{:,.0f}".format(s.dca_amount or 0) }}</strong> • {{ (s.dca_interval or 'daily')|capitalize }} เวลา {{ s.dca_time or '09:00' }}</div>
+        <div class="text-secondary">เพิ่มน้ำหนัก 1.25x อัตโนมัติเมื่อ RSI &lt; 35</div>
+
+    {% elif s.strategy_type == 'REBALANCE' %}
+        {% set basket = basket_map.get(s.id, []) if basket_map is defined else [] %}
+        {% if basket %}
+            <div class="d-flex align-items-center gap-1 mb-1">
+                <span class="ios-pill bg-primary-subtle text-primary" style="font-size: 0.68rem;">
+                    <i class="fas fa-chart-pie me-1"></i>กองทุน {{ basket|length }} เหรียญ
+                </span>
+                <span class="text-secondary" style="font-size: 0.72rem;">±{{ s.rebalance_threshold or 5 }}%</span>
+            </div>
+            <div class="d-flex flex-wrap gap-1">
+                {% set b_colors = ['#007AFF', '#34C759', '#FF9500', '#AF52DE', '#FF2D55', '#5AC8FA'] %}
+                {% for leg in basket %}
+                <span class="ios-pill bg-body-secondary tabular-nums" style="font-size: 0.7rem;">
+                    <span style="width:7px;height:7px;border-radius:50%;background:{{ b_colors[loop.index0 % b_colors|length] }};display:inline-block;margin-right:4px;"></span>
+                    <strong>{{ leg.symbol.replace('_THB', '') }}</strong> {{ "{:g}".format(leg.target_pct) }}%
+                </span>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div>
+                เป้าหมาย: <strong>{{ s.target_percent or 0 }}%</strong>
+                (±{{ s.rebalance_threshold or 0 }}{{ ' THB' if s.rebalance_mode == 'amount' else '%' }})
+            </div>
+        {% endif %}
+        {% if s.budget %}
+        <div class="text-success"><i class="fas fa-wallet me-1"></i>งบประมาณ: ฿{{ "{:,.0f}".format(s.budget) }}</div>
+        {% endif %}
+
+    {% elif s.strategy_type == 'VALUE_AVG' %}
+        <div><i class="fas fa-layer-group me-1 text-primary"></i>ฐานซื้อ: <strong>฿{{ "{:,.0f}".format(s.dca_amount or 0) }}</strong> • TF {{ s.timeframe or '1D' }}</div>
+        <div class="text-secondary">EMA({{ s.period_1 or 50 }}) • พักซื้อเมื่อสูงกว่า +{{ s.buy_threshold or 10 }}%</div>
+
+    {% elif s.strategy_type == 'GRID' %}
+        <div><i class="fas fa-grip me-1 text-warning"></i>กรอบราคา: <strong>฿{{ "{:,.2f}".format(s.grid_lower or 0) }} – ฿{{ "{:,.2f}".format(s.grid_upper or 0) }}</strong></div>
+        <div class="text-secondary">{{ s.grid_levels or 5 }} ชั้น • ฿{{ "{:,.0f}".format(s.dca_amount or 0) }}/ไม้</div>
+
+    {% elif s.strategy_type in ('RSI', 'RSI_SCALP') %}
+        <div>TF: <strong>{{ s.timeframe or '60' }}</strong> • ขนาดไม้: <strong>฿{{ "{:,.0f}".format(s.dca_amount or 0) }}</strong></div>
+        <div class="text-secondary">RSI({{ s.period_1 or 14 }}) &lt; {{ s.buy_threshold or 30 }} / &gt; {{ s.sell_threshold or 70 }} • EMA({{ s.period_2 or 50 }})</div>
+
+    {% elif s.strategy_type in ('TREND_EMA', 'EMA_CROSS') %}
+        <div>TF: <strong>{{ s.timeframe or '240' }}</strong> • ขนาดไม้: <strong>฿{{ "{:,.0f}".format(s.dca_amount or 0) }}</strong></div>
+        <div class="text-secondary">EMA({{ s.period_1 or 20 }}) × EMA({{ s.period_2 or 50 }}) ตัดขึ้น/ลง</div>
+
+    {% elif s.strategy_type in ('BREAKOUT', 'BB') %}
+        <div>TF: <strong>{{ s.timeframe or '15' }}</strong> • ขนาดไม้: <strong>฿{{ "{:,.0f}".format(s.dca_amount or 0) }}</strong></div>
+        <div class="text-secondary">Bollinger({{ s.period_1 or 20 }}, {{ s.buy_threshold or 2.0 }}σ) Breakout</div>
+
+    {% elif s.strategy_type == 'MOMENTUM' %}
+        <div>TF: <strong>{{ s.timeframe or '15' }}</strong> • ขนาดไม้: <strong>฿{{ "{:,.0f}".format(s.dca_amount or 0) }}</strong></div>
+        <div class="text-secondary">EMA({{ s.period_1 or 9 }}/{{ s.period_2 or 21 }}) + RSI({{ s.period_3 or 7 }})</div>
+
+    {% elif s.strategy_type == 'LLM_AI' %}
+        <div><i class="fas fa-brain me-1 text-primary"></i>ขนาดไม้: <strong>฿{{ "{:,.0f}".format(s.dca_amount or 0) }}</strong> • ความมั่นใจ ≥ <strong>{{ "{:,.0f}".format(s.ai_confidence_min or 70) }}%</strong></div>
+        <div class="text-secondary" style="font-size: 0.72rem;">Model: {{ s.ai_model or 'openai/gpt-oss-120b' }}</div>
+        {% if s.last_ai_reason %}
+        <div class="text-primary mt-1" style="font-size: 0.72rem; line-height: 1.35;">🤖 {{ s.last_ai_reason[:140] }}{{ '…' if s.last_ai_reason|length > 140 else '' }}</div>
+        {% endif %}
+
+    {% elif s.strategy_type == 'CDC_ACTION_ZONE' %}
+        <div>TF: <strong>{{ s.timeframe or '1D' }}</strong> • ซื้อ: <strong>{{ "฿{:,.0f}".format(s.dca_amount) if s.dca_amount and s.dca_amount > 0 else "All In" }}</strong></div>
+
+    {% else %}
+        <div>TF: <strong>{{ s.timeframe or '60' }}</strong> • ขนาดไม้: <strong>฿{{ "{:,.0f}".format(s.dca_amount or 0) }}</strong></div>
+        <div class="text-secondary">MACD({{ s.period_1 or 12 }}, {{ s.period_2 or 26 }}, {{ s.period_3 or 9 }})</div>
+    {% endif %}
+
+    {% set sl = s.stop_loss_pct or 0 %}
+    {% set tp = s.take_profit_pct or 0 %}
+    {% set tr = s.trailing_stop_pct or 0 %}
+    {% set cd = s.cooldown_minutes if s.cooldown_minutes is not none else 15 %}
+    {% if sl > 0 or tp > 0 or tr > 0 or cd %}
+    <div class="d-flex flex-wrap gap-1 mt-1">
+        {% if sl > 0 %}<span class="ios-pill bg-danger-subtle text-danger" style="font-size: 0.7rem;">SL {{ sl }}%</span>{% endif %}
+        {% if tp > 0 %}<span class="ios-pill bg-success-subtle text-success" style="font-size: 0.7rem;">TP {{ tp }}%</span>{% endif %}
+        {% if tr > 0 %}<span class="ios-pill bg-warning-subtle text-warning" style="font-size: 0.7rem;">Trail {{ tr }}%</span>{% endif %}
+        <span class="ios-pill bg-body-secondary text-secondary" style="font-size: 0.7rem;">CD {{ cd }}m</span>
+    </div>
+    {% endif %}
+</div>

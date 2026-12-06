@@ -1,0 +1,869 @@
+{% extends "base.html" %}
+{% block title %}แดชบอร์ด — Bitkub Bot{% endblock %}
+{% block page_title %}<span data-i18n="dash.title">แดชบอร์ด</span>{% endblock %}
+
+{% block content %}
+<div class="dashboard-shell mx-auto" style="max-width: 1440px;">
+
+    {% if api_warning %}
+    <div class="ios-card ios-glass p-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2 border-warning-subtle" role="alert">
+        <div class="d-flex align-items-center gap-2 min-w-0">
+            <div class="ios-icon-badge bg-warning-subtle text-warning"><i class="fas fa-exclamation-triangle"></i></div>
+            <div class="small fw-medium">{{ api_warning }}</div>
+        </div>
+        {% if not current_user.bitkub_api_key %}
+        <a href="{{ url_for('main.settings') }}" class="ios-btn-primary ios-btn-sm text-nowrap text-decoration-none px-3 py-1" data-i18n="nav.settings">ตั้งค่า API</a>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- 1. Portfolio Summary Hero (Live + Simulation ฿100k Switch) -->
+    <section class="ios-card ios-glass p-3 p-md-4 mb-4 hero-portfolio-card">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="ios-section-title mb-0" data-i18n="dash.total_balance">มูลค่าพอร์ต</span>
+                {% if api_connected %}
+                <span class="ios-pill ios-badge-low"><span class="status-dot bg-success me-1"></span><span data-i18n="dash.live_connected">สด</span></span>
+                {% else %}
+                <span class="ios-pill ios-badge-medium"><span class="status-dot bg-warning me-1"></span><span data-i18n="dash.api_offline">ออฟไลน์</span></span>
+                {% endif %}
+                <span class="ios-pill bg-primary-subtle text-primary"><i class="fas fa-robot me-1"></i>{{ active_bots_count }}</span>
+            </div>
+
+            <div class="ios-segmented flex-shrink-0" style="width: auto; max-width: 100%;" id="walletViewSeg">
+                <button type="button" class="ios-segmented-btn active text-nowrap px-3 py-1" style="flex: 0 1 auto;" onclick="switchWalletHero('live', this)">
+                    พอร์ตจริง
+                </button>
+                <button type="button" class="ios-segmented-btn text-nowrap px-3 py-1" style="flex: 0 1 auto;" onclick="switchWalletHero('paper', this)">
+                    <i class="fas fa-flask text-info me-1"></i><span data-i18n="sim.tab">จำลอง ฿100k</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Live Wallet View -->
+        <div id="heroWalletLive" class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+            <div>
+                <div class="hero-balance tabular-nums fw-bold mb-1">฿{{ "{:,.2f}".format(total_balance) }}</div>
+                <div class="text-secondary small">
+                    {{ assets|length }} <span data-i18n="dash.assets_held">สินทรัพย์</span> • Bitkub Spot
+                    <span class="ms-2 text-info fw-semibold">
+                        <i class="fas fa-flask me-1"></i>จำลอง: ฿{{ "{:,.0f}".format(paper_wallet.total_value_thb) }}
+                        ({{ '+' if paper_wallet.pnl_pct >= 0 else '' }}{{ "{:,.2f}".format(paper_wallet.pnl_pct) }}%)
+                    </span>
+                </div>
+            </div>
+
+            <div class="kpi-grid pnl-pills-grid">
+                {% set pnl_items = [('24H', pnls['day']), ('7D', pnls['week']), ('30D', pnls['month']), ('ALL', pnls['year'])] %}
+                {% for label, p in pnl_items %}
+                {% set is_pos = p['change'] >= 0 %}
+                <div class="pnl-pill-card">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="text-secondary fw-semibold" style="font-size: 0.7rem;">{{ label }}</span>
+                        <i class="fas fa-arrow-{{ 'trend-up text-success' if is_pos else 'trend-down text-danger' }}" style="font-size: 0.68rem;"></i>
+                    </div>
+                    <div class="fw-bold tabular-nums {{ 'pnl-positive text-success' if is_pos else 'pnl-negative text-danger' }}" style="font-size: 0.98rem;">
+                        {{ '+' if is_pos else '' }}{{ "{:,.2f}".format(p['percent']) }}%
+                    </div>
+                    <div class="text-secondary tabular-nums" style="font-size: 0.72rem;">
+                        {{ '+' if is_pos else '' }}฿{{ "{:,.0f}".format(p['change']) }}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Paper Simulation Wallet View -->
+        <div id="heroWalletPaper" class="d-none">
+            <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+                <div>
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <span class="ios-pill bg-info-subtle text-info small fw-semibold"><i class="fas fa-flask me-1"></i><span data-i18n="sim.title">พอร์ตจำลองเสมือนจริง</span></span>
+                        <span class="small fw-bold tabular-nums {{ 'text-success' if paper_wallet.pnl_thb >= 0 else 'text-danger' }}">
+                            {{ '+' if paper_wallet.pnl_thb >= 0 else '' }}฿{{ "{:,.2f}".format(paper_wallet.pnl_thb) }}
+                            ({{ '+' if paper_wallet.pnl_pct >= 0 else '' }}{{ "{:,.2f}".format(paper_wallet.pnl_pct) }}%)
+                        </span>
+                    </div>
+                    <div class="hero-balance tabular-nums fw-bold mb-1">฿{{ "{:,.2f}".format(paper_wallet.total_value_thb) }}</div>
+                    <div class="text-secondary small tabular-nums">
+                        เงินสดคงเหลือ: <strong>฿{{ "{:,.2f}".format(paper_wallet.thb) }}</strong> • ทุนเริ่มต้น: ฿{{ "{:,.0f}".format(paper_wallet.initial_thb) }}
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    {% for sym, h in paper_wallet.holdings.items() %}
+                    <span class="ios-pill bg-body-secondary small tabular-nums">
+                        <strong>{{ sym }}</strong> {{ "{:,.4f}".format(h.amount) }} (฿{{ "{:,.0f}".format(h.value_thb) }})
+                    </span>
+                    {% endfor %}
+                    <a href="{{ url_for('simulation.simulation_page') }}" class="ios-btn-primary ios-btn-sm px-3 py-2 fw-semibold text-decoration-none">
+                        <i class="fas fa-flask me-1"></i>เปิด Sim Studio เต็มรูปแบบ
+                    </a>
+                    <form method="POST" action="{{ url_for('main.reset_paper') }}" class="m-0" onsubmit="return confirm('รีเซ็ตพอร์ตจำลองกลับเป็น ฿100,000 ใช่หรือไม่?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold">
+                            <i class="fas fa-rotate-left me-1"></i><span data-i18n="sim.reset">รีเซ็ต ฿100,000</span>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 1.5 Multi-Wallet Vault Strip -->
+    {% if wallet_summary is defined and wallet_summary.wallet_cards %}
+    <section class="ios-card p-3 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <div class="fw-bold small"><i class="fas fa-vault text-primary me-2"></i>กระเป๋าจัดสรรเงินทุน (Multi-Wallet Vaults)</div>
+            <a href="{{ url_for('main.wallets_page') }}" class="ios-pill bg-primary-subtle text-primary text-decoration-none fw-semibold" style="font-size:0.72rem;">
+                โอนย้าย / จัดการกระเป๋า <i class="fas fa-chevron-right ms-1" style="font-size:0.6rem;"></i>
+            </a>
+        </div>
+        <div class="row g-2">
+            {% for card in wallet_summary.wallet_cards[:4] %}
+            {% set w = card.wallet %}
+            <div class="col-6 col-md-3">
+                <a href="{{ url_for('main.wallets_page') }}" class="d-block p-2 px-3 rounded-3 text-decoration-none h-100"
+                   style="background: rgba(120,120,128,0.07); border-left: 3px solid {{ w.color }};">
+                    <div class="d-flex justify-content-between align-items-center gap-1">
+                        <span class="text-secondary text-truncate" style="font-size:0.7rem;">{{ w.name }}</span>
+                        {% if w.is_locked %}<i class="fas fa-lock text-danger" style="font-size:0.65rem;" title="ล็อกอยู่"></i>{% endif %}
+                    </div>
+                    <div class="fw-bold tabular-nums text-body" style="font-size:0.95rem;">฿{{ "{:,.0f}".format(card.balance_thb) }}</div>
+                </a>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    <!-- 2. Per-Bot PnL Overview Grid -->
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="fas fa-chart-column text-primary me-2"></i><span data-i18n="pnl.section_title">กำไร/ขาดทุนรายบอท (Per-Bot PnL)</span></h6>
+                <small class="text-secondary" data-i18n="pnl.section_sub">ติดตามผลตอบแทน Win Rate และจำนวนเทรดของบอททุกตัว</small>
+            </div>
+            <div class="d-flex flex-wrap gap-2 small">
+                {% set tot_pnl = bot_pnl.totals.total_pnl_thb if bot_pnl.totals else 0 %}
+                {% set tot_pct = bot_pnl.totals.total_pnl_pct if bot_pnl.totals else 0 %}
+                <span class="ios-pill {{ 'ios-badge-low' if tot_pnl >= 0 else 'ios-badge-high' }} tabular-nums fw-bold">
+                    รวม: {{ '+' if tot_pnl >= 0 else '' }}฿{{ "{:,.0f}".format(tot_pnl) }} ({{ '+' if tot_pct >= 0 else '' }}{{ "{:,.1f}".format(tot_pct) }}%)
+                </span>
+                <a href="{{ url_for('main.bot_control') }}" class="ios-pill bg-primary-subtle text-primary text-decoration-none fw-semibold">
+                    จัดการบอท <i class="fas fa-chevron-right ms-1" style="font-size: 0.65rem;"></i>
+                </a>
+            </div>
+        </div>
+
+        {% if settings %}
+        <div class="row g-2 g-md-3">
+            {% for s in settings %}
+            {% set bp = bot_pnl.per_bot.get(s.id, {}) if bot_pnl.per_bot else {} %}
+            {% set p_thb = bp.get('pnl_thb', 0.0) %}
+            {% set p_pct = bp.get('pnl_pct', 0.0) %}
+            {% set wr = bp.get('win_rate', 0.0) %}
+            {% set tc = bp.get('trades_count', 0) %}
+            <div class="col-12 col-sm-6 col-xl-4">
+                <div class="bot-pnl-card p-3 rounded-4 h-100">
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2 min-w-0">
+                            <span class="status-dot {{ 'bg-success' if s.is_active else 'bg-secondary' }}"></span>
+                            <span class="fw-bold small text-truncate">{{ s.symbol }}</span>
+                            <span class="ios-pill bg-body-secondary" style="font-size: 0.66rem;">{{ s.strategy_type }}</span>
+                        </div>
+                        <span class="ios-pill {{ 'bg-info-subtle text-info' if s.paper_mode else 'bg-primary-subtle text-primary' }}" style="font-size: 0.64rem;">
+                            {{ 'SIM' if s.paper_mode else 'LIVE' }}
+                        </span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-baseline mb-2">
+                        <div class="fw-bold tabular-nums {{ 'pnl-positive text-success' if p_thb > 0 else ('pnl-negative text-danger' if p_thb < 0 else 'pnl-neutral text-secondary') }}">
+                            {{ '+' if p_thb > 0 else '' }}฿{{ "{:,.2f}".format(p_thb) }}
+                            <span class="small fw-semibold">({{ '+' if p_pct > 0 else '' }}{{ "{:,.1f}".format(p_pct) }}%)</span>
+                        </div>
+                        <div class="text-secondary tabular-nums" style="font-size: 0.72rem;">
+                            Win {{ "{:,.0f}".format(wr) }}% • {{ tc }} เทรด
+                        </div>
+                    </div>
+                    <div class="d-flex gap-1 pt-2 border-top border-secondary-subtle">
+                        <button type="button" class="ios-btn-secondary ios-btn-sm flex-grow-1 py-1 px-2" style="font-size:0.7rem;"
+                                onclick="window.BacktestModal && window.BacktestModal.openForBot({{ s.id }}, '{{ s.symbol }}', '{{ s.strategy_type }}', 'backtest')">
+                            <i class="fas fa-chart-area text-primary me-1"></i>Backtest
+                        </button>
+                        <button type="button" class="ios-btn-secondary ios-btn-sm flex-grow-1 py-1 px-2" style="font-size:0.7rem;"
+                                onclick="window.BacktestModal && window.BacktestModal.openForBot({{ s.id }}, '{{ s.symbol }}', '{{ s.strategy_type }}', 'forward')">
+                            <i class="fas fa-wave-square text-success me-1"></i>Forward สด
+                        </button>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="text-center py-3 text-secondary small">
+            ยังไม่มีบอทที่ตั้งค่า — <a href="{{ url_for('main.bot_control') }}" class="fw-semibold">สร้างบอทแรกของคุณ</a>
+        </div>
+        {% endif %}
+    </section>
+
+    <!-- 3. Market Opportunity Radar -->
+    {% if opportunities.top_gainers or opportunities.dip_watch %}
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h6 class="fw-bold mb-0"><i class="fas fa-radar text-primary me-2"></i><span data-i18n="radar.title">เรดาร์โอกาสทำกำไร (Market Radar)</span></h6>
+            <small class="text-secondary">แตะเหรียญเพื่อเลือกซื้อ-ขายด่วนทันที</small>
+        </div>
+        <div class="row g-3">
+            <div class="col-12 col-md-6">
+                <div class="small fw-semibold text-success mb-2"><i class="fas fa-arrow-trend-up me-1"></i><span data-i18n="radar.gainers">เหรียญขาขึ้น (Top Gainers)</span></div>
+                <div class="d-flex flex-wrap gap-2">
+                    {% for item in opportunities.top_gainers %}
+                    <button type="button" class="radar-chip" onclick="selectRadarCoin('{{ item.symbol }}')">
+                        <span class="fw-bold">{{ item.base }}</span>
+                        <span class="text-secondary tabular-nums">฿{{ "{:,.2f}".format(item.price) }}</span>
+                        <span class="text-success fw-bold tabular-nums">+{{ "{:,.1f}".format(item.pct_change) }}%</span>
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="col-12 col-md-6">
+                <div class="small fw-semibold text-danger mb-2"><i class="fas fa-arrow-trend-down me-1"></i><span data-i18n="radar.dips">จังหวะย่อตัว (Dip Watch)</span></div>
+                <div class="d-flex flex-wrap gap-2">
+                    {% for item in opportunities.dip_watch %}
+                    <button type="button" class="radar-chip" onclick="selectRadarCoin('{{ item.symbol }}')">
+                        <span class="fw-bold">{{ item.base }}</span>
+                        <span class="text-secondary tabular-nums">฿{{ "{:,.2f}".format(item.price) }}</span>
+                        <span class="text-danger fw-bold tabular-nums">{{ "{:,.1f}".format(item.pct_change) }}%</span>
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+
+    <!-- 4. Modern Charts with Text Labels -->
+    <section class="row g-3 g-md-4 mb-4">
+        <div class="col-12 col-lg-5">
+            <div class="ios-card chart-card p-3 p-md-4 h-100 d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <h6 class="fw-bold mb-0" data-i18n="dash.allocation_title">สัดส่วนสินทรัพย์</h6>
+                        <small class="text-secondary" data-i18n="dash.allocation_sub">แสดงเหรียญและเปอร์เซ็นต์</small>
+                    </div>
+                    <span class="ios-pill bg-body-secondary text-secondary small">{{ chart_labels|length }}</span>
+                </div>
+
+                {% if chart_data %}
+                <div class="position-relative mx-auto my-2" style="height: 250px; width: 100%; max-width: 320px;">
+                    <canvas id="allocationDonutChart"></canvas>
+                    <div id="donutCenterCallout" class="donut-center-callout">
+                        <div class="text-secondary fw-semibold" style="font-size: 0.68rem;">รวมทั้งหมด</div>
+                        <div class="fw-bold tabular-nums fs-5">฿{{ "{:,.0f}".format(total_balance) }}</div>
+                    </div>
+                </div>
+                <div id="allocationLegend" class="d-flex flex-wrap justify-content-center gap-2 mt-auto pt-2"></div>
+                {% else %}
+                <div class="flex-grow-1 d-flex flex-column align-items-center justify-content-center text-secondary py-5">
+                    <i class="fas fa-chart-pie fa-2x mb-2 opacity-50"></i>
+                    <div class="small" data-i18n="dash.no_assets">ยังไม่มีสินทรัพย์ในพอร์ต</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-7">
+            <div class="ios-card chart-card p-3 p-md-4 h-100 d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <h6 class="fw-bold mb-0" data-i18n="dash.perf_title">แนวโน้มมูลค่าพอร์ต</h6>
+                        <small class="text-secondary" data-i18n="dash.perf_sub">มูลค่าพอร์ต (THB)</small>
+                    </div>
+                    <span class="ios-pill {{ 'ios-badge-low' if pnls['year']['change'] >= 0 else 'ios-badge-high' }} tabular-nums">
+                        {{ '+' if pnls['year']['change'] >= 0 else '' }}{{ "{:,.2f}".format(pnls['year']['percent']) }}% ALL
+                    </span>
+                </div>
+
+                {% if perf_data %}
+                <div class="position-relative flex-grow-1" style="min-height: 250px;">
+                    <canvas id="performanceAreaChart"></canvas>
+                </div>
+                {% else %}
+                <div class="flex-grow-1 d-flex flex-column align-items-center justify-content-center text-secondary py-5">
+                    <i class="fas fa-chart-area fa-2x mb-2 opacity-50"></i>
+                    <div class="small">กำลังบันทึกประวัติมูลค่าพอร์ต</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    <!-- 4.5 Live Market Trade Chart (Bitkub Real-Time OHLC + EMA20/50 + Trade Markers) -->
+    <section class="ios-card chart-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <h6 class="fw-bold mb-0"><i class="fas fa-chart-line text-primary me-2"></i>กราฟเทรดสด <span id="liveChartSymbol" class="text-primary">BTC/THB</span></h6>
+                <span class="fw-bold tabular-nums" id="liveChartPrice">-</span>
+                <span class="ios-pill tabular-nums fw-bold" id="liveChartPct" style="font-size:0.72rem;">0.00%</span>
+            </div>
+            <div class="d-flex align-items-center gap-1 flex-wrap" id="liveChartPeriods">
+                <button type="button" class="bt-period-pill" data-days="7" onclick="setLiveChartDays(7, this)">7D</button>
+                <button type="button" class="bt-period-pill active" data-days="30" onclick="setLiveChartDays(30, this)">30D</button>
+                <button type="button" class="bt-period-pill" data-days="90" onclick="setLiveChartDays(90, this)">90D</button>
+                <button type="button" class="bt-period-pill" data-days="365" onclick="setLiveChartDays(365, this)">1Y</button>
+                <button type="button" class="bt-period-pill" data-days="1095" onclick="setLiveChartDays(1095, this)">3Y</button>
+                <button type="button" class="bt-period-pill" data-days="1825" onclick="setLiveChartDays(1825, this)">5Y</button>
+            </div>
+        </div>
+        <div style="height: 280px; position: relative;">
+            <canvas id="liveTradeChart"></canvas>
+        </div>
+    </section>
+
+    <!-- 5. Quick Manual Trade (Live | Simulation) + Asset Holdings -->
+    <section class="row g-3 g-md-4 mb-4">
+        <div class="col-12 col-lg-5" id="quick-trade">
+            <div class="ios-card p-3 p-md-4 h-100">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <h6 class="fw-bold mb-0"><i class="fas fa-bolt text-warning me-2"></i><span data-i18n="dash.quick_trade">ซื้อ-ขายด่วน</span></h6>
+                    <div class="ios-segmented flex-shrink-0" style="width: auto;" id="tradeModeSeg">
+                        <button type="button" class="ios-segmented-btn active text-nowrap px-2 py-1" style="font-size: 0.74rem;" data-mode="live" onclick="switchTradeMode('live')">จริง</button>
+                        <button type="button" class="ios-segmented-btn text-nowrap px-2 py-1" style="font-size: 0.74rem;" data-mode="paper" onclick="switchTradeMode('paper')"><i class="fas fa-flask text-info me-1"></i>จำลอง</button>
+                    </div>
+                </div>
+
+                <div class="ios-segmented mb-3" role="tablist" id="tradeSideSegmented">
+                    <button type="button" class="ios-segmented-btn active" data-side="BUY" onclick="switchTradeSide('BUY')">
+                        <span class="text-success fw-semibold" data-i18n="dash.buy">ซื้อ</span>
+                    </button>
+                    <button type="button" class="ios-segmented-btn" data-side="SELL" onclick="switchTradeSide('SELL')">
+                        <span class="text-danger fw-semibold" data-i18n="dash.sell">ขาย</span>
+                    </button>
+                </div>
+
+                <form action="{{ url_for('main.manual_trade') }}" method="POST" id="quickTradeForm" class="d-flex flex-column gap-3">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="side" id="tradeSideInput" value="BUY">
+                    <input type="hidden" name="trade_mode" id="tradeModeInput" value="live">
+
+                    <div>
+                        <label for="quickTradeSymbol" class="form-label small fw-semibold text-secondary mb-1" data-i18n="dash.select_coin">เลือกเหรียญ</label>
+                        <select id="quickTradeSymbol" name="symbol" class="form-select ios-select fw-semibold" data-coin-picker onchange="updateQuickTradeBalance(); loadLiveTradeChart(this.value);">
+                            {% for sym in available_symbols %}
+                            <option value="{{ sym }}" data-price="{{ symbol_prices.get(sym, 0) }}" {% if sym == 'BTC_THB' %}selected{% endif %}>{{ sym }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label for="quickTradeAmount" id="quickTradeAmountLabel" class="form-label small fw-semibold text-secondary mb-0" data-i18n="dash.amount_thb">จำนวนเงิน (บาท)</label>
+                            <small class="text-secondary tabular-nums" id="quickTradeAvail">
+                                พร้อมใช้: ฿{{ "{:,.2f}".format(assets.get('THB', {}).get('amount', 0)) }}
+                            </small>
+                        </div>
+                        <div class="input-group">
+                            <span class="input-group-text ios-input-addon fw-bold" id="quickTradeUnit">฿</span>
+                            <input type="number" step="any" min="0" name="amount" id="quickTradeAmount"
+                                   class="form-control ios-input fw-bold tabular-nums" placeholder="100.00" required>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2" id="quickPresetPills">
+                        <button type="button" class="ios-pill preset-pill" onclick="applyBuyPreset(100)">฿100</button>
+                        <button type="button" class="ios-pill preset-pill" onclick="applyBuyPreset(500)">฿500</button>
+                        <button type="button" class="ios-pill preset-pill" onclick="applyBuyPreset(1000)">฿1,000</button>
+                        <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(0.25)">25%</button>
+                        <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(0.50)">50%</button>
+                        <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(1.0)">MAX</button>
+                    </div>
+
+                    <button type="submit" id="quickTradeSubmitBtn" class="ios-btn-primary w-100 py-3 fw-bold mt-1">
+                        <i class="fas fa-arrow-up-right-from-square me-2"></i><span data-i18n="dash.submit_buy">ยืนยันคำสั่งซื้อ</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-7">
+            <div class="ios-card p-3 p-md-4 h-100 d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="fw-bold mb-0" data-i18n="dash.holdings">สินทรัพย์ในกระเป๋า</h6>
+                    <span class="text-secondary small tabular-nums">฿{{ "{:,.2f}".format(total_balance) }}</span>
+                </div>
+
+                {% if assets %}
+                <div class="ios-list-group overflow-auto" style="max-height: 360px;">
+                    {% set palette = ['#007AFF', '#34C759', '#FF9500', '#AF52DE', '#FF2D55', '#5AC8FA', '#FFCC00', '#5856D6'] %}
+                    {% for symbol, data in assets.items() %}
+                    {% set color = palette[loop.index0 % palette|length] %}
+                    <div class="ios-list-item d-flex align-items-center justify-content-between gap-2 py-3 px-3">
+                        <div class="d-flex align-items-center gap-2 gap-sm-3 min-w-0">
+                            <div class="coin-avatar fw-bold text-white flex-shrink-0" style="background: {{ color }};">{{ symbol[:3] }}</div>
+                            <div class="min-w-0">
+                                <div class="fw-bold d-flex align-items-center gap-2 small">
+                                    <span>{{ symbol }}</span>
+                                    <span class="text-secondary fw-normal tabular-nums">{{ "{:,.1f}".format(data.percent) }}%</span>
+                                </div>
+                                <div class="text-secondary small tabular-nums text-truncate">
+                                    {{ "{:,.6f}".format(data.amount) if symbol != 'THB' else "{:,.2f}".format(data.amount) }}
+                                </div>
+                                <div class="alloc-bar-track mt-1">
+                                    <div class="alloc-bar-fill" style="width: {{ [data.percent, 100]|min }}%; background: {{ color }};"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-end flex-shrink-0">
+                            <div class="fw-bold tabular-nums small">฿{{ "{:,.2f}".format(data.value) }}</div>
+                            {% if symbol != 'THB' and data.price %}
+                            <div class="text-secondary tabular-nums" style="font-size: 0.72rem;">@ ฿{{ "{:,.2f}".format(data.price) }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="flex-grow-1 d-flex flex-column align-items-center justify-content-center text-secondary py-5">
+                    <i class="fas fa-wallet fa-2x mb-2 opacity-50"></i>
+                    <div class="small" data-i18n="dash.no_assets">ไม่พบสินทรัพย์ในกระเป๋า</div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    <!-- 6. Recent Activity Tabs -->
+    <section class="ios-card p-3 p-md-4 mb-4" id="activity-section">
+        <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
+            <h6 class="fw-bold mb-0" data-i18n="dash.recent_activity">ประวัติรายการล่าสุด</h6>
+            <div class="ios-segmented" style="max-width: 340px; width: 100%;" id="historySegmented">
+                <button type="button" class="ios-segmented-btn active" onclick="switchHistoryTab('trades', this)">
+                    <span data-i18n="dash.tab_trades">ซื้อ-ขาย</span> ({{ history|length }})
+                </button>
+                <button type="button" class="ios-segmented-btn" onclick="switchHistoryTab('transfers', this)">
+                    <span data-i18n="dash.tab_txns">ฝาก/ถอน</span> ({{ transactions|length }})
+                </button>
+            </div>
+        </div>
+
+        <div id="historyPanelTrades">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 ios-table">
+                    <thead>
+                        <tr>
+                            <th>เวลา</th>
+                            <th>คู่เหรียญ</th>
+                            <th>ฝั่ง</th>
+                            <th>กลยุทธ์</th>
+                            <th class="text-end">ราคา</th>
+                            <th class="text-end">มูลค่า (THB)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for t in history %}
+                        <tr>
+                            <td class="text-secondary small tabular-nums text-nowrap">{{ t.timestamp.strftime('%d %b %H:%M') }}</td>
+                            <td class="fw-bold small">{{ t.symbol }}</td>
+                            <td><span class="ios-pill {{ 'ios-badge-low' if t.side == 'BUY' else 'ios-badge-high' }}">{{ t.side }}</span></td>
+                            <td>
+                                {% set lbl = t.strategy_label or 'Manual' %}
+                                <span class="ios-pill {{ 'bg-info-subtle text-info' if ('[PAPER]' in lbl or t.is_paper) else 'bg-body-secondary text-secondary' }}">{{ lbl }}</span>
+                            </td>
+                            <td class="text-end tabular-nums small">฿{{ "{:,.2f}".format(t.price or 0) }}</td>
+                            <td class="text-end fw-bold tabular-nums small">฿{{ "{:,.2f}".format(t.cost or 0) }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="6" class="text-center py-4 text-secondary small" data-i18n="dash.no_trades">ยังไม่มีประวัติการซื้อ-ขาย</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="historyPanelTransfers" class="d-none">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 ios-table">
+                    <thead>
+                        <tr>
+                            <th>เวลา</th>
+                            <th>ประเภท</th>
+                            <th>เหรียญ</th>
+                            <th class="text-end">จำนวน</th>
+                            <th class="text-end">สถานะ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for tx in transactions %}
+                        <tr>
+                            <td class="text-secondary small tabular-nums text-nowrap">{{ tx.timestamp.strftime('%d %b %Y %H:%M') }}</td>
+                            <td><span class="ios-pill {{ 'ios-badge-low' if tx.txn_type == 'DEPOSIT' else 'ios-badge-medium' }}">{{ tx.txn_type }}</span></td>
+                            <td class="fw-bold small">{{ tx.currency }}</td>
+                            <td class="text-end fw-bold tabular-nums small">{{ "{:,.6f}".format(tx.amount or 0) }}</td>
+                            <td class="text-end"><span class="ios-pill bg-body-secondary text-secondary">{{ tx.status or 'complete' }}</span></td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="5" class="text-center py-4 text-secondary small" data-i18n="dash.no_txns">ยังไม่มีรายการฝาก-ถอน</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</div>
+
+<style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .hero-balance { font-size: clamp(1.65rem, 5vw, 2.8rem); letter-spacing: -0.03em; line-height: 1.1; }
+    .status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .ios-icon-badge { width: 34px; height: 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .pnl-pills-grid { display: grid; grid-template-columns: repeat(2, minmax(110px, 1fr)); gap: 8px; }
+    @media (min-width: 576px) { .pnl-pills-grid { grid-template-columns: repeat(4, minmax(115px, 1fr)); } }
+    .pnl-pill-card, .bot-pnl-card { background: rgba(120, 120, 128, 0.08); border: 1px solid rgba(120, 120, 128, 0.14); border-radius: 14px; padding: 10px 12px; }
+    .donut-center-callout { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; width: 58%; }
+    .coin-avatar { width: 36px; height: 36px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.72rem; }
+    .alloc-bar-track { width: 120px; max-width: 100%; height: 5px; background: rgba(120, 120, 128, 0.16); border-radius: 999px; overflow: hidden; }
+    .alloc-bar-fill { height: 100%; border-radius: 999px; }
+    .preset-pill { cursor: pointer; border: 1px solid rgba(120, 120, 128, 0.22); background: rgba(120, 120, 128, 0.08); color: inherit; font-size: 0.76rem; font-weight: 600; }
+    .preset-pill:hover { background: rgba(0, 122, 255, 0.14); border-color: rgba(0, 122, 255, 0.35); }
+    .ios-table th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bs-secondary-color); }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    window.SYMBOL_PRICES = {{ symbol_prices | tojson }};
+    const USER_ASSETS = {{ assets | tojson }};
+    const PAPER_WALLET = {{ paper_wallet | tojson }};
+    const ALLOC_LABELS = {{ chart_labels | tojson }};
+    const ALLOC_DATA = {{ chart_data | tojson }};
+    const TOTAL_BALANCE = {{ total_balance | default(0) }};
+    const PERF_LABELS = {{ perf_labels | tojson }};
+    const PERF_DATA = {{ perf_data | tojson }};
+    const IOS_PALETTE = ['#007AFF', '#34C759', '#FF9500', '#AF52DE', '#FF2D55', '#5AC8FA', '#FFCC00', '#5856D6'];
+    const CHART_FONT = "'Prompt', -apple-system, BlinkMacSystemFont, sans-serif";
+
+    let currentTradeSide = 'BUY';
+    let currentTradeMode = 'live';
+    let allocationChartInstance = null;
+    let performanceChartInstance = null;
+
+    function tr(key, fallback) {
+        return (window.I18N && window.I18N.t) ? window.I18N.t(key, fallback) : fallback;
+    }
+    function fmtTHB(val) {
+        return '฿' + Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    }
+    function fmtCompactTHB(val) {
+        const n = Number(val || 0);
+        if (Math.abs(n) >= 1_000_000) return '฿' + (n / 1_000_000).toFixed(2) + 'M';
+        if (Math.abs(n) >= 1_000) return '฿' + (n / 1_000).toFixed(1) + 'k';
+        return '฿' + n.toFixed(0);
+    }
+
+    function switchWalletHero(mode, btn) {
+        document.querySelectorAll('#walletViewSeg .ios-segmented-btn').forEach(b => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        document.getElementById('heroWalletLive').classList.toggle('d-none', mode !== 'live');
+        document.getElementById('heroWalletPaper').classList.toggle('d-none', mode !== 'paper');
+    }
+
+    function selectRadarCoin(symbol) {
+        const sel = document.getElementById('quickTradeSymbol');
+        if (!sel) return;
+        sel.value = symbol;
+        if (window.CoinPicker && window.CoinPicker.refresh) window.CoinPicker.refresh(sel);
+        updateQuickTradeBalance();
+        loadLiveTradeChart(symbol);
+        document.getElementById('quick-trade')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function switchTradeMode(mode) {
+        currentTradeMode = mode;
+        document.getElementById('tradeModeInput').value = mode;
+        document.querySelectorAll('#tradeModeSeg .ios-segmented-btn').forEach(b => {
+            b.classList.toggle('active', b.dataset.mode === mode);
+        });
+        updateQuickTradeBalance();
+    }
+
+    function switchTradeSide(side) {
+        currentTradeSide = side;
+        document.getElementById('tradeSideInput').value = side;
+        document.querySelectorAll('#tradeSideSegmented .ios-segmented-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.side === side);
+        });
+        const lbl = document.getElementById('quickTradeAmountLabel');
+        const unit = document.getElementById('quickTradeUnit');
+        const submitBtn = document.getElementById('quickTradeSubmitBtn');
+        const pillsWrap = document.getElementById('quickPresetPills');
+        const amtInput = document.getElementById('quickTradeAmount');
+
+        amtInput.value = '';
+        if (side === 'BUY') {
+            lbl.textContent = tr('dash.amount_thb', 'จำนวนเงิน (บาท)');
+            unit.textContent = '฿';
+            amtInput.placeholder = '100.00';
+            submitBtn.className = 'ios-btn-primary w-100 py-3 fw-bold mt-1';
+            submitBtn.innerHTML = `<i class="fas fa-arrow-up-right-from-square me-2"></i><span>${tr('dash.submit_buy', 'ยืนยันคำสั่งซื้อ')}</span>`;
+            pillsWrap.innerHTML = `
+                <button type="button" class="ios-pill preset-pill" onclick="applyBuyPreset(100)">฿100</button>
+                <button type="button" class="ios-pill preset-pill" onclick="applyBuyPreset(500)">฿500</button>
+                <button type="button" class="ios-pill preset-pill" onclick="applyBuyPreset(1000)">฿1,000</button>
+                <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(0.25)">25%</button>
+                <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(0.50)">50%</button>
+                <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(1.0)">MAX</button>
+            `;
+        } else {
+            const coin = (document.getElementById('quickTradeSymbol').value || 'BTC_THB').split('_')[0];
+            lbl.textContent = `${tr('dash.amount_coin', 'จำนวนเหรียญ')} (${coin})`;
+            unit.textContent = coin;
+            amtInput.placeholder = '0.001';
+            submitBtn.className = 'ios-btn-danger w-100 py-3 fw-bold mt-1';
+            submitBtn.innerHTML = `<i class="fas fa-arrow-down-left me-2"></i><span>${tr('dash.submit_sell', 'ยืนยันคำสั่งขาย')}</span>`;
+            pillsWrap.innerHTML = `
+                <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(0.25)">25%</button>
+                <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(0.50)">50%</button>
+                <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(0.75)">75%</button>
+                <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(1.0)">100%</button>
+            `;
+        }
+        updateQuickTradeBalance();
+    }
+
+    function getAvailTHB() {
+        if (currentTradeMode === 'paper') return Number(PAPER_WALLET.thb || 0);
+        return (USER_ASSETS['THB'] && USER_ASSETS['THB'].amount) ? Number(USER_ASSETS['THB'].amount) : 0;
+    }
+    function getAvailCoin(coin) {
+        if (currentTradeMode === 'paper') {
+            return (PAPER_WALLET.holdings && PAPER_WALLET.holdings[coin]) ? Number(PAPER_WALLET.holdings[coin].amount || 0) : 0;
+        }
+        return (USER_ASSETS[coin] && USER_ASSETS[coin].amount) ? Number(USER_ASSETS[coin].amount) : 0;
+    }
+
+    function updateQuickTradeBalance() {
+        const sym = document.getElementById('quickTradeSymbol').value || 'BTC_THB';
+        const coin = sym.split('_')[0];
+        const availEl = document.getElementById('quickTradeAvail');
+        const prefix = currentTradeMode === 'paper' ? '[จำลอง] ' : '';
+        if (currentTradeSide === 'BUY') {
+            availEl.textContent = `${prefix}พร้อมใช้: ฿` + getAvailTHB().toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        } else {
+            document.getElementById('quickTradeAmountLabel').textContent = `${tr('dash.amount_coin', 'จำนวนเหรียญ')} (${coin})`;
+            document.getElementById('quickTradeUnit').textContent = coin;
+            availEl.textContent = `${prefix}พร้อมใช้: ${getAvailCoin(coin).toFixed(6)} ${coin}`;
+        }
+    }
+
+    function applyBuyPreset(thbAmt) { document.getElementById('quickTradeAmount').value = thbAmt; }
+    function applyPercentPreset(ratio) {
+        const sym = document.getElementById('quickTradeSymbol').value || 'BTC_THB';
+        const coin = sym.split('_')[0];
+        if (currentTradeSide === 'BUY') {
+            document.getElementById('quickTradeAmount').value = Math.floor(getAvailTHB() * ratio * 100) / 100;
+        } else {
+            document.getElementById('quickTradeAmount').value = Number((getAvailCoin(coin) * ratio).toFixed(6));
+        }
+    }
+
+    function switchHistoryTab(tab, btn) {
+        document.querySelectorAll('#historySegmented .ios-segmented-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('historyPanelTrades').classList.toggle('d-none', tab !== 'trades');
+        document.getElementById('historyPanelTransfers').classList.toggle('d-none', tab !== 'transfers');
+    }
+
+    function isDarkMode() { return (document.documentElement.getAttribute('data-bs-theme') || 'light') === 'dark'; }
+
+    function renderCharts() {
+        if (typeof Chart === 'undefined') return;
+        const hasDataLabels = typeof ChartDataLabels !== 'undefined';
+        const dark = isDarkMode();
+        const textColor = dark ? '#E5E5EA' : '#1C1C1E';
+        const mutedColor = dark ? '#98989D' : '#6C6C70';
+        const gridColor = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+        const borderColor = dark ? '#1C1C1E' : '#FFFFFF';
+        const totalLabel = tr('dash.total_balance', 'รวมทั้งหมด');
+
+        const donutCanvas = document.getElementById('allocationDonutChart');
+        if (donutCanvas && ALLOC_DATA.length > 0) {
+            if (allocationChartInstance) allocationChartInstance.destroy();
+            const sumData = ALLOC_DATA.reduce((a, b) => a + b, 0) || TOTAL_BALANCE || 1;
+            const centerCallout = document.getElementById('donutCenterCallout');
+            const resetCenter = () => {
+                if (!centerCallout) return;
+                centerCallout.innerHTML = `<div class="text-secondary fw-semibold" style="font-size: 0.68rem;">${totalLabel}</div><div class="fw-bold tabular-nums fs-5">${fmtTHB(TOTAL_BALANCE)}</div>`;
+            };
+            resetCenter();
+
+            allocationChartInstance = new Chart(donutCanvas, {
+                type: 'doughnut',
+                plugins: hasDataLabels ? [ChartDataLabels] : [],
+                data: {
+                    labels: ALLOC_LABELS,
+                    datasets: [{ data: ALLOC_DATA, backgroundColor: ALLOC_LABELS.map((_, i) => IOS_PALETTE[i % IOS_PALETTE.length]), borderColor, borderWidth: 2, hoverOffset: 8 }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false, cutout: '66%', layout: { padding: 14 },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: dark ? 'rgba(28,28,30,0.94)' : 'rgba(255,255,255,0.95)',
+                            titleColor: textColor, bodyColor: textColor, titleFont: { family: CHART_FONT }, bodyFont: { family: CHART_FONT },
+                            borderColor: gridColor, borderWidth: 1, padding: 10, cornerRadius: 12,
+                            callbacks: { label: (ctx) => ` ${ctx.label}: ${fmtTHB(ctx.parsed)} (${((ctx.parsed / sumData) * 100).toFixed(1)}%)` }
+                        },
+                        datalabels: hasDataLabels ? {
+                            color: '#FFFFFF', font: { weight: '700', size: 11, family: CHART_FONT }, textAlign: 'center',
+                            textShadowBlur: 4, textShadowColor: 'rgba(0,0,0,0.45)',
+                            display: (ctx) => (ctx.dataset.data[ctx.dataIndex] / sumData) >= 0.06,
+                            formatter: (value, ctx) => `${ctx.chart.data.labels[ctx.dataIndex]}\n${((value / sumData) * 100).toFixed(1)}%`
+                        } : false
+                    },
+                    onHover: (_, elements) => {
+                        if (!centerCallout) return;
+                        if (elements && elements.length > 0) {
+                            const idx = elements[0].index;
+                            centerCallout.innerHTML = `<div class="text-secondary fw-bold" style="font-size:0.7rem;">${ALLOC_LABELS[idx]}</div><div class="fw-bold text-primary tabular-nums fs-5">${fmtTHB(ALLOC_DATA[idx])}</div><div class="text-success fw-semibold small tabular-nums">${((ALLOC_DATA[idx] / sumData) * 100).toFixed(1)}%</div>`;
+                        } else { resetCenter(); }
+                    }
+                }
+            });
+
+            const legendEl = document.getElementById('allocationLegend');
+            if (legendEl) {
+                legendEl.innerHTML = ALLOC_LABELS.map((sym, i) => `
+                    <span class="ios-pill bg-body-secondary small d-inline-flex align-items-center gap-1 tabular-nums">
+                        <span style="width:8px;height:8px;border-radius:50%;background:${IOS_PALETTE[i % IOS_PALETTE.length]};display:inline-block;"></span>
+                        <strong>${sym}</strong> ${((ALLOC_DATA[i] / sumData) * 100).toFixed(1)}%
+                    </span>
+                `).join('');
+            }
+        }
+
+        const areaCanvas = document.getElementById('performanceAreaChart');
+        if (areaCanvas && PERF_DATA.length > 0) {
+            if (performanceChartInstance) performanceChartInstance.destroy();
+            const ctx2d = areaCanvas.getContext('2d');
+            const isUp = PERF_DATA.length < 2 || PERF_DATA[PERF_DATA.length - 1] >= PERF_DATA[0];
+            const lineColor = isUp ? '#34C759' : '#FF3B30';
+            const gradient = ctx2d.createLinearGradient(0, 0, 0, 260);
+            gradient.addColorStop(0, isUp ? 'rgba(52, 199, 89, 0.30)' : 'rgba(255, 59, 48, 0.28)');
+            gradient.addColorStop(1, isUp ? 'rgba(52, 199, 89, 0.00)' : 'rgba(255, 59, 48, 0.00)');
+            const labelStep = Math.max(1, Math.ceil(PERF_DATA.length / 6));
+
+            performanceChartInstance = new Chart(areaCanvas, {
+                type: 'line',
+                plugins: hasDataLabels ? [ChartDataLabels] : [],
+                data: {
+                    labels: PERF_LABELS,
+                    datasets: [{
+                        label: 'THB', data: PERF_DATA, borderColor: lineColor, backgroundColor: gradient,
+                        fill: true, tension: 0.38, borderWidth: 2.5, pointRadius: PERF_DATA.length <= 12 ? 4 : 2.5,
+                        pointBackgroundColor: lineColor, pointBorderColor: borderColor, pointBorderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                    layout: { padding: { top: 22, right: 12, left: 4, bottom: 0 } },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: dark ? 'rgba(28,28,30,0.94)' : 'rgba(255,255,255,0.95)',
+                            titleColor: textColor, bodyColor: textColor, titleFont: { family: CHART_FONT }, bodyFont: { family: CHART_FONT },
+                            borderColor: gridColor, borderWidth: 1, padding: 10, cornerRadius: 12,
+                            callbacks: { label: (ctx) => ` ฿${Number(ctx.parsed.y).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }
+                        },
+                        datalabels: hasDataLabels ? {
+                            align: 'top', offset: 6, color: textColor, font: { weight: '600', size: 10, family: CHART_FONT },
+                            display: (ctx) => ctx.dataIndex === 0 || ctx.dataIndex === ctx.dataset.data.length - 1 || (ctx.dataIndex % labelStep === 0),
+                            formatter: (value) => fmtCompactTHB(value)
+                        } : false
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: mutedColor, maxRotation: 0, autoSkipPadding: 14, font: { size: 11, family: CHART_FONT } } },
+                        y: { grid: { color: gridColor }, border: { display: false }, ticks: { color: mutedColor, font: { size: 11, family: CHART_FONT }, callback: (v) => fmtCompactTHB(v) } }
+                    }
+                }
+            });
+        }
+    }
+
+    let liveTradeChartInstance = null;
+    let liveTradeDays = 30;
+    let liveTradeSymbol = 'BTC_THB';
+
+    function setLiveChartDays(days, btn) {
+        liveTradeDays = days;
+        document.querySelectorAll('#liveChartPeriods .bt-period-pill').forEach(b => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        loadLiveTradeChart(liveTradeSymbol);
+    }
+
+    function loadLiveTradeChart(sym) {
+        const sel = document.getElementById('quickTradeSymbol');
+        liveTradeSymbol = sym || (sel && sel.value) || 'BTC_THB';
+        const canvas = document.getElementById('liveTradeChart');
+        if (!canvas || typeof Chart === 'undefined') return;
+
+        fetch(`/api/market/ohlc?symbol=${encodeURIComponent(liveTradeSymbol)}&days=${liveTradeDays}`)
+            .then(r => r.json())
+            .then(data => {
+                if (!data || !data.ok) return;
+                document.getElementById('liveChartSymbol').textContent = (data.symbol || liveTradeSymbol).replace('_THB', '/THB');
+                document.getElementById('liveChartPrice').textContent = '฿' + Number(data.last_price || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+                const pctEl = document.getElementById('liveChartPct');
+                const pct = Number(data.pct_change || 0);
+                pctEl.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '% (' + (liveTradeDays >= 365 ? Math.round(liveTradeDays / 365) + 'Y' : liveTradeDays + 'D') + ')';
+                pctEl.className = 'ios-pill tabular-nums fw-bold ' + (pct >= 0 ? 'ios-badge-low' : 'ios-badge-high');
+
+                if (liveTradeChartInstance) { liveTradeChartInstance.destroy(); liveTradeChartInstance = null; }
+                const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+                const textColor = dark ? '#F5F5F7' : '#1C1C1E';
+                const mutedColor = dark ? '#8E8E93' : '#6E6E73';
+                const gridColor = dark ? 'rgba(255,255,255,0.08)' : 'rgba(60,60,67,0.09)';
+                const lineColor = pct >= 0 ? '#34C759' : '#FF3B30';
+                const ctx = canvas.getContext('2d');
+                const grad = ctx.createLinearGradient(0, 0, 0, 260);
+                grad.addColorStop(0, pct >= 0 ? 'rgba(52,199,89,0.24)' : 'rgba(255,59,48,0.20)');
+                grad.addColorStop(1, 'rgba(52,199,89,0.0)');
+
+                liveTradeChartInstance = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: data.labels,
+                        datasets: [
+                            { label: 'ราคา (THB)', data: data.prices, borderColor: lineColor, backgroundColor: grad, fill: true, borderWidth: 2.3, tension: 0.25, pointRadius: 0, datalabels: { display: false } },
+                            { label: 'EMA 20', data: data.ema20, borderColor: '#007AFF', borderWidth: 1.4, fill: false, tension: 0.25, pointRadius: 0, datalabels: { display: false } },
+                            { label: 'EMA 50', data: data.ema50, borderColor: '#FF9500', borderDash: [4, 4], borderWidth: 1.4, fill: false, tension: 0.25, pointRadius: 0, datalabels: { display: false } },
+                            { label: 'BUY', data: data.buy_markers, borderColor: '#34C759', backgroundColor: '#34C759', pointStyle: 'triangle', pointRadius: 7, showLine: false, datalabels: { display: false } },
+                            { label: 'SELL', data: data.sell_markers, borderColor: '#FF3B30', backgroundColor: '#FF3B30', pointStyle: 'rectRot', pointRadius: 6, showLine: false, datalabels: { display: false } }
+                        ]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            legend: { position: 'top', labels: { color: textColor, font: { family: CHART_FONT, size: 11 }, usePointStyle: true, boxWidth: 10 } },
+                            tooltip: {
+                                backgroundColor: dark ? 'rgba(28,28,30,0.94)' : 'rgba(255,255,255,0.95)',
+                                titleColor: textColor, bodyColor: textColor,
+                                titleFont: { family: CHART_FONT }, bodyFont: { family: CHART_FONT },
+                                callbacks: { label: (c) => c.parsed.y == null ? null : `${c.dataset.label}: ฿${Number(c.parsed.y).toLocaleString('en-US', { maximumFractionDigits: 2 })}` }
+                            }
+                        },
+                        scales: {
+                            x: { grid: { display: false }, ticks: { color: mutedColor, maxTicksLimit: 7, font: { size: 10, family: CHART_FONT } } },
+                            y: { grid: { color: gridColor }, ticks: { color: mutedColor, font: { size: 10, family: CHART_FONT }, callback: (v) => '฿' + Number(v).toLocaleString() } }
+                        }
+                    }
+                });
+            })
+            .catch(() => {});
+    }
+
+    document.addEventListener('DOMContentLoaded', () => { renderCharts(); updateQuickTradeBalance(); loadLiveTradeChart(); });
+    window.addEventListener('themechange', () => { renderCharts(); loadLiveTradeChart(liveTradeSymbol); });
+    window.addEventListener('langchange', () => { renderCharts(); switchTradeSide(currentTradeSide); });
+</script>
+{% endblock %}

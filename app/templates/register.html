@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% from "partials/brand_logo.html" import brand_logo %}
+
+{% block title %}สมัครสมาชิกฟรี 2 เดือน — Bitkub Bot{% endblock %}
+{% block page_title %}สมัครสมาชิก{% endblock %}
+
+{% block content %}
+<div class="landing-grid py-2 py-lg-4">
+    <!-- Left / Bottom Editorial Hero + Live Portfolio & AI Bot Visual Preview -->
+    <section class="order-2 order-lg-1">
+        <div class="landing-eyebrow">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span data-i18n="auth.eyebrow_reg">ทดลองใช้ฟรี 60 วัน · เงินจำลอง ฿100,000</span>
+        </div>
+
+        <h1 class="landing-headline">
+            <span data-i18n="auth.reg_title_1">เริ่มต้นเทรดอัตโนมัติ </span>
+            <span class="accent-gradient" data-i18n="auth.reg_title_accent">ฟรี 2 เดือนเต็ม</span>
+        </h1>
+
+        <p class="landing-subtitle" data-i18n="auth.reg_sub">
+            เปิดบัญชีใน 30 วินาที ทดสอบกลยุทธ์ด้วยพอร์ตจำลองราคาจริงจาก Bitkub ก่อนเชื่อม API เทรดจริง
+        </p>
+
+        <!-- Clean Interactive-Style Portfolio & AI Bot Visual Preview Card -->
+        <div class="landing-preview-card">
+            <div class="landing-preview-header">
+                <div class="min-w-0">
+                    <div style="font-size:0.74rem;font-weight:600;color:var(--ios-text-secondary);letter-spacing:0.02em;">โบนัสเริ่มต้น · SIM STUDIO</div>
+                    <div class="landing-preview-balance mt-1">฿100,000.00</div>
+                </div>
+                <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
+                    <span class="ios-pill ios-pill-primary" style="font-size:0.72rem;padding:0.2rem 0.6rem;">ฟรี 60 วัน</span>
+                    <span style="font-size:0.7rem;color:var(--ios-text-tertiary);">ไม่ต้องผูกบัตรเครดิต</span>
+                </div>
+            </div>
+
+            <!-- Crisp SVG Mini Sparkline -->
+            <div class="landing-sparkline-wrap" aria-hidden="true">
+                <svg viewBox="0 0 360 66" width="100%" height="100%" preserveAspectRatio="none">
+                    <defs>
+                        <linearGradient id="regSparkFill" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="var(--ios-green)" stop-opacity="0.22"></stop>
+                            <stop offset="100%" stop-color="var(--ios-green)" stop-opacity="0.0"></stop>
+                        </linearGradient>
+                    </defs>
+                    <path d="M0 52 L32 48 L66 49 L102 39 L136 42 L172 31 L208 33 L244 22 L282 24 L318 14 L360 10 L360 66 L0 66 Z" fill="url(#regSparkFill)"></path>
+                    <path d="M0 52 L32 48 L66 49 L102 39 L136 42 L172 31 L208 33 L244 22 L282 24 L318 14 L360 10" fill="none" stroke="var(--ios-green)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+                    <circle cx="360" cy="10" r="3.5" fill="var(--ios-green)"></circle>
+                </svg>
+            </div>
+
+            <!-- Strategy Highlights -->
+            <div class="landing-bot-rows">
+                <div class="landing-bot-row">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <span class="landing-bot-dot" aria-hidden="true"></span>
+                        <span class="fw-semibold text-truncate">Groq AI Trader</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                        <span class="ios-badge-medium" style="font-size:0.64rem;padding:0.14rem 0.45rem;">กลาง</span>
+                        <span style="font-size:0.75rem;color:var(--ios-text-secondary);">วิเคราะห์ RSI / EMA</span>
+                    </div>
+                </div>
+
+                <div class="landing-bot-row">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <span class="landing-bot-dot" aria-hidden="true"></span>
+                        <span class="fw-semibold text-truncate">Smart DCA &amp; Rebalance</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                        <span class="ios-badge-low" style="font-size:0.64rem;padding:0.14rem 0.45rem;">ต่ำ</span>
+                        <span style="font-size:0.75rem;color:var(--ios-text-secondary);">สะสมระยะยาว</span>
+                    </div>
+                </div>
+
+                <div class="landing-bot-row">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <span class="landing-bot-dot" aria-hidden="true"></span>
+                        <span class="fw-semibold text-truncate">Fernet API Encryption</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                        <span class="ios-pill ios-pill-success" style="font-size:0.64rem;padding:0.12rem 0.45rem;">ปลอดภัยสูง</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Concise 3-Tier Pricing Strip -->
+        <div class="landing-tier-strip">
+            <div class="d-flex flex-wrap align-items-center gap-2" style="font-size:0.8rem;font-weight:600;color:var(--ios-text);">
+                <span class="ios-pill ios-pill-success" data-i18n="auth.pricing_trial">ทดลองฟรี 2 เดือน</span>
+                <span style="color:var(--ios-text-tertiary);">&middot;</span>
+                <span class="tabular-nums" data-i18n="auth.pricing_pro">฿500/เดือน</span>
+                <span style="color:var(--ios-text-tertiary);">&middot;</span>
+                <span class="tabular-nums" data-i18n="auth.pricing_life">฿5,000 ซื้อขาด</span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <a href="/pricing" class="fw-semibold text-decoration-none" style="font-size:0.8rem;color:var(--ios-blue);" data-i18n="auth.view_pricing">แพ็กเกจ</a>
+                <span style="color:var(--ios-text-tertiary);">&middot;</span>
+                <a href="/contact" class="fw-semibold text-decoration-none" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.contact_us">ติดต่อ</a>
+            </div>
+        </div>
+    </section>
+
+    <!-- Right / Top Clean Register Card (Immediately reachable on 344px Fold 7) -->
+    <section class="order-1 order-lg-2">
+        <div class="auth-glass-card">
+            <div class="text-center mb-4">
+                <div class="d-inline-flex mb-2">
+                    {{ brand_logo(48, 'reg') }}
+                </div>
+                <h2 class="fw-bold mb-1" style="font-size:1.38rem;letter-spacing:-0.025em;" data-i18n="auth.register_title">สร้างบัญชีใหม่</h2>
+                <p class="mb-0" style="font-size:0.84rem;color:var(--ios-text-secondary);" data-i18n="auth.register_sub">รับสิทธิ์ทดลองใช้ฟรี 2 เดือน + พอร์ตจำลอง ฿100K</p>
+            </div>
+
+            <form method="POST" action="{{ url_for('auth.register') }}" autocomplete="on">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <div class="mb-3">
+                    <label for="username" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.choose_username">ตั้งชื่อผู้ใช้</label>
+                    <div class="ios-input-group">
+                        <span class="ios-input-icon" aria-hidden="true">
+                            <i class="fas fa-user"></i>
+                        </span>
+                        <input type="text" class="ios-input" id="username" name="username" data-i18n-placeholder="auth.choose_username_ph" placeholder="เช่น trader_pro" autocomplete="username" minlength="3" required>
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <label for="password" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.set_password">ตั้งรหัสผ่าน</label>
+                    <div class="ios-input-group">
+                        <span class="ios-input-icon" aria-hidden="true">
+                            <i class="fas fa-lock"></i>
+                        </span>
+                        <input type="password" class="ios-input" id="password" name="password" data-i18n-placeholder="auth.set_password_ph" placeholder="อย่างน้อย 8 ตัวอักษร" autocomplete="new-password" minlength="8" style="padding-right:2.75rem;" required>
+                        <button type="button" class="ios-password-toggle" data-toggle-password="password" aria-label="Show password">
+                            <i class="fas fa-eye"></i>
+                        </button>
+                    </div>
+                    <div class="form-text mt-1" style="font-size:0.74rem;color:var(--ios-text-tertiary);" data-i18n="auth.password_hint">ใช้รหัสผ่านอย่างน้อย 8 ตัวอักษรเพื่อความปลอดภัยสูงสุด</div>
+                </div>
+
+                <button type="submit" class="ios-btn-primary w-100 py-2">
+                    <span data-i18n="auth.btn_register">สร้างบัญชีฟรี</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                </button>
+            </form>
+
+            <div class="text-center mt-4 pt-3 border-top" style="border-color:var(--ios-separator) !important;">
+                <span style="font-size:0.84rem;color:var(--ios-text-secondary);" data-i18n="auth.has_account">มีบัญชีอยู่แล้ว?</span>
+                <a href="{{ url_for('auth.login') }}" class="fw-semibold text-decoration-none ms-1" style="color:var(--ios-blue);" data-i18n="nav.sign_in">เข้าสู่ระบบ</a>
+            </div>
+        </div>
+    </section>
+</div>
+{% endblock %}

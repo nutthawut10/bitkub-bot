@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}ติดต่อทีมงาน — Bitkub Bot{% endblock %}
+{% block page_title %}<span data-i18n="contact.title">ติดต่อเรา</span>{% endblock %}
+{% block meta_description %}ติดต่อทีมซัพพอร์ต Bitkub Bot สอบถามการใช้งานแพ็กเกจ โปรโมชัน หรือแจ้งปัญหาได้ตลอด 24 ชม.{% endblock %}
+
+{% block content %}
+<div class="contact-shell mx-auto" style="max-width: 1040px;">
+
+    <div class="mb-4">
+        <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em;" data-i18n="contact.title">ติดต่อทีมงาน</h2>
+        <p class="text-secondary small mb-0" data-i18n="contact.subtitle">สอบถามการใช้งาน แพ็กเกจ Pro / Lifetime หรือแจ้งปัญหาเทคนิค ทีมงานตอบกลับรวดเร็ว</p>
+    </div>
+
+    <div class="row g-4">
+        <!-- Support Channels -->
+        <div class="col-12 col-lg-5 d-flex flex-column gap-3">
+            <div class="ios-card ios-glass p-4">
+                <h6 class="fw-bold mb-3" data-i18n="contact.channels_title">ช่องทางการติดต่อ</h6>
+                <div class="ios-list-group">
+                    <div class="ios-list-item d-flex align-items-center gap-3 py-3 px-3">
+                        <div class="contact-icon-badge bg-success-subtle text-success"><i class="fab fa-line fs-5"></i></div>
+                        <div class="min-w-0">
+                            <div class="small fw-bold">LINE Official</div>
+                            <div class="text-secondary small text-truncate">@bitkubbot-th</div>
+                        </div>
+                    </div>
+                    <div class="ios-list-item d-flex align-items-center gap-3 py-3 px-3">
+                        <div class="contact-icon-badge bg-primary-subtle text-primary"><i class="fas fa-envelope"></i></div>
+                        <div class="min-w-0">
+                            <div class="small fw-bold">Email Support</div>
+                            <div class="text-secondary small text-truncate">support@bitkubbot.app</div>
+                        </div>
+                    </div>
+                    <div class="ios-list-item d-flex align-items-center gap-3 py-3 px-3">
+                        <div class="contact-icon-badge bg-info-subtle text-info"><i class="fab fa-telegram fs-5"></i></div>
+                        <div class="min-w-0">
+                            <div class="small fw-bold">Telegram Community</div>
+                            <div class="text-secondary small text-truncate">t.me/bitkubbot_official</div>
+                        </div>
+                    </div>
+                    <div class="ios-list-item d-flex align-items-center gap-3 py-3 px-3">
+                        <div class="contact-icon-badge bg-warning-subtle text-warning"><i class="fas fa-clock"></i></div>
+                        <div class="min-w-0">
+                            <div class="small fw-bold" data-i18n="contact.response_time">เวลาตอบกลับโดยเฉลี่ย</div>
+                            <div class="text-secondary small">ภายใน 15–30 นาที (09:00 – 22:00 น.)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Contact Form -->
+        <div class="col-12 col-lg-7">
+            <div class="ios-card ios-glass p-4">
+                <h6 class="fw-bold mb-3"><i class="fas fa-paper-plane text-primary me-2"></i><span data-i18n="contact.form_title">ส่งข้อความถึงทีมงาน</span></h6>
+                <form method="POST" action="{{ url_for('main.contact') }}" class="d-flex flex-column gap-3">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                    <div class="row g-3">
+                        <div class="col-12 col-sm-6">
+                            <label for="contact_name" class="form-label small fw-semibold text-secondary" data-i18n="contact.name">ชื่อของคุณ</label>
+                            <input type="text" id="contact_name" name="name" class="form-control ios-input"
+                                   value="{{ current_user.username if current_user.is_authenticated else '' }}"
+                                   placeholder="กรอกชื่อ-นามสกุล หรือ ชื่อเล่น" required maxlength="100">
+                        </div>
+                        <div class="col-12 col-sm-6">
+                            <label for="contact_email" class="form-label small fw-semibold text-secondary" data-i18n="contact.email">อีเมลติดต่อกลับ</label>
+                            <input type="email" id="contact_email" name="email" class="form-control ios-input"
+                                   placeholder="you@example.com" required maxlength="120">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="contact_subject" class="form-label small fw-semibold text-secondary" data-i18n="contact.subject">หัวข้อเรื่อง</label>
+                        <input type="text" id="contact_subject" name="subject" class="form-control ios-input"
+                               placeholder="เช่น สอบถามแพ็กเกจ Lifetime / แจ้งปัญหาการเชื่อมต่อ API" required maxlength="160">
+                    </div>
+
+                    <div>
+                        <label for="contact_message" class="form-label small fw-semibold text-secondary" data-i18n="contact.message">รายละเอียดข้อความ</label>
+                        <textarea id="contact_message" name="message" rows="5" class="form-control ios-input"
+                                  placeholder="พิมพ์รายละเอียดที่ต้องการให้ทีมงานช่วยดูแล..." required maxlength="3000"></textarea>
+                    </div>
+
+                    <button type="submit" class="ios-btn-primary py-3 fw-bold">
+                        <i class="fas fa-paper-plane me-2"></i><span data-i18n="contact.submit">ส่งข้อความ</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .contact-icon-badge {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+</style>
+{% endblock %}

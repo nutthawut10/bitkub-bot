@@ -1,0 +1,11 @@
+flask
+sqlalchemy
+flask-sqlalchemy
+flask-login
+flask-migrate
+mysql-connector-python
+requests
+apscheduler
+python-dotenv
+cryptography
+waitress

@@ -1,0 +1,475 @@
+{% from "partials/brand_logo.html" import brand_logo %}
+<!DOCTYPE html>
+<html lang="th" data-bs-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Bitkub Bot">
+    <meta name="theme-color" content="#F5F6F8">
+
+    <title>{% block title %}Bitkub Bot — ระบบบอทเทรดคริปโต AI อัตโนมัติบน Bitkub{% endblock %}</title>
+    {% set seo_desc %}{% block meta_description %}ระบบบอทเทรดคริปโตอัตโนมัติบน Bitkub พร้อม Groq AI วิเคราะห์ตลาด, กองทุน Rebalance หลายเหรียญ, Smart DCA, Grid Bot และพอร์ตจำลอง ฿100,000 ทดลองใช้ฟรี 2 เดือน{% endblock %}{% endset %}
+    <meta name="description" content="{{ seo_desc|trim }}">
+    <meta name="keywords" content="Bitkub Bot, บอทเทรด Bitkub, DCA Bitkub, Grid Bot, Rebalance คริปโต, Groq AI Trading, เทรดคริปโตอัตโนมัติ">
+    <link rel="canonical" href="{{ request.base_url }}">
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Bitkub Bot">
+    <meta property="og:locale" content="th_TH">
+    <meta property="og:url" content="{{ request.base_url }}">
+    <meta property="og:title" content="{{ self.title() }}">
+    <meta property="og:description" content="{{ seo_desc|trim }}">
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ self.title() }}">
+    <meta name="twitter:description" content="{{ seo_desc|trim }}">
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+    {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Bitkub Bot — AI Automated Crypto Trading",
+        "applicationCategory": "FinanceApplication",
+        "operatingSystem": "Web, iOS, Android",
+        "description": "{{ seo_desc|trim }}",
+        "offers": [
+            {
+                "@type": "Offer",
+                "name": "Free 2-Month Trial",
+                "price": "0",
+                "priceCurrency": "THB"
+            },
+            {
+                "@type": "Offer",
+                "name": "Pro Monthly",
+                "price": "500",
+                "priceCurrency": "THB"
+            },
+            {
+                "@type": "Offer",
+                "name": "Lifetime Access",
+                "price": "5000",
+                "priceCurrency": "THB"
+            }
+        ]
+    }
+    </script>
+
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='4' y1='4' x2='60' y2='60' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%230F172A'/%3E%3Cstop offset='55%25' stop-color='%230071E3'/%3E%3Cstop offset='100%25' stop-color='%230EA5E9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='url(%23g)'/%3E%3Cpath d='M16 44L25.5 32.5L32.5 37.5L46 21' fill='none' stroke='%23FFFFFF' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M47 13L48.7 17.3L53 19L48.7 20.7L47 25L45.3 20.7L41 19L45.3 17.3L47 13Z' fill='%2364FFDA'/%3E%3C/svg%3E">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='4' y1='4' x2='60' y2='60' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%230F172A'/%3E%3Cstop offset='55%25' stop-color='%230071E3'/%3E%3Cstop offset='100%25' stop-color='%230EA5E9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='url(%23g)'/%3E%3Cpath d='M16 44L25.5 32.5L32.5 37.5L46 21' fill='none' stroke='%23FFFFFF' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M47 13L48.7 17.3L53 19L48.7 20.7L47 25L45.3 20.7L41 19L45.3 17.3L47 13Z' fill='%2364FFDA'/%3E%3C/svg%3E">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/modern.css') }}" rel="stylesheet">
+
+    <script>
+        (function () {
+            var saved = localStorage.getItem('theme');
+            var theme = (saved === 'dark' || saved === 'light')
+                ? saved
+                : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+            document.documentElement.setAttribute('data-bs-theme', theme);
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', theme === 'dark' ? '#0B0D12' : '#F5F6F8');
+            var savedLang = localStorage.getItem('bitkub_lang');
+            document.documentElement.setAttribute('lang', savedLang === 'en' ? 'en' : 'th');
+        })();
+    </script>
+    {% block head_extra %}{% endblock %}
+</head>
+<body>
+    {% set endpoint = request.endpoint or '' %}
+    {% set req_path = request.path or '' %}
+    {% set user_is_admin = current_user.is_authenticated and (current_user.is_admin if current_user.is_admin is defined else false) %}
+    {% set user_plan = (current_user.plan if current_user.is_authenticated and current_user.plan is defined and current_user.plan else 'TRIAL') %}
+    {% set user_days = (current_user.plan_days_left if current_user.is_authenticated and current_user.plan_days_left is defined else 0) %}
+    {% set user_display_name = (current_user.display_name if current_user.is_authenticated and current_user.display_name is defined and current_user.display_name else (current_user.username if current_user.is_authenticated else '')) %}
+    {% set user_avatar_color = (current_user.avatar_color if current_user.is_authenticated and current_user.avatar_color is defined and current_user.avatar_color else '#0071e3') %}
+    {% set user_initials = (user_display_name[:2]|upper if user_display_name else 'U') %}
+
+    {% set default_page_title = (
+        'แดชบอร์ด' if endpoint == 'main.dashboard' else
+        'ชุมชนเทรด' if req_path.startswith('/community') else
+        'บอท & กลยุทธ์' if endpoint == 'main.bot_control' else
+        'กระเป๋าเงิน' if endpoint == 'main.wallets_page' else
+        'พอร์ตจำลอง' if endpoint == 'simulation.simulation_page' else
+        'OctoBot Hub' if endpoint == 'octobot.octobot_hub' else
+        'โปรไฟล์' if req_path == '/profile' or req_path.startswith('/u/') else
+        'ตั้งค่า' if endpoint == 'main.settings' else
+        'แพ็กเกจ' if req_path.startswith('/pricing') else
+        'ติดต่อเรา' if req_path.startswith('/contact') else
+        'แอดมิน' if req_path.startswith('/admin') else
+        'เข้าสู่ระบบ' if endpoint == 'auth.login' else
+        'สมัครสมาชิก' if endpoint == 'auth.register' else
+        'Bitkub Bot'
+    ) %}
+    {% set default_page_i18n = (
+        'nav.dashboard' if endpoint == 'main.dashboard' else
+        'nav.strategies' if endpoint == 'main.bot_control' else
+        'nav.settings' if endpoint == 'main.settings' else
+        'nav.pricing' if req_path.startswith('/pricing') else
+        'nav.contact' if req_path.startswith('/contact') else
+        'nav.admin' if req_path.startswith('/admin') else
+        'nav.sign_in' if endpoint == 'auth.login' else
+        'auth.create_account' if endpoint == 'auth.register' else
+        ''
+    ) %}
+
+    <!-- Minimal Translucent Desktop Top Navbar (>= 768px, 56px height) -->
+    <header class="ios-desktop-navbar">
+        <div class="container-fluid d-flex align-items-center justify-content-between px-1 px-lg-2">
+            <div class="d-flex align-items-center gap-3 min-w-0">
+                <a class="brand-mark" href="{{ url_for('main.dashboard') if current_user.is_authenticated else url_for('auth.login') }}">
+                    {{ brand_logo(30, 'desk') }}
+                    <span class="brand-title" style="font-size:1.02rem;">Bitkub Bot</span>
+                </a>
+
+                {% if current_user.is_authenticated %}
+                <span class="nav-breadcrumb-pill d-none d-lg-inline-flex">
+                    <span class="nav-status-dot" aria-hidden="true"></span>
+                    <span>{{ default_page_title }}</span>
+                </span>
+
+                <!-- Tablet inline navigation (768px - 991px) -->
+                <nav class="ios-tablet-nav" aria-label="Tablet Navigation">
+                    <a class="ios-pill {% if endpoint == 'main.dashboard' %}active{% endif %}" href="{{ url_for('main.dashboard') }}" data-i18n="nav.dashboard">แดชบอร์ด</a>
+                    <a class="ios-pill {% if req_path.startswith('/community') %}active{% endif %}" href="/community">ชุมชน</a>
+                    <a class="ios-pill {% if endpoint == 'main.bot_control' %}active{% endif %}" href="{{ url_for('main.bot_control') }}" data-i18n="nav.strategies">บอท</a>
+                    <a class="ios-pill {% if endpoint == 'main.wallets_page' %}active{% endif %}" href="{{ url_for('main.wallets_page') }}">กระเป๋า</a>
+                    <a class="ios-pill {% if req_path == '/profile' or req_path.startswith('/u/') %}active{% endif %}" href="/profile">โปรไฟล์</a>
+                </nav>
+                {% else %}
+                <nav class="d-none d-md-inline-flex align-items-center gap-2 ms-1" aria-label="Public Navigation">
+                    <a class="ios-pill {% if req_path.startswith('/pricing') %}active{% endif %}" href="/pricing" data-i18n="nav.pricing">แพ็กเกจ</a>
+                    <a class="ios-pill {% if req_path.startswith('/contact') %}active{% endif %}" href="/contact" data-i18n="nav.contact">ติดต่อ</a>
+                </nav>
+                {% endif %}
+            </div>
+
+            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <!-- Compact Language Switcher (TH | EN) -->
+                <div class="ios-lang-switch" role="group" aria-label="Language Switcher">
+                    <button type="button" data-lang-switch="th" class="active">TH</button>
+                    <button type="button" data-lang-switch="en">EN</button>
+                </div>
+
+                <!-- Theme Toggle -->
+                <button type="button" class="nav-icon-btn" id="theme-toggle" data-theme-toggle data-i18n-title="nav.toggle_theme" title="สลับโหมดสว่าง/มืด" aria-label="Toggle Appearance">
+                    <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                        <circle cx="12" cy="12" r="4"></circle>
+                        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+                    </svg>
+                    <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                    </svg>
+                </button>
+
+                {% if current_user.is_authenticated %}
+                    <a href="/profile" class="user-pill" title="โปรไฟล์ของฉัน">
+                        <span class="user-avatar-dot" style="background: {{ user_avatar_color }};">{{ user_initials }}</span>
+                        <span class="text-truncate">{{ user_display_name }}</span>
+                    </a>
+                    <a class="nav-icon-btn nav-icon-btn-danger" href="{{ url_for('auth.logout') }}" data-i18n-title="nav.logout" title="ออกจากระบบ" aria-label="Logout">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                            <polyline points="16 17 21 12 16 7"></polyline>
+                            <line x1="21" y1="12" x2="9" y2="12"></line>
+                        </svg>
+                    </a>
+                {% else %}
+                    {% if endpoint == 'auth.register' %}
+                        <a class="ios-btn-secondary ios-btn-sm" href="{{ url_for('auth.login') }}" data-i18n="nav.sign_in">เข้าสู่ระบบ</a>
+                    {% else %}
+                        <a class="ios-btn-primary ios-btn-sm" href="{{ url_for('auth.register') }}" data-i18n="nav.get_started">เริ่มฟรี 2 เดือน</a>
+                    {% endif %}
+                {% endif %}
+            </div>
+        </div>
+    </header>
+
+    <!-- Native iOS Mobile Sticky Header (< 768px, Fold 7 safe) -->
+    <header class="ios-mobile-header">
+        <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1 overflow-hidden" style="min-width:0;flex:1;">
+            <a href="{{ url_for('main.dashboard') if current_user.is_authenticated else url_for('auth.login') }}" aria-label="Bitkub Bot Home" style="text-decoration:none;flex-shrink:0;">
+                {{ brand_logo(28, 'mob') }}
+            </a>
+            <h1 class="ios-mobile-title text-truncate mb-0" {% if default_page_i18n %}data-i18n="{{ default_page_i18n }}"{% endif %}>{% block page_title %}{{ default_page_title }}{% endblock %}</h1>
+        </div>
+
+        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+            <div class="ios-lang-switch" role="group" aria-label="Language Switcher">
+                <button type="button" data-lang-switch="th" class="active">TH</button>
+                <button type="button" data-lang-switch="en">EN</button>
+            </div>
+
+            <button type="button" class="theme-toggle-btn" style="width:32px;height:32px;border-radius:10px;" data-theme-toggle data-i18n-title="nav.toggle_theme" title="สลับโหมดสว่าง/มืด" aria-label="Toggle Appearance">
+                <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+                </svg>
+                <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                </svg>
+            </button>
+
+            {% if current_user.is_authenticated %}
+                <a href="{{ url_for('auth.logout') }}" class="theme-toggle-btn" style="width:32px;height:32px;border-radius:10px;color:var(--ios-red);" data-i18n-title="nav.logout" title="ออกจากระบบ" aria-label="Logout">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                        <polyline points="16 17 21 12 16 7"></polyline>
+                        <line x1="21" y1="12" x2="9" y2="12"></line>
+                    </svg>
+                </a>
+            {% endif %}
+        </div>
+    </header>
+
+    <!-- Desktop Grouped Sidebar (>= 992px, Apple/macOS style) -->
+    {% if current_user.is_authenticated %}
+    <aside class="ios-sidebar d-none d-lg-flex" aria-label="Primary Navigation">
+        <!-- Group 1: ภาพรวม -->
+        <div class="ios-sidebar-group-label">ภาพรวม</div>
+
+        <a href="{{ url_for('main.dashboard') }}" class="ios-sidebar-link {% if endpoint == 'main.dashboard' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="9" rx="2"></rect>
+                <rect x="14" y="3" width="7" height="5" rx="2"></rect>
+                <rect x="14" y="12" width="7" height="9" rx="2"></rect>
+                <rect x="3" y="16" width="7" height="5" rx="2"></rect>
+            </svg>
+            <span data-i18n="nav.dashboard">แดชบอร์ด</span>
+        </a>
+
+        <a href="/community" class="ios-sidebar-link {% if req_path.startswith('/community') %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+            <span>ชุมชนเทรด</span>
+        </a>
+
+        <!-- Group 2: การเทรด -->
+        <div class="ios-sidebar-group-label">การเทรด</div>
+
+        <a href="{{ url_for('main.bot_control') }}" class="ios-sidebar-link {% if endpoint == 'main.bot_control' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2v4"></path>
+                <rect x="4" y="6" width="16" height="12" rx="4"></rect>
+                <circle cx="9.5" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
+                <circle cx="14.5" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
+                <path d="M9 22h6"></path>
+            </svg>
+            <span data-i18n="nav.strategies">บอท &amp; กลยุทธ์</span>
+        </a>
+
+        <a href="{{ url_for('simulation.simulation_page') }}" class="ios-sidebar-link {% if endpoint == 'simulation.simulation_page' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 3h6"></path>
+                <path d="M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"></path>
+                <path d="M8 15h8"></path>
+            </svg>
+            <span>พอร์ตจำลอง</span>
+        </a>
+
+        <a href="{{ url_for('octobot.octobot_hub') }}" class="ios-sidebar-link {% if endpoint == 'octobot.octobot_hub' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
+            </svg>
+            <span>OctoBot Hub</span>
+        </a>
+
+        <a href="{{ url_for('main.wallets_page') }}" class="ios-sidebar-link {% if endpoint == 'main.wallets_page' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="5" width="20" height="14" rx="3"></rect>
+                <path d="M16 12h4"></path>
+                <circle cx="16" cy="12" r="1" fill="currentColor" stroke="none"></circle>
+            </svg>
+            <span>กระเป๋าเงิน</span>
+        </a>
+
+        <!-- Group 3: บัญชี -->
+        <div class="ios-sidebar-group-label">บัญชี</div>
+
+        <a href="/profile" class="ios-sidebar-link {% if req_path == '/profile' or req_path.startswith('/u/') %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+            <span>โปรไฟล์ของฉัน</span>
+        </a>
+
+        <a href="/pricing" class="ios-sidebar-link {% if req_path.startswith('/pricing') %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+            </svg>
+            <span data-i18n="nav.pricing">แพ็กเกจ</span>
+        </a>
+
+        <a href="{{ url_for('main.settings') }}" class="ios-sidebar-link {% if endpoint == 'main.settings' %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span data-i18n="nav.settings">ตั้งค่า</span>
+        </a>
+
+        <a href="/contact" class="ios-sidebar-link {% if req_path.startswith('/contact') %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span data-i18n="nav.contact">ติดต่อ</span>
+        </a>
+
+        {% if user_is_admin %}
+        <a href="/admin" class="ios-sidebar-link {% if req_path.startswith('/admin') %}active{% endif %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            </svg>
+            <span data-i18n="nav.admin">แอดมิน</span>
+        </a>
+        {% endif %}
+
+        <!-- Compact User Mini-Profile Card -->
+        <div class="mt-auto pt-3">
+            <a href="/profile" class="ios-sidebar-profile">
+                <span class="ios-sidebar-avatar" style="background: {{ user_avatar_color }};">{{ user_initials }}</span>
+                <div class="min-w-0 flex-grow-1">
+                    <div class="fw-semibold text-truncate" style="font-size:0.82rem;line-height:1.25;">{{ user_display_name }}</div>
+                    <div class="d-flex align-items-center gap-1 mt-1">
+                        <span class="plan-badge" style="font-size:0.65rem;padding:0.12rem 0.45rem;">
+                            {% if user_plan == 'LIFETIME' %}
+                                <span data-i18n="plan.lifetime">LIFETIME</span>
+                            {% elif user_plan == 'PRO_MONTHLY' %}
+                                <span data-i18n="plan.pro">PRO</span>
+                            {% elif user_plan == 'TRIAL' %}
+                                <span data-i18n="plan.trial">ทดลองฟรี</span>
+                            {% else %}
+                                <span data-i18n="plan.free">ฟรี</span>
+                            {% endif %}
+                        </span>
+                        {% if user_days > 0 and user_plan != 'LIFETIME' %}
+                        <span class="tabular-nums" style="font-size:0.66rem;color:var(--ios-text-tertiary);">{{ user_days }}d</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </a>
+        </div>
+    </aside>
+    {% endif %}
+
+    <!-- Main Content -->
+    <main class="{% if current_user.is_authenticated %}main-content-wrapper has-sidebar{% else %}auth-layout{% endif %}">
+        <div class="container-xxl px-3 px-md-4">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                <div class="d-flex flex-column gap-2 mb-3">
+                    {% for category, message in messages %}
+                    {% set cat = category if category in ['success', 'danger', 'warning', 'info'] else 'info' %}
+                    <div class="alert ios-alert ios-alert-{{ cat }} alert-dismissible fade show mb-0" role="alert">
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="fas {% if cat == 'success' %}fa-check-circle text-success{% elif cat == 'danger' %}fa-circle-exclamation text-danger{% elif cat == 'warning' %}fa-triangle-exclamation text-warning{% else %}fa-circle-info text-primary{% endif %}"></i>
+                            <span style="font-size:0.9rem;font-weight:500;">{{ message }}</span>
+                        </div>
+                        <button type="button" class="btn-close position-static p-1 ms-2" data-bs-dismiss="alert" aria-label="Close"></button>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            {% endwith %}
+
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    <!-- Native iOS Floating 5-Tab Bottom Bar (< 768px, Fold 7 344px safe) -->
+    {% if current_user.is_authenticated %}
+    <nav class="ios-tab-bar ios-tab-bar-5" aria-label="Mobile Tab Bar">
+        <a href="{{ url_for('main.dashboard') }}" class="ios-tab-item {% if endpoint == 'main.dashboard' %}active{% endif %}" data-tab="dashboard">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="9" rx="2"></rect>
+                <rect x="14" y="3" width="7" height="5" rx="2"></rect>
+                <rect x="14" y="12" width="7" height="9" rx="2"></rect>
+                <rect x="3" y="16" width="7" height="5" rx="2"></rect>
+            </svg>
+            <span>หน้าหลัก</span>
+        </a>
+
+        <a href="{{ url_for('main.bot_control') }}" class="ios-tab-item {% if endpoint == 'main.bot_control' %}active{% endif %}" data-tab="bot">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2v4"></path>
+                <rect x="4" y="6" width="16" height="12" rx="4"></rect>
+                <circle cx="9.5" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
+                <circle cx="14.5" cy="12" r="1.2" fill="currentColor" stroke="none"></circle>
+                <path d="M9 22h6"></path>
+            </svg>
+            <span data-i18n="nav.bot">บอท</span>
+        </a>
+
+        <a href="/community" class="ios-tab-item {% if req_path.startswith('/community') %}active{% endif %}" data-tab="community">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+            <span>ชุมชน</span>
+        </a>
+
+        <a href="{{ url_for('main.wallets_page') }}" class="ios-tab-item {% if endpoint == 'main.wallets_page' %}active{% endif %}" data-tab="wallets">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="5" width="20" height="14" rx="3"></rect>
+                <path d="M16 12h4"></path>
+            </svg>
+            <span>กระเป๋า</span>
+        </a>
+
+        <a href="/profile" class="ios-tab-item {% if req_path == '/profile' or req_path.startswith('/u/') %}active{% endif %}" data-tab="profile">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+            <span>โปรไฟล์</span>
+        </a>
+    </nav>
+    {% endif %}
+
+    <!-- Floating Back to Top -->
+    <button type="button"
+            class="ios-glass rounded-circle position-fixed bottom-0 end-0 m-4 d-none align-items-center justify-content-center"
+            id="btn-back-to-top"
+            aria-label="Scroll to top"
+            style="width:44px;height:44px;z-index:1045;color:var(--ios-blue);cursor:pointer;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="18 15 12 9 6 15"></polyline>
+        </svg>
+    </button>
+
+    <!-- Core Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+    <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/coin_picker.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/strategy_guide.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/backtest_modal.js') }}"></script>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,74 @@
+<div class="d-inline-flex align-items-center gap-1 flex-wrap">
+    <button type="button"
+            class="btn btn-outline-success btn-sm rounded-pill px-2 py-1 fw-semibold"
+            style="font-size: 0.72rem;"
+            title="Backtest &amp; Forward Test"
+            onclick="window.BacktestModal && window.BacktestModal.openForBot({{ s.id }}, '{{ s.symbol }}', '{{ s.strategy_type }}', 'backtest')">
+        <i class="fas fa-chart-area me-1"></i><span>Test</span>
+    </button>
+
+    <button type="button"
+            class="btn btn-outline-info btn-sm rounded-pill px-2 py-1"
+            title="คู่มือ Animation"
+            data-i18n-title="bot.animated_guide"
+            onclick="openGuideForStrategy('{{ s.strategy_type }}')">
+        <i class="fas fa-circle-play"></i>
+    </button>
+
+    <form method="POST" action="{{ url_for('main.toggle_strategy', id=s.id) }}" class="d-inline m-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit"
+                class="btn btn-sm rounded-pill px-2 py-1 {{ 'btn-outline-secondary' if s.is_active else 'btn-outline-success' }}"
+                title="{{ 'หยุดชั่วคราว' if s.is_active else 'เปิดทำงาน' }}">
+            <i class="fas fa-{{ 'pause' if s.is_active else 'play' }}"></i>
+        </button>
+    </form>
+
+    <button type="button"
+            class="btn btn-outline-primary btn-sm rounded-pill px-2 py-1"
+            title="แก้ไขกลยุทธ์"
+            onclick="openEditModal(this)"
+            data-edit-url="{{ url_for('main.edit_strategy', id=s.id) }}"
+            data-symbol="{{ s.symbol }}"
+            data-type="{{ s.strategy_type }}"
+            data-active="{{ 'true' if s.is_active else 'false' }}"
+            data-risk-level="{{ s.risk_level or 'LOW' }}"
+            data-horizon="{{ s.timeframe_horizon or 'LONG' }}"
+            data-dca-amount="{{ s.dca_amount or '' }}"
+            data-dca-interval="{{ s.dca_interval or 'daily' }}"
+            data-dca-time="{{ s.dca_time or '09:00' }}"
+            data-target-percent="{{ s.target_percent or '' }}"
+            data-rebalance-threshold="{{ s.rebalance_threshold or '' }}"
+            data-budget="{{ s.budget or '' }}"
+            data-rebalance-mode="{{ s.rebalance_mode or 'percent' }}"
+            data-rebalance-basket="{{ s.rebalance_basket or '' }}"
+            data-timeframe="{{ s.timeframe or '60' }}"
+            data-cdc-amount="{{ s.dca_amount or '' }}"
+            data-period-1="{{ s.period_1 or '' }}"
+            data-period-2="{{ s.period_2 or '' }}"
+            data-period-3="{{ s.period_3 or '' }}"
+            data-buy-threshold="{{ s.buy_threshold or '' }}"
+            data-sell-threshold="{{ s.sell_threshold or '' }}"
+            data-grid-lower="{{ s.grid_lower or '' }}"
+            data-grid-upper="{{ s.grid_upper or '' }}"
+            data-grid-levels="{{ s.grid_levels or 5 }}"
+            data-stop-loss="{{ s.stop_loss_pct or 0 }}"
+            data-take-profit="{{ s.take_profit_pct or 0 }}"
+            data-trailing-stop="{{ s.trailing_stop_pct or 0 }}"
+            data-cooldown="{{ s.cooldown_minutes if s.cooldown_minutes is not none else 15 }}"
+            data-paper-mode="{{ 'true' if s.paper_mode else 'false' }}"
+            data-ai-confidence="{{ s.ai_confidence_min or 70 }}"
+            data-ai-model="{{ s.ai_model or 'openai/gpt-oss-120b' }}"
+            data-wallet-id="{{ s.wallet_id or '' }}"
+            data-max-allocation="{{ s.max_allocation_thb or 0 }}">
+        <i class="fas fa-sliders"></i>
+    </button>
+
+    <form method="POST" action="{{ url_for('main.delete_strategy', id=s.id) }}" class="d-inline m-0"
+          onsubmit="return confirm('ลบกลยุทธ์ {{ s.symbol }} ({{ s.strategy_type }}) ใช่หรือไม่?');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-2 py-1" title="ลบกลยุทธ์">
+            <i class="fas fa-trash-alt"></i>
+        </button>
+    </form>
+</div>
