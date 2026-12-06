@@ -14,32 +14,32 @@
     <div class="row g-4">
         <!-- Support Channels -->
         <div class="col-12 col-lg-5 d-flex flex-column gap-3">
-            <div class="ios-card ios-glass p-4">
+            <div class="ios-card p-3 p-md-4">
                 <h6 class="fw-bold mb-3" data-i18n="contact.channels_title">ช่องทางการติดต่อ</h6>
                 <div class="ios-list-group">
                     <div class="ios-list-item d-flex align-items-center gap-3 py-3 px-3">
-                        <div class="contact-icon-badge bg-success-subtle text-success"><i class="fab fa-line fs-5"></i></div>
+                        <div class="contact-icon-badge"><i class="fab fa-line fs-5"></i></div>
                         <div class="min-w-0">
                             <div class="small fw-bold">LINE Official</div>
-                            <div class="text-secondary small text-truncate">@bitkubbot-th</div>
+                            <div class="text-secondary small text-truncate">@091icunf</div>
                         </div>
                     </div>
                     <div class="ios-list-item d-flex align-items-center gap-3 py-3 px-3">
-                        <div class="contact-icon-badge bg-primary-subtle text-primary"><i class="fas fa-envelope"></i></div>
+                        <div class="contact-icon-badge"><i class="fas fa-envelope"></i></div>
                         <div class="min-w-0">
                             <div class="small fw-bold">Email Support</div>
                             <div class="text-secondary small text-truncate">support@bitkubbot.app</div>
                         </div>
                     </div>
                     <div class="ios-list-item d-flex align-items-center gap-3 py-3 px-3">
-                        <div class="contact-icon-badge bg-info-subtle text-info"><i class="fab fa-telegram fs-5"></i></div>
+                        <div class="contact-icon-badge"><i class="fab fa-telegram fs-5"></i></div>
                         <div class="min-w-0">
                             <div class="small fw-bold">Telegram Community</div>
                             <div class="text-secondary small text-truncate">t.me/bitkubbot_official</div>
                         </div>
                     </div>
                     <div class="ios-list-item d-flex align-items-center gap-3 py-3 px-3">
-                        <div class="contact-icon-badge bg-warning-subtle text-warning"><i class="fas fa-clock"></i></div>
+                        <div class="contact-icon-badge"><i class="fas fa-clock"></i></div>
                         <div class="min-w-0">
                             <div class="small fw-bold" data-i18n="contact.response_time">เวลาตอบกลับโดยเฉลี่ย</div>
                             <div class="text-secondary small">ภายใน 15–30 นาที (09:00 – 22:00 น.)</div>
@@ -51,7 +51,7 @@
 
         <!-- Contact Form -->
         <div class="col-12 col-lg-7">
-            <div class="ios-card ios-glass p-4">
+            <div class="ios-card p-3 p-md-4">
                 <h6 class="fw-bold mb-3"><i class="fas fa-paper-plane text-primary me-2"></i><span data-i18n="contact.form_title">ส่งข้อความถึงทีมงาน</span></h6>
                 <form method="POST" action="{{ url_for('main.contact') }}" class="d-flex flex-column gap-3">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -93,13 +93,19 @@
 
 <style>
     .contact-icon-badge {
-        width: 40px;
-        height: 40px;
-        border-radius: 12px;
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
+        background: rgba(15, 23, 42, 0.05);
+        color: var(--ios-text-secondary);
+    }
+    [data-bs-theme="dark"] .contact-icon-badge {
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--ios-text-secondary);
     }
 </style>
 {% endblock %}

@@ -3,12 +3,12 @@
 {% block page_title %}<span data-i18n="dash.title">แดชบอร์ด</span>{% endblock %}
 
 {% block content %}
-<div class="dashboard-shell mx-auto" style="max-width: 1440px;">
+<div class="dashboard-shell mx-auto" style="max-width: 1280px;">
 
     {% if api_warning %}
     <div class="ios-card ios-glass p-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2 border-warning-subtle" role="alert">
         <div class="d-flex align-items-center gap-2 min-w-0">
-            <div class="ios-icon-badge bg-warning-subtle text-warning"><i class="fas fa-exclamation-triangle"></i></div>
+            <div class="ios-icon-badge bg-body-secondary text-secondary"><i class="fas fa-exclamation-triangle"></i></div>
             <div class="small fw-medium">{{ api_warning }}</div>
         </div>
         {% if not current_user.bitkub_api_key %}
@@ -21,11 +21,8 @@
     <section id="onboardingChecklistCard" class="ios-card ios-glass p-3 p-md-4 mb-3">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
             <div class="d-flex align-items-center gap-2 min-w-0">
-                <span class="ios-pill bg-primary-subtle text-primary fw-bold" style="font-size:0.7rem;">
-                    <i class="fas fa-rocket me-1"></i><span data-i18n="onboard.badge">เริ่มต้นใช้งาน</span>
-                </span>
-                <span class="fw-bold small" data-i18n="onboarding.title">เช็กลิสต์เริ่มต้น 3 ขั้นตอน</span>
-                <span class="badge rounded-pill text-bg-primary tabular-nums">{{ onboarding.completed_count }}/3</span>
+                <span class="fw-semibold small text-body" data-i18n="onboarding.title">เช็กลิสต์เริ่มต้น 3 ขั้นตอน</span>
+                <span class="ios-pill bg-body-secondary text-secondary tabular-nums" style="font-size:0.7rem;">{{ onboarding.completed_count }}/3</span>
             </div>
             <button type="button" class="btn btn-sm btn-link text-secondary p-1" onclick="dismissOnboardingCard()" aria-label="ซ่อนเช็กลิสต์">
                 <i class="fas fa-xmark"></i>
@@ -133,7 +130,7 @@
             <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
                 <div>
                     <div class="d-flex align-items-center gap-2 mb-1">
-                        <span class="ios-pill bg-info-subtle text-info small fw-semibold"><i class="fas fa-flask me-1"></i><span data-i18n="sim.title">พอร์ตจำลองเสมือนจริง</span></span>
+                        <span class="ios-pill bg-body-secondary text-secondary small fw-semibold"><i class="fas fa-flask me-1"></i><span data-i18n="sim.title">พอร์ตจำลองเสมือนจริง</span></span>
                         <span class="small fw-bold tabular-nums {{ 'text-success' if paper_wallet.pnl_thb >= 0 else 'text-danger' }}">
                             {{ '+' if paper_wallet.pnl_thb >= 0 else '' }}฿{{ "{:,.2f}".format(paper_wallet.pnl_thb) }}
                             ({{ '+' if paper_wallet.pnl_pct >= 0 else '' }}{{ "{:,.2f}".format(paper_wallet.pnl_pct) }}%)
@@ -227,7 +224,7 @@
                             <span class="fw-bold small text-truncate">{{ s.symbol }}</span>
                             <span class="ios-pill bg-body-secondary" style="font-size: 0.66rem;">{{ s.strategy_type }}</span>
                         </div>
-                        <span class="ios-pill {{ 'bg-info-subtle text-info' if s.paper_mode else 'bg-primary-subtle text-primary' }}" style="font-size: 0.64rem;">
+                        <span class="ios-pill {{ 'bg-body-secondary text-secondary' if s.paper_mode else 'bg-primary-subtle text-primary' }}" style="font-size: 0.64rem;">
                             {{ 'SIM' if s.paper_mode else 'LIVE' }}
                         </span>
                     </div>
@@ -522,7 +519,7 @@
                             <td><span class="ios-pill {{ 'ios-badge-low' if t.side == 'BUY' else 'ios-badge-high' }}">{{ t.side }}</span></td>
                             <td>
                                 {% set lbl = t.strategy_label or 'Manual' %}
-                                <span class="ios-pill {{ 'bg-info-subtle text-info' if ('[PAPER]' in lbl or t.is_paper) else 'bg-body-secondary text-secondary' }}">{{ lbl }}</span>
+                                <span class="ios-pill bg-body-secondary text-secondary">{{ lbl }}</span>
                             </td>
                             <td class="text-end tabular-nums small">฿{{ "{:,.2f}".format(t.price or 0) }}</td>
                             <td class="text-end fw-bold tabular-nums small">฿{{ "{:,.2f}".format(t.cost or 0) }}</td>

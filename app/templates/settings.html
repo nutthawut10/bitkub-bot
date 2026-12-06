@@ -20,17 +20,17 @@
                 <div class="min-w-0">
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <h4 class="fw-bold mb-0 text-truncate" style="letter-spacing:-0.02em;">{{ s_display }}</h4>
-                        <span class="ios-pill bg-primary-subtle text-primary fw-bold" style="font-size:0.68rem;">{{ s_plan }}</span>
+                        <span class="ios-pill fw-semibold" style="font-size:0.68rem;background:rgba(15,23,42,0.06);color:var(--ios-text);">{{ s_plan }}</span>
                         {% if current_user.is_admin %}
-                        <span class="ios-pill bg-warning-subtle text-warning-emphasis fw-semibold" style="font-size:0.68rem;"><i class="fas fa-crown me-1"></i>Admin</span>
+                        <span class="ios-pill fw-semibold" style="font-size:0.68rem;background:rgba(15,23,42,0.06);color:var(--ios-text-secondary);"><i class="fas fa-shield-halved me-1"></i>Admin</span>
                         {% endif %}
                     </div>
                     <div class="small text-secondary text-truncate">
                         @{{ current_user.username }}{% if current_user.email %} • {{ current_user.email }}{% endif %}
                     </div>
                     <div class="mt-1">
-                        <span class="ios-pill bg-success-subtle text-success fw-semibold" style="font-size:0.7rem;">
-                            <i class="fas fa-user-shield me-1"></i>การตั้งค่าส่วนตัวแยกเฉพาะบัญชี @{{ current_user.username }} (ไม่ปะปนกับผู้ใช้อื่น)
+                        <span class="small text-secondary d-inline-flex align-items-center gap-1" style="font-size:0.74rem;">
+                            <i class="fas fa-user-shield text-secondary"></i>การตั้งค่าส่วนตัวแยกเฉพาะบัญชี @{{ current_user.username }}
                         </span>
                     </div>
                 </div>
@@ -41,7 +41,7 @@
                 </a>
                 {% if current_user.is_admin %}
                 <a href="/admin" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold">
-                    <i class="fas fa-shield-halved text-warning me-1"></i>ตั้งค่าระบบ (Admin)
+                    <i class="fas fa-shield-halved me-1"></i>ตั้งค่าระบบ (Admin)
                 </a>
                 {% endif %}
             </div>
@@ -150,7 +150,7 @@
                 <div class="ios-card p-3 p-md-4 h-100">
                     <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
                         <div class="d-flex align-items-center gap-2 min-w-0">
-                            <div class="sec-icon-badge bg-danger-subtle text-danger flex-shrink-0">
+                            <div class="sec-icon-badge flex-shrink-0">
                                 <i class="fas fa-shield-virus"></i>
                             </div>
                             <div class="min-w-0">
@@ -196,7 +196,7 @@
             <div class="col-12 col-lg-6">
                 <div class="ios-card p-3 p-md-4 h-100">
                     <div class="d-flex align-items-center gap-2 mb-3">
-                        <div class="sec-icon-badge bg-primary-subtle text-primary"><i class="fas fa-id-card"></i></div>
+                        <div class="sec-icon-badge"><i class="fas fa-id-card"></i></div>
                         <div>
                             <h6 class="fw-bold mb-0">ข้อมูลบัญชีและความเป็นส่วนตัว</h6>
                             <small class="text-secondary">แก้ไขชื่อที่แสดง อีเมล และการแสดงผลในชุมชนเทรด</small>
@@ -239,7 +239,7 @@
             <div class="col-12 col-lg-6 d-flex flex-column gap-3">
                 <div class="ios-card p-3 p-md-4">
                     <div class="d-flex align-items-center gap-2 mb-3">
-                        <div class="sec-icon-badge bg-warning-subtle text-warning"><i class="fas fa-lock"></i></div>
+                        <div class="sec-icon-badge"><i class="fas fa-lock"></i></div>
                         <div>
                             <h6 class="fw-bold mb-0">เปลี่ยนรหัสผ่าน</h6>
                             <small class="text-secondary">อุปกรณ์อื่นที่ล็อกอินบัญชีนี้จะถูกออกจากระบบอัตโนมัติ</small>
@@ -272,7 +272,7 @@
                 <!-- Security Status -->
                 <div class="ios-card p-3 p-md-4">
                     <div class="d-flex align-items-center gap-2 mb-2">
-                        <div class="sec-icon-badge bg-success-subtle text-success"><i class="fas fa-shield-halved"></i></div>
+                        <div class="sec-icon-badge"><i class="fas fa-shield-halved"></i></div>
                         <h6 class="fw-bold mb-0" data-i18n="settings.security_section">ความปลอดภัยและการเข้ารหัส</h6>
                     </div>
                     <div class="ios-list-group">
@@ -298,7 +298,7 @@
                 <div class="ios-card p-3 p-md-4 h-100">
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                         <div class="d-flex align-items-center gap-2">
-                            <div class="sec-icon-badge bg-success-subtle text-success"><i class="fab fa-line fa-lg"></i></div>
+                            <div class="sec-icon-badge"><i class="fab fa-line fa-lg"></i></div>
                             <div>
                                 <h6 class="fw-bold mb-0">เชื่อมต่อ LINE OA ส่วนตัว (@091icunf)</h6>
                                 <small class="text-secondary">รับแจ้งเตือนบอท สรุปพอร์ต และสั่งงานผ่านแชท LINE ของคุณเอง</small>
@@ -368,7 +368,7 @@
             <div class="col-12 col-lg-6">
                 <div class="ios-card p-3 p-md-4 h-100">
                     <div class="d-flex align-items-center gap-2 mb-3">
-                        <div class="sec-icon-badge bg-info-subtle text-info"><i class="fas fa-bell"></i></div>
+                        <div class="sec-icon-badge"><i class="fas fa-bell"></i></div>
                         <div>
                             <h6 class="fw-bold mb-0">แจ้งเตือน Telegram / Discord ส่วนตัว</h6>
                             <small class="text-secondary">เข้ารหัสแยกเฉพาะบัญชี @{{ current_user.username }}</small>
@@ -410,7 +410,7 @@
             <div class="col-12 col-lg-6">
                 <div class="ios-card p-3 p-md-4 h-100">
                     <div class="d-flex align-items-center gap-2 mb-3">
-                        <div class="sec-icon-badge bg-primary-subtle text-primary"><i class="fas fa-sliders"></i></div>
+                        <div class="sec-icon-badge"><i class="fas fa-sliders"></i></div>
                         <div>
                             <h6 class="fw-bold mb-0" data-i18n="settings.appearance_section">การแสดงผลและภาษา</h6>
                             <small class="text-secondary">ปรับแต่งภาษาและโหมดหน้าจอ</small>
@@ -458,13 +458,13 @@
                     <div>
                         <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
                             <div class="d-flex align-items-center gap-2 min-w-0">
-                                <div class="sec-icon-badge bg-warning-subtle text-warning flex-shrink-0"><i class="fas fa-gift"></i></div>
+                                <div class="sec-icon-badge flex-shrink-0"><i class="fas fa-gift"></i></div>
                                 <div class="min-w-0">
                                     <h6 class="fw-bold mb-0" data-i18n="settings.referral_title">ชวนเพื่อนรับฟรี +15 วัน</h6>
                                     <small class="text-secondary" data-i18n="settings.referral_desc">เพื่อนสมัครผ่านลิงก์คุณ รับวันใช้งานเพิ่ม +15 วันทั้งคู่</small>
                                 </div>
                             </div>
-                            <span class="ios-pill bg-primary-subtle text-primary fw-bold flex-shrink-0" style="font-size:0.7rem;">+15 วัน</span>
+                            <span class="ios-pill fw-semibold flex-shrink-0" style="font-size:0.7rem;background:rgba(15,23,42,0.06);color:var(--ios-text);">+15 วัน</span>
                         </div>
 
                         {% set ref_code = (current_user.referral_code if current_user.referral_code is defined and current_user.referral_code else current_user.username) %}
@@ -483,8 +483,8 @@
                         </div>
                     </div>
 
-                    <div class="p-2 px-3 rounded-3 small text-secondary" style="background: rgba(120,120,128,0.08);">
-                        <i class="fas fa-sparkles text-primary me-1"></i>
+                    <div class="p-2 px-3 rounded-3 small text-secondary" style="background: rgba(15,23,42,0.04);">
+                        <i class="fas fa-circle-info me-1"></i>
                         ไม่จำกัดจำนวนเพื่อน — ทุกการสมัครใหม่ผ่านลิงก์ของคุณจะบวกวันใช้งานให้อัตโนมัติทันที
                     </div>
                 </div>
@@ -497,11 +497,17 @@
     .sec-icon-badge {
         width: 36px;
         height: 36px;
-        border-radius: 11px;
+        border-radius: 10px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
+        background: rgba(15, 23, 42, 0.05);
+        color: var(--ios-text-secondary);
+    }
+    [data-bs-theme="dark"] .sec-icon-badge {
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--ios-text-secondary);
     }
     @media (max-width: 480px) {
         .settings-tabs .ios-segmented-btn {

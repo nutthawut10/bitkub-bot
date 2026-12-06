@@ -188,7 +188,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid px-0">
+<div class="container-fluid px-0 mx-auto" style="max-width: 1280px;">
     <!-- Top Compact Header -->
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <div class="min-w-0">
@@ -196,8 +196,8 @@
             <p class="text-secondary mb-0" style="font-size: 0.82rem;" data-i18n="community.subtitle">แชร์ไอเดีย มุมมองตลาด และกลยุทธ์บอทแบบเรียลไทม์</p>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
-            <span class="social-stat-chip"><i class="fas fa-users text-primary"></i> <strong class="text-body tabular-nums">{{ community_stats.total_members }}</strong> สมาชิก</span>
-            <span class="social-stat-chip"><i class="fas fa-comments text-info"></i> <strong class="text-body tabular-nums" id="community-total-posts">{{ community_stats.total_posts }}</strong> โพสต์</span>
+            <span class="social-stat-chip"><i class="fas fa-users text-secondary"></i> <strong class="text-body tabular-nums">{{ community_stats.total_members }}</strong> สมาชิก</span>
+            <span class="social-stat-chip"><i class="fas fa-comments text-secondary"></i> <strong class="text-body tabular-nums" id="community-total-posts">{{ community_stats.total_posts }}</strong> โพสต์</span>
             <span class="social-stat-chip"><i class="fas fa-arrow-trend-up text-success"></i> ขาขึ้น <strong class="text-body tabular-nums">{{ community_stats.bullish_pct }}%</strong></span>
         </div>
     </div>
@@ -251,9 +251,9 @@
                             {% endif %}
 
                             <div class="sentiment-group" role="group" aria-label="มุมมองตลาด">
-                                <button type="button" class="sentiment-opt" data-sentiment="BULLISH">🚀 ขาขึ้น</button>
+                                <button type="button" class="sentiment-opt" data-sentiment="BULLISH"><i class="fas fa-arrow-trend-up me-1"></i>ขาขึ้น</button>
                                 <button type="button" class="sentiment-opt active" data-sentiment="NEUTRAL">เป็นกลาง</button>
-                                <button type="button" class="sentiment-opt" data-sentiment="BEARISH">📉 ขาลง</button>
+                                <button type="button" class="sentiment-opt" data-sentiment="BEARISH"><i class="fas fa-arrow-trend-down me-1"></i>ขาลง</button>
                             </div>
                         </div>
 
@@ -306,12 +306,12 @@
                        class="social-filter-pill {% if active_filter == 'following' %}active{% endif %}" data-i18n="community.filter_following">กำลังติดตาม</a>
                     {% endif %}
                     <a href="{{ url_for('social.community', filter='bullish', symbol=active_symbol or None, q=search_q or None) }}"
-                       class="social-filter-pill {% if active_filter == 'bullish' %}active{% endif %}" data-i18n="community.filter_bullish">ขาขึ้น 🚀</a>
+                       class="social-filter-pill {% if active_filter == 'bullish' %}active{% endif %}" data-i18n="community.filter_bullish">ขาขึ้น</a>
                     <a href="{{ url_for('social.community', filter='top', symbol=active_symbol or None, q=search_q or None) }}"
-                       class="social-filter-pill {% if active_filter == 'top' %}active{% endif %}" data-i18n="community.filter_top">ยอดนิยม 🔥</a>
+                       class="social-filter-pill {% if active_filter == 'top' %}active{% endif %}" data-i18n="community.filter_top">ยอดนิยม</a>
                     {% if not is_guest %}
                     <a href="{{ url_for('social.community', filter='bookmarks', symbol=active_symbol or None, q=search_q or None) }}"
-                       class="social-filter-pill {% if active_filter == 'bookmarks' %}active{% endif %}">ที่บันทึกไว้ 🔖</a>
+                       class="social-filter-pill {% if active_filter == 'bookmarks' %}active{% endif %}"><i class="far fa-bookmark"></i>ที่บันทึกไว้</a>
                     {% endif %}
                 </div>
 
@@ -415,11 +415,11 @@
                             </a>
                             {% endif %}
                             {% if post.sentiment == 'BULLISH' %}
-                            <span class="social-tag-pill social-tag-bullish">🚀 ขาขึ้น BULLISH</span>
+                            <span class="social-tag-pill social-tag-bullish"><i class="fas fa-arrow-trend-up"></i> ขาขึ้น BULLISH</span>
                             {% elif post.sentiment == 'BEARISH' %}
-                            <span class="social-tag-pill social-tag-bearish">📉 ขาลง BEARISH</span>
+                            <span class="social-tag-pill social-tag-bearish"><i class="fas fa-arrow-trend-down"></i> ขาลง BEARISH</span>
                             {% else %}
-                            <span class="social-tag-pill social-tag-neutral">⚖️ เป็นกลาง</span>
+                            <span class="social-tag-pill social-tag-neutral">เป็นกลาง</span>
                             {% endif %}
                             {% if post.strategy_tag %}
                             <span class="social-tag-pill social-tag-strategy">{{ post.strategy_tag }}</span>
@@ -752,9 +752,9 @@
 
     function renderSentimentPill(sentiment) {
         const s = (sentiment || 'NEUTRAL').toUpperCase();
-        if (s === 'BULLISH') return '<span class="social-tag-pill social-tag-bullish">🚀 ขาขึ้น BULLISH</span>';
-        if (s === 'BEARISH') return '<span class="social-tag-pill social-tag-bearish">📉 ขาลง BEARISH</span>';
-        return '<span class="social-tag-pill social-tag-neutral">⚖️ เป็นกลาง</span>';
+        if (s === 'BULLISH') return '<span class="social-tag-pill social-tag-bullish"><i class="fas fa-arrow-trend-up"></i> ขาขึ้น BULLISH</span>';
+        if (s === 'BEARISH') return '<span class="social-tag-pill social-tag-bearish"><i class="fas fa-arrow-trend-down"></i> ขาลง BEARISH</span>';
+        return '<span class="social-tag-pill social-tag-neutral">เป็นกลาง</span>';
     }
 
     function renderCommentHtml(c, postId) {

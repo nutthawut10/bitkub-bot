@@ -4,13 +4,11 @@
 {% block meta_description %}แพ็กเกจ Bitkub Bot ทดลองใช้ฟรี 2 เดือน (60 วัน), Pro รายเดือน ฿500 และ Lifetime ซื้อขาดตลอดชีพ ฿5,000 รองรับ Groq AI และ PromptPay Auto-Payment{% endblock %}
 
 {% block content %}
-<div class="pricing-shell mx-auto" style="max-width: 1120px;">
+<div class="pricing-shell mx-auto" style="max-width: 1040px;">
 
     <!-- Header -->
     <div class="text-center mb-4">
-        <span class="ios-pill bg-primary-subtle text-primary small fw-semibold mb-2 d-inline-block">
-            <i class="fas fa-sparkles me-1"></i><span data-i18n="pricing.badge">คุ้มค่าที่สุดสำหรับนักเทรด Bitkub</span>
-        </span>
+        <div class="small fw-semibold text-secondary text-uppercase mb-1" style="letter-spacing: 0.06em; font-size: 0.72rem;" data-i18n="pricing.badge">คุ้มค่าที่สุดสำหรับนักเทรด Bitkub</div>
         <h2 class="fw-bold mb-2" style="letter-spacing: -0.02em;" data-i18n="pricing.title">เลือกแพ็กเกจที่ใช่สำหรับคุณ</h2>
         <p class="text-secondary small mx-auto mb-0" style="max-width: 560px;" data-i18n="pricing.subtitle">
             เริ่มต้นทดลองใช้ฟรี 2 เดือน พร้อมพอร์ตจำลอง ฿100,000 อัปเกรดอัตโนมัติผ่าน PromptPay QR
@@ -32,11 +30,11 @@
     <!-- 3-Tier Pricing Grid -->
     <section class="pricing-grid mb-5">
         <!-- Tier 1: Free 2-Month Trial -->
-        <div class="ios-card pricing-card p-4 d-flex flex-column justify-content-between">
+        <div class="ios-card pricing-card p-3 p-md-4 d-flex flex-column justify-content-between">
             <div>
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <span class="ios-pill ios-badge-low" data-i18n="pricing.trial_badge">ผู้ใช้ใหม่ทุกคน</span>
-                    <i class="fas fa-gift text-success fs-5"></i>
+                    <i class="fas fa-gift text-secondary fs-6"></i>
                 </div>
                 <h5 class="fw-bold mb-1" data-i18n="pricing.trial_title">ทดลองใช้ฟรี 2 เดือน</h5>
                 <div class="d-flex align-items-baseline gap-1 my-3">
@@ -62,11 +60,11 @@
         </div>
 
         <!-- Tier 2: Pro Monthly (Featured) -->
-        <div class="ios-card pricing-card pricing-card-featured p-4 d-flex flex-column justify-content-between">
+        <div class="ios-card pricing-card pricing-card-featured p-3 p-md-4 d-flex flex-column justify-content-between">
             <div>
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <span class="ios-pill bg-primary text-white" data-i18n="pricing.pro_badge">ยอดนิยม</span>
-                    <i class="fas fa-bolt text-primary fs-5"></i>
+                    <i class="fas fa-bolt text-primary fs-6"></i>
                 </div>
                 <h5 class="fw-bold mb-1" data-i18n="pricing.pro_title">Pro รายเดือน</h5>
                 <div class="d-flex align-items-baseline gap-1 my-3">
@@ -92,11 +90,11 @@
         </div>
 
         <!-- Tier 3: Lifetime -->
-        <div class="ios-card pricing-card p-4 d-flex flex-column justify-content-between">
+        <div class="ios-card pricing-card p-3 p-md-4 d-flex flex-column justify-content-between">
             <div>
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <span class="ios-pill ios-badge-medium" data-i18n="pricing.life_badge">คุ้มที่สุด</span>
-                    <i class="fas fa-crown text-warning fs-5"></i>
+                    <i class="fas fa-crown text-secondary fs-6"></i>
                 </div>
                 <h5 class="fw-bold mb-1" data-i18n="pricing.life_title">ซื้อขาดตลอดชีพ (Lifetime)</h5>
                 <div class="d-flex align-items-baseline gap-1 my-3">
@@ -104,10 +102,10 @@
                     <span class="text-secondary small">/ ครั้งเดียว</span>
                 </div>
                 <ul class="list-unstyled d-flex flex-column gap-2 small text-secondary mb-4">
-                    <li><i class="fas fa-check text-warning me-2"></i><strong>จ่ายครั้งเดียว ใช้ได้ตลอดชีพ</strong> ไม่มีรายเดือน</li>
-                    <li><i class="fas fa-check text-warning me-2"></i>ครบทุกฟีเจอร์ Pro + อัปเดตกลยุทธ์ใหม่ฟรี</li>
-                    <li><i class="fas fa-check text-warning me-2"></i>สิทธิ์ Priority Support ดูแลพิเศษ</li>
-                    <li><i class="fas fa-check text-warning me-2"></i>ประหยัดกว่าจ่ายรายเดือนระยะยาว</li>
+                    <li><i class="fas fa-check text-primary me-2"></i><strong>จ่ายครั้งเดียว ใช้ได้ตลอดชีพ</strong> ไม่มีรายเดือน</li>
+                    <li><i class="fas fa-check text-primary me-2"></i>ครบทุกฟีเจอร์ Pro + อัปเดตกลยุทธ์ใหม่ฟรี</li>
+                    <li><i class="fas fa-check text-primary me-2"></i>สิทธิ์ Priority Support ดูแลพิเศษ</li>
+                    <li><i class="fas fa-check text-primary me-2"></i>ประหยัดกว่าจ่ายรายเดือนระยะยาว</li>
                 </ul>
             </div>
             {% if current_user.is_authenticated %}
@@ -137,7 +135,7 @@
                         <th>ฟีเจอร์</th>
                         <th class="text-center">Free Trial (60 วัน)</th>
                         <th class="text-center text-primary">Pro (฿500/เดือน)</th>
-                        <th class="text-center text-warning">Lifetime (฿5,000)</th>
+                        <th class="text-center text-body">Lifetime (฿5,000)</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -175,7 +173,7 @@
                         <td class="fw-medium">สิทธิ์อัปเดตฟีเจอร์ใหม่ในอนาคต</td>
                         <td class="text-center text-secondary">ช่วงทดลอง</td>
                         <td class="text-center"><i class="fas fa-check text-success"></i> ตลอดอายุสมาชิก</td>
-                        <td class="text-center fw-bold text-warning"><i class="fas fa-crown me-1"></i>ตลอดชีพ</td>
+                        <td class="text-center fw-semibold text-body"><i class="fas fa-crown text-secondary me-1"></i>ตลอดชีพ</td>
                     </tr>
                 </tbody>
             </table>

@@ -198,7 +198,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid px-0" style="max-width: 920px; margin: 0 auto;">
+<div class="container-fluid px-0 mx-auto" style="max-width: 1040px;">
     <!-- 1. Facebook-Style Profile Header Card -->
     <section class="fb-profile-bar mb-4">
         <div id="profile-cover-banner" class="fb-cover fb-cover-{{ profile.cover_theme or 'ocean' }}">
@@ -234,7 +234,7 @@
                                 {{ profile.plan }}
                             </span>
                             {% if profile.is_admin %}
-                            <span class="plan-micro-badge" style="background: rgba(99, 102, 241, 0.16); color: #4f46e5;">
+                            <span class="plan-micro-badge" style="background: rgba(15, 23, 42, 0.08); color: var(--ios-text-secondary);">
                                 <i class="fas fa-shield-halved"></i> ADMIN
                             </span>
                             {% endif %}
@@ -331,7 +331,7 @@
 
     {% if profile_private and not is_own_profile %}
     <section class="social-post-card text-center py-5">
-        <div class="mb-2" style="font-size: 2rem;">🔒</div>
+        <div class="mb-2 text-secondary" style="font-size: 1.75rem;"><i class="fas fa-lock"></i></div>
         <h6 class="fw-bold mb-1">โปรไฟล์นี้ตั้งค่าเป็นส่วนตัว</h6>
         <p class="text-secondary small mb-0">เฉพาะเจ้าของบัญชีเท่านั้นที่สามารถดูข้อมูลและไทม์ไลน์ได้</p>
     </section>
@@ -369,9 +369,9 @@
                             {% endfor %}
                         </select>
                         <div class="sentiment-group" role="group" aria-label="มุมมองตลาด">
-                            <button type="button" class="sentiment-opt" data-sentiment="BULLISH">🚀 ขาขึ้น</button>
+                            <button type="button" class="sentiment-opt" data-sentiment="BULLISH"><i class="fas fa-arrow-trend-up me-1"></i>ขาขึ้น</button>
                             <button type="button" class="sentiment-opt active" data-sentiment="NEUTRAL">เป็นกลาง</button>
-                            <button type="button" class="sentiment-opt" data-sentiment="BEARISH">📉 ขาลง</button>
+                            <button type="button" class="sentiment-opt" data-sentiment="BEARISH"><i class="fas fa-arrow-trend-down me-1"></i>ขาลง</button>
                         </div>
                     </div>
                     <button type="submit" id="btn-submit-post" class="ios-btn-primary ios-btn-sm px-3 fw-semibold">
@@ -443,11 +443,11 @@
                         </a>
                         {% endif %}
                         {% if post.sentiment == 'BULLISH' %}
-                        <span class="social-tag-pill social-tag-bullish">🚀 ขาขึ้น BULLISH</span>
+                        <span class="social-tag-pill social-tag-bullish"><i class="fas fa-arrow-trend-up"></i> ขาขึ้น BULLISH</span>
                         {% elif post.sentiment == 'BEARISH' %}
-                        <span class="social-tag-pill social-tag-bearish">📉 ขาลง BEARISH</span>
+                        <span class="social-tag-pill social-tag-bearish"><i class="fas fa-arrow-trend-down"></i> ขาลง BEARISH</span>
                         {% else %}
-                        <span class="social-tag-pill social-tag-neutral">⚖️ เป็นกลาง</span>
+                        <span class="social-tag-pill social-tag-neutral">เป็นกลาง</span>
                         {% endif %}
                         {% if post.strategy_tag %}
                         <span class="social-tag-pill social-tag-strategy">{{ post.strategy_tag }}</span>
@@ -1005,9 +1005,9 @@
 
     function renderSentimentPill(sentiment) {
         const s = (sentiment || 'NEUTRAL').toUpperCase();
-        if (s === 'BULLISH') return '<span class="social-tag-pill social-tag-bullish">🚀 ขาขึ้น BULLISH</span>';
-        if (s === 'BEARISH') return '<span class="social-tag-pill social-tag-bearish">📉 ขาลง BEARISH</span>';
-        return '<span class="social-tag-pill social-tag-neutral">⚖️ เป็นกลาง</span>';
+        if (s === 'BULLISH') return '<span class="social-tag-pill social-tag-bullish"><i class="fas fa-arrow-trend-up"></i> ขาขึ้น BULLISH</span>';
+        if (s === 'BEARISH') return '<span class="social-tag-pill social-tag-bearish"><i class="fas fa-arrow-trend-down"></i> ขาลง BEARISH</span>';
+        return '<span class="social-tag-pill social-tag-neutral">เป็นกลาง</span>';
     }
 
     function renderCommentHtml(c, postId) {

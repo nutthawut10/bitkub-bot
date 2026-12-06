@@ -4,62 +4,58 @@
    ========================================================================== */
 
 :root {
-    /* Apple / Fintech System Palette — Light Mode */
-    --ios-blue: #0071e3;
-    --ios-blue-hover: #005bb5;
-    --ios-indigo: #5856d6;
-    --ios-purple: #8944ab;
-    --ios-green: #16a34a;
-    --ios-teal: #0d9488;
-    --tc-teal: #14B8A6;
-    --tc-teal-hover: #0D9488;
-    --ios-orange: #ea580c;
-    --ios-red: #dc2626;
-    --ios-yellow: #ca8a04;
+    /* Unified Senior Fintech Palette (Stripe / Linear / Coinbase Advanced) — Light */
+    --ios-blue: #1652F0;
+    --ios-blue-hover: #1244CA;
+    --ios-indigo: #1652F0;
+    --ios-purple: #475569;
+    --ios-green: #15803D;
+    --ios-teal: #1652F0;
+    --tc-teal: #1652F0;
+    --tc-teal-hover: #1244CA;
+    --ios-orange: #B45309;
+    --ios-red: #B91C1C;
+    --ios-yellow: #A16207;
 
     /* Typography */
     --ios-font: 'Prompt', -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
 
-    /* Surfaces & Elevated Cards — Crisp Light */
-    --ios-bg: #F5F6F8;
+    /* Calm Neutrals — Light (90% of UI) */
+    --ios-bg: #F7F8FA;
     --ios-text: #0F172A;
-    --ios-text-secondary: #475569;
+    --ios-text-secondary: #526071;
     --ios-text-tertiary: #64748B;
 
     --ios-glass-bg: #FFFFFF;
-    --ios-glass-bg-strong: rgba(255, 255, 255, 0.88);
+    --ios-glass-bg-strong: rgba(255, 255, 255, 0.90);
     --ios-glass-bg-subtle: #F8FAFC;
-    --ios-glass-border: rgba(15, 23, 42, 0.07);
+    --ios-glass-border: rgba(15, 23, 42, 0.08);
     --ios-glass-stroke: rgba(15, 23, 42, 0.08);
-    --ios-glass-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -4px rgba(15, 23, 42, 0.06);
-    --ios-glass-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.05), 0 12px 28px -8px rgba(15, 23, 42, 0.10);
+    --ios-glass-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --ios-glass-shadow-hover: 0 4px 12px -2px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
 
     --ios-input-bg: #FFFFFF;
-    --ios-input-border: rgba(15, 23, 42, 0.12);
-    --ios-separator: rgba(15, 23, 42, 0.07);
+    --ios-input-border: rgba(15, 23, 42, 0.14);
+    --ios-separator: rgba(15, 23, 42, 0.08);
     --ios-pill-bg: rgba(15, 23, 42, 0.045);
-    --ios-segmented-bg: rgba(15, 23, 42, 0.055);
+    --ios-segmented-bg: rgba(15, 23, 42, 0.05);
     --ios-segmented-active: #FFFFFF;
 
-    /* Subtle Ambient Top Tint — Light (No loud neon) */
-    --mesh-1: rgba(0, 113, 227, 0.045);
-    --mesh-2: rgba(15, 23, 42, 0.02);
-
-    /* Layout Tokens */
-    --sidebar-width: 244px;
+    /* Layout Tokens — Refined Calm Geometry */
+    --sidebar-width: 240px;
     --navbar-height: 56px;
     --mobile-header-height: 54px;
     --tabbar-height: 64px;
-    --ios-radius-sm: 10px;
-    --ios-radius-md: 14px;
-    --ios-radius-lg: 18px;
-    --ios-radius-xl: 24px;
+    --ios-radius-sm: 8px;
+    --ios-radius-md: 12px;
+    --ios-radius-lg: 16px;
+    --ios-radius-xl: 20px;
 
     /* Bootstrap 5 Sync */
     --bs-body-bg: var(--ios-bg);
     --bs-body-color: var(--ios-text);
     --bs-primary: var(--ios-blue);
-    --bs-primary-rgb: 0, 113, 227;
+    --bs-primary-rgb: 22, 82, 240;
     --bs-success: var(--ios-green);
     --bs-danger: var(--ios-red);
     --bs-warning: var(--ios-orange);
@@ -67,50 +63,46 @@
 }
 
 [data-bs-theme="dark"] {
-    /* Apple / Fintech System Palette — Obsidian Dark Mode */
-    --ios-blue: #2997ff;
-    --ios-blue-hover: #52acff;
-    --ios-indigo: #7c7aff;
-    --ios-purple: #bf5af2;
-    --ios-green: #30d158;
-    --ios-teal: #2dd4bf;
-    --tc-teal: #14B8A6;
-    --tc-teal-hover: #2DD4BF;
-    --ios-orange: #ff9f0a;
-    --ios-red: #ff453a;
-    --ios-yellow: #ffd60a;
+    /* Unified Senior Fintech Palette — Dark */
+    --ios-blue: #3B82F6;
+    --ios-blue-hover: #2563EB;
+    --ios-indigo: #3B82F6;
+    --ios-purple: #94A3B8;
+    --ios-green: #22C55E;
+    --ios-teal: #3B82F6;
+    --tc-teal: #3B82F6;
+    --tc-teal-hover: #2563EB;
+    --ios-orange: #F59E0B;
+    --ios-red: #F87171;
+    --ios-yellow: #EAB308;
 
-    /* Surfaces & Elevated Cards — Obsidian Dark */
-    --ios-bg: #0B0D12;
-    --ios-text: #F3F4F6;
-    --ios-text-secondary: #9CA3AF;
-    --ios-text-tertiary: #6B7280;
+    /* Calm Neutrals — Dark */
+    --ios-bg: #0B0D11;
+    --ios-text: #F1F5F9;
+    --ios-text-secondary: #94A3B8;
+    --ios-text-tertiary: #64748B;
 
-    --ios-glass-bg: #151821;
-    --ios-glass-bg-strong: rgba(21, 24, 33, 0.88);
+    --ios-glass-bg: #12151C;
+    --ios-glass-bg-strong: rgba(18, 21, 28, 0.90);
     --ios-glass-bg-subtle: rgba(255, 255, 255, 0.03);
     --ios-glass-border: rgba(255, 255, 255, 0.08);
     --ios-glass-stroke: rgba(255, 255, 255, 0.08);
-    --ios-glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px -6px rgba(0, 0, 0, 0.45);
-    --ios-glass-shadow-hover: 0 2px 8px rgba(0, 0, 0, 0.45), 0 16px 36px -8px rgba(0, 0, 0, 0.58);
+    --ios-glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --ios-glass-shadow-hover: 0 6px 18px -4px rgba(0, 0, 0, 0.42);
 
-    --ios-input-bg: #0F1219;
-    --ios-input-border: rgba(255, 255, 255, 0.11);
-    --ios-separator: rgba(255, 255, 255, 0.075);
+    --ios-input-bg: #0E1117;
+    --ios-input-border: rgba(255, 255, 255, 0.12);
+    --ios-separator: rgba(255, 255, 255, 0.08);
     --ios-pill-bg: rgba(255, 255, 255, 0.06);
     --ios-segmented-bg: rgba(255, 255, 255, 0.055);
     --ios-segmented-active: rgba(255, 255, 255, 0.12);
 
-    /* Subtle Ambient Top Tint — Dark */
-    --mesh-1: rgba(41, 151, 255, 0.06);
-    --mesh-2: rgba(255, 255, 255, 0.02);
-
     /* Bootstrap 5 Sync */
     --bs-body-bg: var(--ios-bg);
     --bs-body-color: var(--ios-text);
-    --bs-heading-color: #F9FAFB;
+    --bs-heading-color: #F8FAFC;
     --bs-primary: var(--ios-blue);
-    --bs-primary-rgb: 41, 151, 255;
+    --bs-primary-rgb: 59, 130, 246;
     --bs-border-color: var(--ios-separator);
 }
 
@@ -127,17 +119,14 @@ html {
 body {
     font-family: var(--ios-font);
     background-color: var(--ios-bg);
-    background-image:
-        radial-gradient(ellipse 80% 42% at 50% -10%, var(--mesh-1) 0%, transparent 68%),
-        radial-gradient(ellipse 50% 35% at 95% 10%, var(--mesh-2) 0%, transparent 60%);
-    background-attachment: fixed;
+    background-image: none;
     color: var(--ios-text);
     margin: 0;
     padding: 0;
     overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    transition: background-color 0.24s ease, color 0.24s ease;
+    transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 /* Tabular numerals for prices, balances, tables, KPIs */
@@ -265,88 +254,87 @@ a.ios-pill:hover {
 
 .ios-pill.active,
 .ios-pill-primary {
-    background: rgba(var(--bs-primary-rgb), 0.16);
+    background: rgba(var(--bs-primary-rgb), 0.10);
     color: var(--ios-blue);
-    border-color: rgba(var(--bs-primary-rgb), 0.3);
+    border-color: rgba(var(--bs-primary-rgb), 0.22);
 }
 
 .ios-pill-success {
-    background: rgba(52, 199, 89, 0.15);
+    background: rgba(21, 128, 61, 0.08);
     color: var(--ios-green);
-    border-color: rgba(52, 199, 89, 0.28);
+    border-color: rgba(21, 128, 61, 0.20);
 }
 
 .ios-pill-danger {
-    background: rgba(255, 59, 48, 0.14);
+    background: rgba(185, 28, 28, 0.08);
     color: var(--ios-red);
-    border-color: rgba(255, 59, 48, 0.26);
+    border-color: rgba(185, 28, 28, 0.20);
 }
 
 .ios-pill-warning {
-    background: rgba(255, 149, 0, 0.15);
+    background: rgba(180, 83, 9, 0.08);
     color: var(--ios-orange);
-    border-color: rgba(255, 149, 0, 0.28);
+    border-color: rgba(180, 83, 9, 0.20);
 }
 
-/* Risk Level Badges */
+/* Understated Editorial Risk & Semantic Badges */
 .ios-badge-low,
 .ios-badge-medium,
 .ios-badge-high {
     display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
-    padding: 0.26rem 0.7rem;
+    gap: 0.32rem;
+    padding: 0.22rem 0.62rem;
     border-radius: 999px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
     white-space: nowrap;
 }
 
 .ios-badge-low {
-    background: rgba(52, 199, 89, 0.16);
-    color: #16a34a;
-    border: 1px solid rgba(52, 199, 89, 0.32);
+    background: rgba(21, 128, 61, 0.08);
+    color: #15803D;
+    border: 1px solid rgba(21, 128, 61, 0.20);
 }
 
 [data-bs-theme="dark"] .ios-badge-low {
-    background: rgba(48, 209, 88, 0.18);
-    color: #4ade80;
-    border-color: rgba(48, 209, 88, 0.35);
+    background: rgba(34, 197, 94, 0.12);
+    color: #4ADE80;
+    border-color: rgba(34, 197, 94, 0.24);
 }
 
 .ios-badge-medium {
-    background: rgba(255, 149, 0, 0.16);
-    color: #d97706;
-    border: 1px solid rgba(255, 149, 0, 0.34);
+    background: rgba(180, 83, 9, 0.08);
+    color: #B45309;
+    border: 1px solid rgba(180, 83, 9, 0.20);
 }
 
 [data-bs-theme="dark"] .ios-badge-medium {
-    background: rgba(255, 159, 10, 0.18);
-    color: #fbbf24;
-    border-color: rgba(255, 159, 10, 0.35);
+    background: rgba(245, 158, 11, 0.12);
+    color: #FBBF24;
+    border-color: rgba(245, 158, 11, 0.24);
 }
 
 .ios-badge-high {
-    background: rgba(255, 59, 48, 0.15);
-    color: #dc2626;
-    border: 1px solid rgba(255, 59, 48, 0.32);
+    background: rgba(185, 28, 28, 0.08);
+    color: #B91C1C;
+    border: 1px solid rgba(185, 28, 28, 0.20);
 }
 
 [data-bs-theme="dark"] .ios-badge-high {
-    background: rgba(255, 69, 58, 0.2);
-    color: #fb7185;
-    border-color: rgba(255, 69, 58, 0.38);
+    background: rgba(248, 113, 113, 0.12);
+    color: #FCA5A5;
+    border-color: rgba(248, 113, 113, 0.24);
 }
 
-/* iOS Segmented Control */
+/* Segmented Control — Crisp 10px Geometry */
 .ios-segmented {
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    padding: 4px;
-    border-radius: 14px;
+    padding: 3px;
+    border-radius: 10px;
     background: var(--ios-segmented-bg);
     border: 1px solid var(--ios-glass-stroke);
     max-width: 100%;
@@ -368,17 +356,17 @@ a.ios-pill:hover {
     align-items: center;
     justify-content: center;
     gap: 0.4rem;
-    padding: 0.48rem 0.95rem;
-    border-radius: 10px;
+    padding: 0.44rem 0.9rem;
+    border-radius: 8px;
     border: none;
     background: transparent;
     color: var(--ios-text-secondary);
-    font-size: 0.84rem;
+    font-size: 0.83rem;
     font-weight: 600;
     cursor: pointer;
     text-decoration: none;
     white-space: nowrap;
-    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: all 0.16s ease;
 }
 
 .ios-segmented > button.active,
@@ -388,93 +376,93 @@ a.ios-pill:hover {
 .ios-segmented-btn.active {
     background: var(--ios-segmented-active) !important;
     color: var(--ios-text) !important;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
-/* iOS Buttons */
+/* Fintech Buttons — Crisp 10px Radius, Single Restrained Accent */
 .ios-btn-primary,
 .ios-btn-secondary,
 .ios-btn-danger {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    padding: 0.68rem 1.25rem;
-    min-height: 44px;
-    border-radius: 14px;
-    font-size: 0.92rem;
+    gap: 0.45rem;
+    padding: 0.62rem 1.15rem;
+    min-height: 42px;
+    border-radius: 10px;
+    font-size: 0.9rem;
     font-weight: 600;
     letter-spacing: -0.01em;
     border: 1px solid transparent;
     cursor: pointer;
     text-decoration: none;
-    transition: transform 0.15s ease, box-shadow 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
+    transition: transform 0.12s ease, box-shadow 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
 }
 
 .ios-btn-primary:active,
 .ios-btn-secondary:active,
 .ios-btn-danger:active {
-    transform: scale(0.975);
+    transform: scale(0.985);
 }
 
 .ios-btn-primary {
-    background: linear-gradient(180deg, var(--ios-blue) 0%, var(--ios-blue-hover) 100%);
+    background: var(--ios-blue);
     color: #ffffff;
-    box-shadow: 0 6px 18px -4px rgba(0, 122, 255, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
 .ios-btn-primary:hover {
     color: #ffffff;
-    filter: brightness(1.06);
-    box-shadow: 0 10px 24px -4px rgba(0, 122, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    background: var(--ios-blue-hover);
+    box-shadow: 0 2px 6px rgba(22, 82, 240, 0.22);
 }
 
 .ios-btn-secondary {
-    background: var(--ios-glass-bg-strong);
+    background: var(--ios-glass-bg);
     color: var(--ios-text);
     border-color: var(--ios-input-border);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .ios-btn-secondary:hover {
-    color: var(--ios-blue);
+    color: var(--ios-text);
     border-color: rgba(var(--bs-primary-rgb), 0.35);
-    background: var(--ios-glass-bg);
+    background: var(--ios-glass-bg-subtle);
 }
 
 .ios-btn-danger {
-    background: rgba(255, 59, 48, 0.13);
+    background: rgba(185, 28, 28, 0.08);
     color: var(--ios-red);
-    border-color: rgba(255, 59, 48, 0.24);
+    border-color: rgba(185, 28, 28, 0.20);
 }
 
 .ios-btn-danger:hover {
     background: var(--ios-red);
     color: #ffffff;
-    box-shadow: 0 8px 20px -4px rgba(255, 59, 48, 0.45);
+    box-shadow: 0 2px 6px rgba(185, 28, 28, 0.24);
 }
 
 .ios-btn-sm {
-    padding: 0.42rem 0.85rem;
+    padding: 0.4rem 0.8rem;
     min-height: 34px;
-    border-radius: 10px;
-    font-size: 0.82rem;
+    border-radius: 8px;
+    font-size: 0.81rem;
 }
 
-/* iOS Form Controls */
+/* Form Controls — Crisp 10px Radius */
 .ios-input,
 .ios-select {
     display: block;
     width: 100%;
-    min-height: 46px;
-    padding: 0.65rem 0.95rem;
+    min-height: 42px;
+    padding: 0.58rem 0.9rem;
     font-family: var(--ios-font);
-    font-size: 0.94rem;
+    font-size: 0.92rem;
     font-weight: 500;
     color: var(--ios-text);
     background: var(--ios-input-bg);
     border: 1px solid var(--ios-input-border);
-    border-radius: 13px;
+    border-radius: 10px;
     outline: none;
     transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
@@ -1168,10 +1156,9 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
 }
 
 .landing-headline .accent-gradient {
-    background: linear-gradient(135deg, var(--ios-blue) 0%, var(--ios-indigo) 55%, var(--ios-teal) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    color: var(--ios-blue);
+    background: none;
+    -webkit-text-fill-color: var(--ios-blue);
 }
 
 .landing-subtitle {
@@ -1253,16 +1240,16 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
 }
 
 .auth-icon-wrapper {
-    width: 60px;
-    height: 60px;
-    border-radius: 18px;
-    background: linear-gradient(135deg, var(--ios-blue), var(--ios-indigo));
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    background: rgba(var(--bs-primary-rgb), 0.10);
+    border: 1px solid rgba(var(--bs-primary-rgb), 0.20);
     display: flex;
     align-items: center;
     justify-content: center;
-    margin: 0 auto 1.15rem;
-    color: #fff;
-    box-shadow: 0 12px 24px -6px rgba(0, 122, 255, 0.45);
+    margin: 0 auto 1rem;
+    color: var(--ios-blue);
 }
 
 .ios-input-group {
@@ -2079,24 +2066,12 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
 
 .ai-glow-card {
     background: var(--ios-glass-bg);
-    backdrop-filter: blur(26px) saturate(190%);
-    -webkit-backdrop-filter: blur(26px) saturate(190%);
-    border: 1px solid rgba(0, 122, 255, 0.34);
+    border: 1px solid var(--ios-glass-border);
     border-radius: var(--ios-radius-lg);
-    box-shadow: 0 16px 40px -12px rgba(0, 122, 255, 0.22), inset 0 1px 0 rgba(100, 255, 218, 0.32);
+    box-shadow: var(--ios-glass-shadow);
     padding: 1.25rem;
     position: relative;
     overflow: hidden;
-}
-
-.ai-glow-card::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 3px;
-    background: linear-gradient(90deg, #5E5CE6 0%, #007AFF 50%, #00D4FF 100%);
 }
 
 .pricing-grid {
@@ -2219,15 +2194,15 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
 .plan-badge {
     display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
-    padding: 0.24rem 0.65rem;
+    gap: 0.32rem;
+    padding: 0.2rem 0.6rem;
     border-radius: 999px;
-    font-size: 0.72rem;
-    font-weight: 700;
+    font-size: 0.7rem;
+    font-weight: 600;
     letter-spacing: 0.02em;
-    background: linear-gradient(135deg, rgba(0, 122, 255, 0.16), rgba(0, 212, 255, 0.14));
+    background: rgba(var(--bs-primary-rgb), 0.10);
     color: var(--ios-blue);
-    border: 1px solid rgba(0, 122, 255, 0.3);
+    border: 1px solid rgba(var(--bs-primary-rgb), 0.22);
     text-decoration: none;
     white-space: nowrap;
 }
@@ -3465,41 +3440,41 @@ html, body {
     align-items: center;
     justify-content: center;
     gap: 0.45rem;
-    padding: 0.68rem 1.25rem;
-    min-height: 44px;
-    border-radius: 14px;
-    font-size: 0.92rem;
-    font-weight: 700;
+    padding: 0.62rem 1.15rem;
+    min-height: 42px;
+    border-radius: 10px;
+    font-size: 0.9rem;
+    font-weight: 600;
     letter-spacing: -0.01em;
     border: 1px solid transparent;
     cursor: pointer;
     text-decoration: none;
-    background: linear-gradient(180deg, #14B8A6 0%, #0D9488 100%);
+    background: var(--ios-blue);
     color: #ffffff;
-    box-shadow: 0 6px 18px -4px rgba(20, 184, 166, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-    transition: transform 0.14s ease, filter 0.18s ease, box-shadow 0.2s ease;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    transition: transform 0.12s ease, background-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .tc-btn-teal:hover {
     color: #ffffff;
-    filter: brightness(1.06);
-    box-shadow: 0 10px 24px -4px rgba(20, 184, 166, 0.55);
+    background: var(--ios-blue-hover);
+    box-shadow: 0 2px 6px rgba(22, 82, 240, 0.22);
 }
 
 .tc-btn-teal:active {
-    transform: scale(0.975);
+    transform: scale(0.985);
 }
 
 .tc-btn-teal:focus-visible {
-    outline: 2px solid var(--tc-teal);
+    outline: 2px solid var(--ios-blue);
     outline-offset: 2px;
-    box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.25);
+    box-shadow: 0 0 0 4px rgba(var(--bs-primary-rgb), 0.20);
 }
 
 .smart-rr-bar {
     display: flex;
     width: 100%;
-    height: 10px;
+    height: 8px;
     border-radius: 999px;
     overflow: hidden;
     background: var(--ios-pill-bg);
@@ -3507,13 +3482,13 @@ html, body {
 }
 
 .smart-rr-loss {
-    background: linear-gradient(90deg, #ef4444, #f87171);
+    background: var(--ios-red);
     height: 100%;
     transition: width 0.22s ease;
 }
 
 .smart-rr-reward {
-    background: linear-gradient(90deg, #14B8A6, #10b981);
+    background: var(--ios-green);
     height: 100%;
     transition: width 0.22s ease;
 }

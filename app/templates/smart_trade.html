@@ -4,7 +4,7 @@
 
 {% block head_extra %}
 <style>
-    .st-shell { max-width: 1400px; margin: 0 auto; }
+    .st-shell { max-width: 1280px; margin: 0 auto; }
     .st-kpi-card {
         background: var(--ios-glass-bg);
         border: 1px solid var(--ios-glass-border);
@@ -26,9 +26,9 @@
         white-space: nowrap;
     }
     .st-chip-btn:hover, .st-chip-btn.active {
-        border-color: var(--tc-teal, #14B8A6);
-        color: var(--tc-teal, #14B8A6);
-        background: rgba(20, 184, 166, 0.1);
+        border-color: var(--ios-blue);
+        color: var(--ios-blue);
+        background: rgba(var(--bs-primary-rgb), 0.08);
     }
     .st-tp-row {
         display: grid;
@@ -44,7 +44,7 @@
         transition: border-color 0.16s ease;
     }
     .st-trade-card:hover {
-        border-color: rgba(20, 184, 166, 0.35);
+        border-color: rgba(var(--bs-primary-rgb), 0.25);
     }
     .st-tp-pill {
         display: inline-flex;
@@ -60,11 +60,11 @@
         white-space: nowrap;
     }
     .st-tp-pill.hit {
-        background: rgba(20, 184, 166, 0.14);
-        border-color: rgba(20, 184, 166, 0.35);
-        color: #0d9488;
+        background: rgba(21, 128, 61, 0.09);
+        border-color: rgba(21, 128, 61, 0.25);
+        color: #15803D;
     }
-    [data-bs-theme="dark"] .st-tp-pill.hit { color: #2dd4bf; }
+    [data-bs-theme="dark"] .st-tp-pill.hit { color: #4ADE80; }
     .st-chart-wrap {
         position: relative;
         height: 330px;
@@ -86,12 +86,7 @@
     <!-- 1. Header + KPI Summary Strip -->
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <div class="min-w-0">
-            <div class="d-flex align-items-center gap-2 mb-1">
-                <span class="ios-pill fw-bold" style="font-size:0.68rem; background: rgba(20, 184, 166, 0.14); color: #0d9488;">
-                    <i class="fas fa-crosshairs me-1"></i>3COMMAS-GRADE TERMINAL
-                </span>
-            </div>
-            <h4 class="fw-bold mb-0 ls-tight" data-i18n="smart.title">SmartTrade Terminal</h4>
+            <h4 class="fw-semibold mb-0 ls-tight" data-i18n="smart.title">SmartTrade Terminal</h4>
             <small class="text-secondary" data-i18n="smart.subtitle">ตั้งซื้อ-ขายพร้อม Split TP 3 ไม้, Trailing TP และเลื่อน SL เป็นจุดคุ้มทุนอัตโนมัติ</small>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -144,7 +139,7 @@
             <div class="ios-card p-3 p-md-4">
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                     <div class="d-flex flex-wrap align-items-center gap-2 min-w-0">
-                        <h6 class="fw-bold mb-0"><i class="fas fa-chart-line me-2" style="color: var(--tc-teal, #14B8A6);"></i><span id="stChartSym">BTC/THB</span></h6>
+                        <h6 class="fw-semibold mb-0"><i class="fas fa-chart-line text-secondary me-2"></i><span id="stChartSym">BTC/THB</span></h6>
                         <span class="fw-bold tabular-nums" id="stChartPrice">-</span>
                         <span class="ios-pill tabular-nums fw-semibold" id="stChartPct" style="font-size:0.72rem;">0.00%</span>
                     </div>
@@ -184,7 +179,7 @@
                 <form id="smartTradeForm" novalidate>
                     <!-- Mode Switch (Paper / Live) -->
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                        <h6 class="fw-bold mb-0"><i class="fas fa-sliders me-2" style="color: var(--tc-teal, #14B8A6);"></i>ตั้งค่า SmartTrade</h6>
+                        <h6 class="fw-semibold mb-0"><i class="fas fa-sliders text-secondary me-2"></i>ตั้งค่า SmartTrade</h6>
                         <div class="ios-segmented" style="width: auto;" id="stModeSeg">
                             <button type="button" class="ios-segmented-btn active px-3 py-1" style="font-size:0.75rem;" data-paper="1" onclick="setStPaperMode(true, this)">
                                 <i class="fas fa-flask text-info me-1"></i>จำลอง
@@ -233,10 +228,10 @@
                     </div>
 
                     <!-- Multi-Step Split TP Builder (TP1 / TP2 / TP3) -->
-                    <div class="p-3 rounded-4 mb-3" style="background: rgba(20, 184, 166, 0.06); border: 1px solid rgba(20, 184, 166, 0.18);">
+                    <div class="p-3 rounded-4 mb-3" style="background: var(--ios-glass-bg-subtle); border: 1px solid var(--ios-separator);">
                         <div class="d-flex align-items-center justify-content-between mb-2">
-                            <span class="small fw-bold" style="color: #0d9488;"><i class="fas fa-bullseye me-1"></i>Split Take-Profit (3 ไม้)</span>
-                            <span id="stTpVolSum" class="ios-pill ios-badge-low tabular-nums" style="font-size:0.68rem;">รวม 100%</span>
+                            <span class="small fw-semibold text-body"><i class="fas fa-bullseye text-secondary me-1"></i>Split Take-Profit (3 ไม้)</span>
+                            <span id="stTpVolSum" class="ios-pill bg-body-secondary text-secondary tabular-nums" style="font-size:0.68rem;">รวม 100%</span>
                         </div>
                         <div class="d-flex flex-column gap-2">
                             <div class="st-tp-row">
@@ -292,7 +287,7 @@
                         <input type="text" id="stNote" maxlength="160" class="form-control ios-input small" placeholder="หมายเหตุสั้นๆ (ไม่บังคับ)">
                     </div>
 
-                    <button type="submit" id="btnOpenSmartTrade" class="tc-btn-teal w-100 py-2 fw-bold">
+                    <button type="submit" id="btnOpenSmartTrade" class="ios-btn-primary w-100 py-2 fw-semibold">
                         <i class="fas fa-bolt me-1"></i><span data-i18n="smart.open_btn">เปิด SmartTrade</span>
                     </button>
                 </form>
@@ -626,7 +621,7 @@
             ? '<span class="ios-pill ios-badge-low" style="font-size:0.68rem;"><i class="fas fa-shield-check me-1"></i>SL @ Breakeven</span>'
             : (t.move_sl_to_breakeven ? '<span class="ios-pill bg-body-secondary text-secondary" style="font-size:0.68rem;">Auto BE</span>' : '');
         const trailBadge = Number(t.trailing_tp_pct || 0) > 0
-            ? `<span class="ios-pill bg-info-subtle text-info" style="font-size:0.68rem;">Trail ${t.trailing_tp_pct}%</span>`
+            ? `<span class="ios-pill bg-body-secondary text-secondary" style="font-size:0.68rem;">Trail ${t.trailing_tp_pct}%</span>`
             : '';
 
         const actionBtn = isActive
@@ -640,7 +635,7 @@
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                     <div class="d-flex flex-wrap align-items-center gap-2 min-w-0">
                         <span class="fw-bold">${esc(t.symbol)}</span>
-                        <span class="ios-pill ${t.is_paper ? 'bg-info-subtle text-info' : 'bg-primary-subtle text-primary'}" style="font-size:0.66rem;">${t.is_paper ? 'PAPER' : 'LIVE'}</span>
+                        <span class="ios-pill ${t.is_paper ? 'bg-body-secondary text-secondary' : 'bg-primary-subtle text-primary'}" style="font-size:0.66rem;">${t.is_paper ? 'PAPER' : 'LIVE'}</span>
                         <span class="ios-pill ${t.status === 'ACTIVE' ? 'ios-badge-low' : 'ios-badge-medium'}" style="font-size:0.66rem;">${esc(t.status)}</span>
                         ${beBadge}${trailBadge}
                     </div>

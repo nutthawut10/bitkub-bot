@@ -3,13 +3,13 @@
 {% block page_title %}<span data-i18n="sim.studio_title">พอร์ตจำลอง</span>{% endblock %}
 
 {% block content %}
-<div class="container-fluid px-0" id="simStudioRoot">
+<div class="mx-auto" style="max-width: 1280px;" id="simStudioRoot">
     <!-- 1. Hero Live Simulation Portfolio Summary -->
     <section class="ios-card ios-glass p-3 p-md-4 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
             <div>
                 <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
-                    <span class="ios-pill bg-info-subtle text-info fw-bold d-inline-flex align-items-center gap-1" style="font-size:0.7rem;">
+                    <span class="ios-pill bg-body-secondary text-secondary fw-semibold d-inline-flex align-items-center gap-1" style="font-size:0.7rem;">
                         <span class="bt-live-dot"></span>SIMULATION • ราคาจริง Bitkub
                     </span>
                     <span class="text-secondary small tabular-nums" id="simUpdatedAt">กำลังโหลด...</span>
@@ -326,7 +326,7 @@ function applySimState(data) {
     simState = data;
     if (data.symbol_prices) window.SYMBOL_PRICES = Object.assign(window.SYMBOL_PRICES || {}, data.symbol_prices);
     if (data.filled_alerts && data.filled_alerts.length) {
-        data.filled_alerts.forEach(m => toast('🎯 ' + m, 'success'));
+        data.filled_alerts.forEach(m => toast(m, 'success'));
     }
 
     const s = data.summary || {};
@@ -394,7 +394,7 @@ function renderVaults(vaults, totalCash) {
     const sel = document.getElementById('simOrderVault');
     const prev = sel.value || 'TRADING';
     sel.innerHTML = vaults.map(v =>
-        `<option value="${esc(v.id)}" ${v.locked && simSide === 'BUY' ? 'disabled' : ''}>${esc(v.name)} — ${fmtTHB(v.balance_thb)}${v.locked ? ' 🔒' : ''}</option>`
+        `<option value="${esc(v.id)}" ${v.locked && simSide === 'BUY' ? 'disabled' : ''}>${esc(v.name)} — ${fmtTHB(v.balance_thb)}${v.locked ? ' (ล็อก)' : ''}</option>`
     ).join('');
     if (vaults.some(v => v.id === prev)) sel.value = prev;
 }
@@ -449,7 +449,7 @@ function renderTrades(trades) {
     tbody.innerHTML = trades.map(t => `
         <tr class="small">
             <td class="text-secondary tabular-nums text-nowrap">${esc(t.time)}</td>
-            <td><span class="ios-pill bg-info-subtle text-info" style="font-size:0.64rem;">${esc(t.label)}</span></td>
+            <td><span class="ios-pill bg-body-secondary text-secondary" style="font-size:0.64rem;">${esc(t.label)}</span></td>
             <td class="fw-bold">${esc(t.symbol)}</td>
             <td><span class="ios-pill ${t.side === 'BUY' ? 'ios-badge-low' : 'ios-badge-high'}" style="font-size:0.64rem;">${esc(t.side)}</span></td>
             <td class="text-end tabular-nums">฿${Number(t.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>

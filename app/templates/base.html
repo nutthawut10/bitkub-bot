@@ -8,7 +8,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Bitkub Bot">
-    <meta name="theme-color" content="#F5F6F8">
+    <meta name="theme-color" content="#F7F8FA">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
     <title>{% block title %}Bitkub Bot — ระบบบอทเทรดคริปโต AI อัตโนมัติบน Bitkub{% endblock %}</title>
@@ -74,7 +74,7 @@
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
-    <link href="{{ url_for('static', filename='css/modern.css') }}?v={{ asset_ver|default('20261206') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/modern.css') }}?v={{ asset_ver|default('20261206b') }}" rel="stylesheet">
 
     <script>
         (function () {
@@ -84,7 +84,7 @@
                 : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
             document.documentElement.setAttribute('data-bs-theme', theme);
             var meta = document.querySelector('meta[name="theme-color"]');
-            if (meta) meta.setAttribute('content', theme === 'dark' ? '#0B0D12' : '#F5F6F8');
+            if (meta) meta.setAttribute('content', theme === 'dark' ? '#0B0D11' : '#F7F8FA');
             var savedLang = localStorage.getItem('bitkub_lang');
             document.documentElement.setAttribute('lang', savedLang === 'en' ? 'en' : 'th');
         })();
@@ -588,7 +588,7 @@
         <!-- 2-Column Grid of All Remaining Pages -->
         <div class="ios-more-grid mb-3">
             <a href="/smart-trade" class="ios-more-tile {% if req_path.startswith('/smart-trade') %}active{% endif %}">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="color:var(--tc-teal, #14B8A6);">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="9"></circle>
                     <circle cx="12" cy="12" r="4"></circle>
                     <line x1="12" y1="2" x2="12" y2="5"></line>
