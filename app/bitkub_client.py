@@ -8,6 +8,7 @@ from datetime import datetime
 from urllib.parse import urlencode
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 API_HOST = 'https://api.bitkub.com'
 REQUEST_TIMEOUT = 10
@@ -35,8 +36,13 @@ class _TTLCache:
             return copy.deepcopy(value)
 
     def set(self, key, value, ttl: float):
-        expires_at = time.monotonic() + ttl
+        now = time.monotonic()
+        expires_at = now + ttl
         with self._lock:
+            if len(self._store) >= 256:
+                expired = [k for k, (exp, _) in self._store.items() if now >= exp]
+                for k in expired:
+                    self._store.pop(k, None)
             self._store[key] = (expires_at, copy.deepcopy(value))
 
     def delete(self, key):
@@ -55,7 +61,14 @@ class _TTLCache:
 
 def _create_shared_session() -> requests.Session:
     sess = requests.Session()
-    adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+    retry = Retry(
+        total=2,
+        backoff_factor=0.3,
+        status_forcelist=[502, 503, 504],
+        allowed_methods=['GET'],
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32, max_retries=retry)
     sess.mount('https://', adapter)
     sess.mount('http://', adapter)
     sess.headers.update({'Accept': 'application/json'})

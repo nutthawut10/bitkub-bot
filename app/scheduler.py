@@ -1,15 +1,43 @@
 import logging
 import threading
+import time
+from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app import create_app, db
-from app.models import TradeSettings, User
+from app.models import AuditLog, PortfolioLog, TradeSettings, User, WebhookLog
 from app.trading import dispatch_strategy, execute_smart_rebalance
 
 logger = logging.getLogger(__name__)
 
 _job_lock = threading.Lock()
+_last_cycle_monotonic = None
+
+
+def get_scheduler_last_run_sec_ago():
+    if _last_cycle_monotonic is None:
+        return None
+    return round(max(0.0, time.monotonic() - _last_cycle_monotonic), 1)
+
+
+def prune_old_logs_cycle(app):
+    """Retain 90 days of AuditLog/WebhookLog and 365 days of PortfolioLog."""
+    with app.app_context():
+        try:
+            now_utc = datetime.utcnow()
+            cut_90 = now_utc - timedelta(days=90)
+            cut_365 = now_utc - timedelta(days=365)
+            AuditLog.query.filter(AuditLog.created_at < cut_90).delete(synchronize_session=False)
+            WebhookLog.query.filter(WebhookLog.timestamp < cut_90).delete(synchronize_session=False)
+            PortfolioLog.query.filter(PortfolioLog.timestamp < cut_365).delete(synchronize_session=False)
+            db.session.commit()
+        except Exception as exc:
+            logger.warning("Daily log retention cleanup skipped: %s", exc)
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
 
 
 def run_strategy_cycle(app):
@@ -82,6 +110,8 @@ def run_strategy_cycle(app):
                 db.session.remove()
             except Exception:
                 pass
+        global _last_cycle_monotonic
+        _last_cycle_monotonic = time.monotonic()
         return True
     finally:
         _job_lock.release()
@@ -161,6 +191,16 @@ def run_scheduler(app=None):
         trigger='interval',
         minutes=1,
         id='smart_trade_evaluator',
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        func=prune_old_logs_cycle,
+        args=[flask_app],
+        trigger='interval',
+        hours=24,
+        id='daily_log_retention',
         max_instances=1,
         coalesce=True,
         replace_existing=True,

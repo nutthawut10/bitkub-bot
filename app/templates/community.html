@@ -359,6 +359,16 @@
                 {% endif %}
             </form>
 
+            <!-- Mobile Quick Coin Filter Chips (< 992px) -->
+            <div class="d-flex d-lg-none flex-wrap gap-1 mb-3">
+                {% for qsym in ['BTC_THB', 'ETH_THB', 'SOL_THB', 'KUB_THB'] %}
+                <a href="{{ url_for('social.community', filter=active_filter, symbol=qsym, q=search_q or None) }}"
+                   class="social-tag-pill social-tag-coin text-decoration-none {% if active_symbol == qsym %}border-primary fw-bold{% endif %}">
+                    #{{ qsym.replace('_THB', '') }}
+                </a>
+                {% endfor %}
+            </div>
+
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                 <div class="social-filter-bar" role="navigation" aria-label="ตัวกรองฟีด">
                     <a href="{{ url_for('social.community', filter='all', symbol=active_symbol or None, q=search_q or None) }}"

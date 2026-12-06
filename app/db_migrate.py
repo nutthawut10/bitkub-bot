@@ -164,6 +164,34 @@ def ensure_schema(app):
                                 app.logger.info(f'Widened {table_name}.{col_name} to {mysql_type}')
                             except Exception as exc:
                                 app.logger.warning(f'Could not widen {table_name}.{col_name}: {exc}')
+
+            # Ensure high-impact composite indexes on hot multi-tenant tables
+            composite_indexes = [
+                ('trade_settings', 'ix_trade_settings_user_active', ['user_id', 'is_active']),
+                ('trade_settings', 'ix_trade_settings_active', ['is_active']),
+                ('trade_history', 'ix_trade_history_user_ts', ['user_id', 'timestamp']),
+                ('trade_history', 'ix_trade_history_user_sym_ts', ['user_id', 'symbol', 'timestamp']),
+                ('transaction_history', 'ix_tx_history_user_ts', ['user_id', 'timestamp']),
+                ('portfolio_log', 'ix_portfolio_log_user_ts', ['user_id', 'timestamp']),
+                ('social_notification', 'ix_social_notif_user_read', ['user_id', 'is_read']),
+                ('social_post', 'ix_social_post_sym_created', ['symbol_tag', 'created_at']),
+                ('social_post', 'ix_social_post_sent_created', ['sentiment', 'created_at']),
+                ('user', 'ix_user_webhook_token', ['webhook_token']),
+            ]
+            with db.engine.begin() as conn:
+                for tbl, idx_name, cols_list in composite_indexes:
+                    if tbl not in existing_tables:
+                        continue
+                    try:
+                        existing_idx = {ix['name'] for ix in inspector.get_indexes(tbl)}
+                        if idx_name in existing_idx:
+                            continue
+                        q = '`' if is_mysql else '"'
+                        col_sql = ', '.join(f'{q}{c}{q}' for c in cols_list)
+                        conn.execute(text(f'CREATE INDEX {q}{idx_name}{q} ON {q}{tbl}{q} ({col_sql})'))
+                        app.logger.info(f'Created index {idx_name} on {tbl}')
+                    except Exception as exc:
+                        app.logger.debug(f'Index {idx_name} skipped: {exc}')
         except Exception as exc:
             app.logger.warning(f'ensure_schema DDL skipped or partial: {exc}')
 

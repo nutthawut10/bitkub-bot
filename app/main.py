@@ -204,11 +204,23 @@ def get_recommended_presets():
         return []
 
 
-def sync_transactions(user):
-    """Sync latest crypto deposits and withdrawals safely without crashing on missing fields."""
+_TX_SYNC_COOLDOWN = {}
+_TX_SYNC_TTL_SEC = 300.0
+
+
+def sync_transactions(user, force: bool = False):
+    """Sync latest crypto deposits and withdrawals safely with a 5-min per-user TTL cooldown."""
     client = get_client(user)
     if not client:
         return
+    import time as _time
+    now_m = _time.monotonic()
+    uid = getattr(user, 'id', None)
+    if not force and uid is not None:
+        last_m = _TX_SYNC_COOLDOWN.get(uid, 0.0)
+        if (now_m - last_m) < _TX_SYNC_TTL_SEC:
+            return
+        _TX_SYNC_COOLDOWN[uid] = now_m
 
     try:
         added = False
@@ -475,7 +487,18 @@ def _apply_strategy_fields(strat, form, is_new=False):
 def health():
     try:
         db.session.execute(text('SELECT 1'))
-        return {'status': 'ok', 'app': 'Bitkub Bot', 'db': 'ok'}, 200
+        sched_sec = None
+        try:
+            from app.scheduler import get_scheduler_last_run_sec_ago
+            sched_sec = get_scheduler_last_run_sec_ago()
+        except Exception:
+            pass
+        return {
+            'status': 'ok',
+            'app': 'Bitkub Bot',
+            'db': 'ok',
+            'scheduler_last_run_sec_ago': sched_sec,
+        }, 200
     except Exception:
         return {'status': 'error', 'app': 'Bitkub Bot', 'db': 'error'}, 503
 
