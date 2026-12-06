@@ -66,16 +66,16 @@
     <section id="adminTab_users" class="ios-card p-3 p-md-4 mb-4">
         <h6 class="fw-bold mb-3"><i class="fas fa-users text-primary me-2"></i>จัดการผู้ใช้งาน (Multi-User)</h6>
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 ios-table">
+            <table class="table table-hover align-middle mb-0 ios-table table-sticky">
                 <thead>
                     <tr>
-                        <th>ID / ผู้ใช้</th>
-                        <th>แพ็กเกจ</th>
-                        <th>วันหมดอายุ</th>
-                        <th class="text-center">บอท</th>
-                        <th class="text-end">พอร์ตจำลอง</th>
-                        <th>สถานะ</th>
-                        <th class="text-end">จัดการ</th>
+                        <th scope="col">ID / ผู้ใช้</th>
+                        <th scope="col">แพ็กเกจ</th>
+                        <th scope="col" class="d-none d-md-table-cell">วันหมดอายุ</th>
+                        <th scope="col" class="text-center d-none d-sm-table-cell">บอท</th>
+                        <th scope="col" class="text-end d-none d-md-table-cell">พอร์ตจำลอง</th>
+                        <th scope="col">สถานะ</th>
+                        <th scope="col" class="text-end">จัดการ</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -92,7 +92,7 @@
                                 {{ u.plan or 'TRIAL' }}
                             </span>
                         </td>
-                        <td class="small text-secondary tabular-nums text-nowrap">
+                        <td class="small text-secondary tabular-nums text-nowrap d-none d-md-table-cell">
                             {% if u.plan == 'LIFETIME' %}
                                 ตลอดชีพ
                             {% elif u.plan_expires_at %}
@@ -101,8 +101,8 @@
                                 -
                             {% endif %}
                         </td>
-                        <td class="text-center tabular-nums">{{ bot_counts.get(u.id, 0) }}</td>
-                        <td class="text-end tabular-nums small">฿{{ "{:,.0f}".format(u.paper_thb or 0) }}</td>
+                        <td class="text-center tabular-nums d-none d-sm-table-cell">{{ bot_counts.get(u.id, 0) }}</td>
+                        <td class="text-end tabular-nums small d-none d-md-table-cell">฿{{ "{:,.0f}".format(u.paper_thb or 0) }}</td>
                         <td>
                             <span class="ios-pill {{ 'ios-badge-low' if u.is_active_account else 'ios-badge-high' }}">
                                 {{ 'ปกติ' if u.is_active_account else 'ระงับ' }}
@@ -161,14 +161,14 @@
     <section id="adminTab_payments" class="ios-card p-3 p-md-4 mb-4 d-none">
         <h6 class="fw-bold mb-3"><i class="fas fa-qrcode text-primary me-2"></i>คำสั่งชำระเงิน (PromptPay / Auto-Payment)</h6>
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 ios-table">
+            <table class="table table-hover align-middle mb-0 ios-table table-sticky">
                 <thead>
                     <tr>
                         <th scope="col">Ref</th>
                         <th scope="col">ผู้ใช้</th>
-                        <th scope="col">แพ็กเกจ</th>
+                        <th scope="col" class="d-none d-sm-table-cell">แพ็กเกจ</th>
                         <th scope="col" class="text-end">ยอดเงิน</th>
-                        <th scope="col">สลิป / ช่องทาง</th>
+                        <th scope="col" class="d-none d-md-table-cell">สลิป / ช่องทาง</th>
                         <th scope="col">สถานะ</th>
                         <th scope="col" class="text-end">อนุมัติ</th>
                     </tr>
@@ -178,9 +178,9 @@
                     <tr>
                         <td class="font-monospace small fw-semibold">{{ o.order_ref }}</td>
                         <td class="small">{{ user_map.get(o.user_id, '#' ~ o.user_id) }}</td>
-                        <td><span class="ios-pill bg-primary-subtle text-primary">{{ o.plan_code }}</span></td>
+                        <td class="d-none d-sm-table-cell"><span class="ios-pill bg-primary-subtle text-primary">{{ o.plan_code }}</span></td>
                         <td class="text-end fw-bold tabular-nums">฿{{ "{:,.0f}".format(o.amount_thb or 0) }}</td>
-                        <td class="small text-secondary">{{ o.slip_ref or o.provider }}</td>
+                        <td class="small text-secondary d-none d-md-table-cell">{{ o.slip_ref or o.provider }}</td>
                         <td>
                             <span class="ios-pill {{ 'ios-badge-low' if o.status == 'PAID' else ('ios-badge-medium' if o.status == 'PENDING' else 'ios-badge-high') }}">
                                 {{ o.status }}
@@ -293,13 +293,13 @@
     <section id="adminTab_reports" class="ios-card p-3 p-md-4 mb-4 d-none">
         <h6 class="fw-bold mb-3"><i class="fas fa-flag text-secondary me-2"></i>รายงานเนื้อหาชุมชน (Content Reports)</h6>
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 ios-table">
+            <table class="table table-hover align-middle mb-0 ios-table table-sticky">
                 <thead>
                     <tr>
                         <th scope="col">#</th>
                         <th scope="col">ผู้แจ้ง</th>
                         <th scope="col">เป้าหมาย / เนื้อหา</th>
-                        <th scope="col">เหตุผล</th>
+                        <th scope="col" class="d-none d-md-table-cell">เหตุผล</th>
                         <th scope="col">สถานะ</th>
                         <th scope="col" class="text-end">จัดการ</th>
                     </tr>
@@ -319,7 +319,7 @@
                             <div class="text-secondary mt-1" style="font-size:0.74rem;">(โพสต์ถูกลบแล้ว)</div>
                             {% endif %}
                         </td>
-                        <td class="small text-secondary">{{ r.reason or '-' }}</td>
+                        <td class="small text-secondary d-none d-md-table-cell">{{ r.reason or '-' }}</td>
                         <td>
                             <span class="ios-pill {{ 'ios-badge-medium' if r.status == 'OPEN' else ('ios-badge-low' if r.status == 'RESOLVED' else 'bg-body-secondary text-secondary') }}">
                                 {{ r.status }}

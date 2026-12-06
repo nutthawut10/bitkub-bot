@@ -434,7 +434,7 @@
                                     <div class="d-flex flex-wrap align-items-center gap-1">
                                         <a href="{{ post.author.profile_url }}"
                                            class="fw-bold text-body text-decoration-none text-truncate"
-                                           style="font-size: 0.92rem; max-width: 170px;">
+                                           style="font-size: 0.92rem; max-width: min(100%, 280px);">
                                             {{ post.author.public_name }}
                                         </a>
                                         {% set plan_lower = (post.author.plan or 'TRIAL')|lower %}
@@ -951,7 +951,7 @@
                         <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-sm" style="background:${escapeHtml(a.avatar_color || '#007AFF')};">${avatarInner}</a>
                         <div class="min-w-0">
                             <div class="d-flex flex-wrap align-items-center gap-1">
-                                <a href="${escapeHtml(a.profile_url)}" class="fw-bold text-body text-decoration-none text-truncate" style="font-size:0.92rem;max-width:170px;">${escapeHtml(a.public_name || a.username)}</a>
+                                <a href="${escapeHtml(a.profile_url)}" class="fw-bold text-body text-decoration-none text-truncate" style="font-size:0.92rem;max-width:min(100%, 280px);">${escapeHtml(a.public_name || a.username)}</a>
                                 ${renderPlanBadge(a.plan)}
                                 ${styleBadge}
                             </div>

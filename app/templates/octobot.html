@@ -207,15 +207,15 @@
         </div>
 
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 ios-table">
+            <table class="table table-hover align-middle mb-0 ios-table table-sticky">
                 <thead>
                     <tr class="small text-secondary">
                         <th>เหรียญ</th>
                         <th class="text-end">ราคาสด</th>
-                        <th class="text-center">RSI(14)</th>
-                        <th class="text-center">EMA Trend</th>
-                        <th class="text-center">MACD</th>
-                        <th class="text-center">Bollinger</th>
+                        <th class="text-center d-none d-sm-table-cell">RSI(14)</th>
+                        <th class="text-center d-none d-md-table-cell">EMA Trend</th>
+                        <th class="text-center d-none d-md-table-cell">MACD</th>
+                        <th class="text-center d-none d-lg-table-cell">Bollinger</th>
                         <th class="text-center">คะแนนรวม</th>
                         <th class="text-end">สัญญาณ Matrix</th>
                     </tr>
@@ -400,10 +400,10 @@ async function loadEvaluatorMatrix() {
             <tr class="small">
                 <td class="fw-bold">${row.base}/THB</td>
                 <td class="text-end tabular-nums fw-semibold">฿${Number(row.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
-                <td class="text-center">${scoreBadge(row.rsi_score)}<div class="text-secondary" style="font-size:0.64rem;">RSI ${row.rsi_val ?? '-'}</div></td>
-                <td class="text-center">${scoreBadge(row.ema_score)}</td>
-                <td class="text-center">${scoreBadge(row.macd_score)}</td>
-                <td class="text-center">${scoreBadge(row.bb_score)}</td>
+                <td class="text-center d-none d-sm-table-cell">${scoreBadge(row.rsi_score)}<div class="text-secondary" style="font-size:0.64rem;">RSI ${row.rsi_val ?? '-'}</div></td>
+                <td class="text-center d-none d-md-table-cell">${scoreBadge(row.ema_score)}</td>
+                <td class="text-center d-none d-md-table-cell">${scoreBadge(row.macd_score)}</td>
+                <td class="text-center d-none d-lg-table-cell">${scoreBadge(row.bb_score)}</td>
                 <td class="text-center">${scoreBadge(row.consensus)}</td>
                 <td class="text-end"><span class="ios-pill fw-bold ${vCls}" style="font-size:0.7rem;">${row.verdict}</span></td>
             </tr>`;

@@ -324,7 +324,7 @@
                             </span>
                         </div>
                         <div class="text-secondary small mt-1">
-                            @{{ profile.username }}{% if joined_date and not profile_private %} · เข้าร่วม {{ joined_date }}{% endif %}
+                            @{{ profile.username }}{% if not profile_private %} · {% if joined_date %}เข้าร่วม {{ joined_date }}{% else %}สมาชิก Bitkub Bot{% endif %}{% endif %}
                         </div>
                     </div>
                 </div>
@@ -486,7 +486,7 @@
                                 <div class="d-flex flex-wrap align-items-center gap-1">
                                     <a href="{{ post.author.profile_url }}"
                                        class="fw-bold text-body text-decoration-none text-truncate js-timeline-author-name"
-                                       style="font-size: 0.92rem; max-width: 180px;">
+                                       style="font-size: 0.92rem; max-width: min(100%, 280px);">
                                         {{ post.author.public_name }}
                                     </a>
                                     {% set p_lower = (post.author.plan or 'TRIAL')|lower %}
@@ -1160,10 +1160,10 @@
             <article class="social-post-card" data-post-id="${post.id}">
                 <div class="social-post-header">
                     <div class="d-flex align-items-center gap-2 min-w-0">
-                        <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-sm js-timeline-author-avatar" style="background:${escapeHtml(a.avatar_color || '#007AFF')};">${escapeHtml(a.avatar_initials || 'U')}</a>
+                        <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-sm js-timeline-author-avatar" style="background:${escapeHtml(a.avatar_color || '#007AFF')};">${a.avatar_url ? `<img src="${escapeHtml(a.avatar_url)}" alt="${escapeHtml(a.public_name || a.username)}">` : escapeHtml(a.avatar_initials || 'U')}</a>
                         <div class="min-w-0">
                             <div class="d-flex flex-wrap align-items-center gap-1">
-                                <a href="${escapeHtml(a.profile_url)}" class="fw-bold text-body text-decoration-none text-truncate js-timeline-author-name" style="font-size:0.92rem;max-width:180px;">${escapeHtml(a.public_name || a.username)}</a>
+                                <a href="${escapeHtml(a.profile_url)}" class="fw-bold text-body text-decoration-none text-truncate js-timeline-author-name" style="font-size:0.92rem;max-width:min(100%, 280px);">${escapeHtml(a.public_name || a.username)}</a>
                                 ${renderPlanBadge(a.plan)}
                             </div>
                             <div class="text-secondary" style="font-size:0.74rem;">@${escapeHtml(a.username)} · ${escapeHtml(post.time_ago || 'เมื่อสักครู่')} <span class="js-edited-badge d-none">· (แก้ไขแล้ว)</span></div>

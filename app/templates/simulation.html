@@ -167,13 +167,13 @@
 
         <!-- Tab 1: Holdings -->
         <div id="stab_holdings" class="table-responsive">
-            <table class="table table-hover align-middle mb-0 ios-table">
+            <table class="table table-hover align-middle mb-0 ios-table table-sticky">
                 <thead>
                     <tr class="small text-secondary">
                         <th>เหรียญ</th>
-                        <th class="text-end">จำนวนถือครอง</th>
-                        <th class="text-end">ต้นทุนเฉลี่ย</th>
-                        <th class="text-end">ราคาสด Bitkub</th>
+                        <th class="text-end d-none d-sm-table-cell">จำนวนถือครอง</th>
+                        <th class="text-end d-none d-md-table-cell">ต้นทุนเฉลี่ย</th>
+                        <th class="text-end d-none d-md-table-cell">ราคาสด Bitkub</th>
                         <th class="text-end">มูลค่า (฿)</th>
                         <th class="text-end">กำไร/ขาดทุน</th>
                         <th class="text-end">จัดการ</th>
@@ -185,14 +185,14 @@
 
         <!-- Tab 2: Open Limit Orders -->
         <div id="stab_orders" class="table-responsive d-none">
-            <table class="table table-hover align-middle mb-0 ios-table">
+            <table class="table table-hover align-middle mb-0 ios-table table-sticky">
                 <thead>
                     <tr class="small text-secondary">
-                        <th>เวลาตั้ง</th>
+                        <th class="d-none d-sm-table-cell">เวลาตั้ง</th>
                         <th>คู่เหรียญ</th>
                         <th>ฝั่ง</th>
                         <th class="text-end">ราคา Limit</th>
-                        <th class="text-end">มูลค่าจอง (฿)</th>
+                        <th class="text-end d-none d-md-table-cell">มูลค่าจอง (฿)</th>
                         <th class="text-end">ยกเลิก</th>
                     </tr>
                 </thead>
@@ -202,17 +202,17 @@
 
         <!-- Tab 3: Trade History -->
         <div id="stab_trades" class="table-responsive d-none" style="max-height:360px; overflow-y:auto;">
-            <table class="table table-hover align-middle mb-0 ios-table">
+            <table class="table table-hover align-middle mb-0 ios-table table-sticky">
                 <thead>
                     <tr class="small text-secondary">
                         <th>เวลา</th>
-                        <th>ประเภท</th>
+                        <th class="d-none d-md-table-cell">ประเภท</th>
                         <th>คู่เหรียญ</th>
                         <th>ฝั่ง</th>
-                        <th class="text-end">ราคา</th>
-                        <th class="text-end">จำนวน</th>
+                        <th class="text-end d-none d-sm-table-cell">ราคา</th>
+                        <th class="text-end d-none d-lg-table-cell">จำนวน</th>
                         <th class="text-end">มูลค่า (฿)</th>
-                        <th>หมายเหตุ</th>
+                        <th class="d-none d-lg-table-cell">หมายเหตุ</th>
                     </tr>
                 </thead>
                 <tbody id="simTradesBody"></tbody>
@@ -225,13 +225,13 @@
                 <div class="col-12 col-lg-5">
                     <div class="p-3 rounded-4" style="background: rgba(120,120,128,0.06);">
                         <div class="fw-bold small mb-2">สัดส่วนสินทรัพย์จำลอง (THB + เหรียญ)</div>
-                        <div style="height:240px; position:relative;"><canvas id="simAllocCanvas"></canvas></div>
+                        <div class="chart-canvas-wrap" style="height:230px; position:relative;"><canvas id="simAllocCanvas"></canvas></div>
                     </div>
                 </div>
                 <div class="col-12 col-lg-7">
                     <div class="p-3 rounded-4" style="background: rgba(120,120,128,0.06);">
                         <div class="fw-bold small mb-2">กราฟมูลค่าพอร์ตจำลองตามเวลาจริง (THB)</div>
-                        <div style="height:240px; position:relative;"><canvas id="simEquityCanvas"></canvas></div>
+                        <div class="chart-canvas-wrap" style="height:230px; position:relative;"><canvas id="simEquityCanvas"></canvas></div>
                     </div>
                 </div>
             </div>
@@ -410,9 +410,9 @@ function renderHoldings(items) {
         return `
         <tr class="small">
             <td class="fw-bold"><a href="javascript:void(0)" class="text-decoration-none" onclick="pickSimCoin('${esc(h.symbol)}')">${esc(h.base)}/THB</a></td>
-            <td class="text-end tabular-nums">${Number(h.available).toFixed(6)}${h.reserved > 0 ? `<div class="text-secondary" style="font-size:0.65rem;">จอง ${Number(h.reserved).toFixed(4)}</div>` : ''}</td>
-            <td class="text-end tabular-nums text-secondary">฿${Number(h.avg_cost).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
-            <td class="text-end tabular-nums fw-semibold">฿${Number(h.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+            <td class="text-end tabular-nums d-none d-sm-table-cell">${Number(h.available).toFixed(6)}${h.reserved > 0 ? `<div class="text-secondary" style="font-size:0.65rem;">จอง ${Number(h.reserved).toFixed(4)}</div>` : ''}</td>
+            <td class="text-end tabular-nums text-secondary d-none d-md-table-cell">฿${Number(h.avg_cost).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+            <td class="text-end tabular-nums fw-semibold d-none d-md-table-cell">฿${Number(h.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
             <td class="text-end tabular-nums fw-bold">${fmtTHB(h.value_thb)}</td>
             <td class="text-end tabular-nums fw-bold ${cls}">${fmtSignedTHB(h.pnl_thb)} <span style="font-size:0.7rem;">(${h.pnl_pct >= 0 ? '+' : ''}${h.pnl_pct}%)</span></td>
             <td class="text-end">
@@ -430,11 +430,11 @@ function renderOpenOrders(orders) {
     }
     tbody.innerHTML = orders.map(o => `
         <tr class="small">
-            <td class="text-secondary tabular-nums">${esc(o.created_at)}</td>
+            <td class="text-secondary tabular-nums d-none d-sm-table-cell">${esc(o.created_at)}</td>
             <td class="fw-bold">${esc(o.symbol)}</td>
             <td><span class="ios-pill ${o.side === 'BUY' ? 'ios-badge-low' : 'ios-badge-high'}" style="font-size:0.64rem;">${esc(o.side)}</span></td>
             <td class="text-end tabular-nums fw-semibold">฿${Number(o.limit_price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
-            <td class="text-end tabular-nums">${fmtTHB(o.reserved_thb)}</td>
+            <td class="text-end tabular-nums d-none d-md-table-cell">${fmtTHB(o.reserved_thb)}</td>
             <td class="text-end"><button type="button" class="btn btn-outline-danger btn-sm rounded-pill py-0 px-2" style="font-size:0.7rem;" onclick="cancelSimOrder('${esc(o.id)}')">ยกเลิก</button></td>
         </tr>
     `).join('');
@@ -449,13 +449,13 @@ function renderTrades(trades) {
     tbody.innerHTML = trades.map(t => `
         <tr class="small">
             <td class="text-secondary tabular-nums text-nowrap">${esc(t.time)}</td>
-            <td><span class="ios-pill bg-body-secondary text-secondary" style="font-size:0.64rem;">${esc(t.label)}</span></td>
+            <td class="d-none d-md-table-cell"><span class="ios-pill bg-body-secondary text-secondary" style="font-size:0.64rem;">${esc(t.label)}</span></td>
             <td class="fw-bold">${esc(t.symbol)}</td>
             <td><span class="ios-pill ${t.side === 'BUY' ? 'ios-badge-low' : 'ios-badge-high'}" style="font-size:0.64rem;">${esc(t.side)}</span></td>
-            <td class="text-end tabular-nums">฿${Number(t.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
-            <td class="text-end tabular-nums">${Number(t.amount).toFixed(6)}</td>
+            <td class="text-end tabular-nums d-none d-sm-table-cell">฿${Number(t.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+            <td class="text-end tabular-nums d-none d-lg-table-cell">${Number(t.amount).toFixed(6)}</td>
             <td class="text-end tabular-nums fw-bold">${fmtTHB(t.cost)}</td>
-            <td class="text-secondary" style="font-size:0.72rem;">${esc(t.reason)}</td>
+            <td class="text-secondary d-none d-lg-table-cell" style="font-size:0.72rem;">${esc(t.reason)}</td>
         </tr>
     `).join('');
 }

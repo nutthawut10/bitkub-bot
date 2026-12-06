@@ -27,6 +27,7 @@
     --ios-text-tertiary: #64748B;
 
     --ios-glass-bg: #FFFFFF;
+    --ios-card-bg: var(--ios-glass-bg);
     --ios-glass-bg-strong: rgba(255, 255, 255, 0.90);
     --ios-glass-bg-subtle: #F8FAFC;
     --ios-glass-border: rgba(15, 23, 42, 0.08);
@@ -83,6 +84,7 @@
     --ios-text-tertiary: #64748B;
 
     --ios-glass-bg: #12151C;
+    --ios-card-bg: var(--ios-glass-bg);
     --ios-glass-bg-strong: rgba(18, 21, 28, 0.90);
     --ios-glass-bg-subtle: rgba(255, 255, 255, 0.03);
     --ios-glass-border: rgba(255, 255, 255, 0.08);
@@ -3509,6 +3511,63 @@ html, body {
     .tc-sparkline {
         height: 36px;
     }
+}
+
+/* ==========================================================================
+   Input Group Fix (prevents .ios-input width:100% wrapping) & Sticky Tables
+   ========================================================================== */
+
+.input-group {
+    flex-wrap: nowrap;
+}
+
+.input-group > .ios-input,
+.input-group > .form-control.ios-input,
+.input-group > .form-select.ios-input {
+    width: 1% !important;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.input-group > .input-group-text,
+.input-group > .input-group-text.ios-input {
+    width: auto !important;
+    flex: 0 0 auto;
+    min-height: 42px;
+    padding: 0 0.85rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--ios-glass-bg-subtle);
+    border: 1px solid var(--ios-input-border);
+    color: var(--ios-text-secondary);
+    font-weight: 600;
+}
+
+.input-group > .btn,
+.input-group > .ios-btn-primary,
+.input-group > .ios-btn-secondary,
+.input-group > .ios-btn-danger {
+    flex: 0 0 auto;
+}
+
+.input-group > :not(:first-child):not(.dropdown-menu):not(.valid-tooltip):not(.valid-feedback):not(.invalid-tooltip):not(.invalid-feedback) {
+    border-top-left-radius: 0 !important;
+    border-bottom-left-radius: 0 !important;
+    margin-left: -1px;
+}
+
+.input-group > :not(:last-child):not(.dropdown-toggle):not(.dropdown-menu):not(.form-floating) {
+    border-top-right-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+}
+
+.table-sticky thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--ios-card-bg);
+    box-shadow: inset 0 -1px 0 var(--ios-separator);
 }
 
 @media (prefers-reduced-motion: reduce) {

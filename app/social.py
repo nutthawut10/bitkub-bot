@@ -789,7 +789,7 @@ def member_profile(username):
         following_ids=following_ids,
         redact_private=profile_private,
     )
-    joined_date = profile_user.created_at.strftime('%b %Y') if profile_user.created_at else 'Member'
+    joined_date = profile_user.created_at.strftime('%b %Y') if profile_user.created_at else ''
 
     return render_template(
         'profile.html',

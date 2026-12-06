@@ -98,9 +98,10 @@
                 <div class="hero-balance tabular-nums fw-bold mb-1">฿{{ "{:,.2f}".format(total_balance) }}</div>
                 <div class="text-secondary small">
                     {{ assets|length }} <span data-i18n="dash.assets_held">สินทรัพย์</span> • Bitkub Spot
-                    <span class="ms-2 text-info fw-semibold">
+                    {% set pw_pct = 0.0 if ((paper_wallet.pnl_pct or 0)|abs < 0.005) else (paper_wallet.pnl_pct or 0) %}
+                    <span class="ms-2 text-secondary fw-semibold">
                         <i class="fas fa-flask me-1"></i>จำลอง: ฿{{ "{:,.0f}".format(paper_wallet.total_value_thb) }}
-                        ({{ '+' if paper_wallet.pnl_pct >= 0 else '' }}{{ "{:,.2f}".format(paper_wallet.pnl_pct) }}%)
+                        ({{ '+' if pw_pct > 0 else '' }}{{ "{:,.2f}".format(pw_pct) }}%)
                     </span>
                 </div>
             </div>
@@ -108,17 +109,19 @@
             <div class="kpi-grid pnl-pills-grid">
                 {% set pnl_items = [('24H', pnls['day']), ('7D', pnls['week']), ('30D', pnls['month']), ('ALL', pnls['year'])] %}
                 {% for label, p in pnl_items %}
-                {% set is_pos = p['change'] >= 0 %}
+                {% set pct_val = 0.0 if ((p['percent'] or 0)|abs < 0.005) else (p['percent'] or 0) %}
+                {% set chg_val = 0.0 if ((p['change'] or 0)|abs < 0.5) else (p['change'] or 0) %}
+                {% set is_pos = pct_val >= 0 and chg_val >= 0 %}
                 <div class="pnl-pill-card">
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <span class="text-secondary fw-semibold" style="font-size: 0.7rem;">{{ label }}</span>
                         <i class="fas fa-arrow-{{ 'trend-up text-success' if is_pos else 'trend-down text-danger' }}" style="font-size: 0.68rem;"></i>
                     </div>
                     <div class="fw-bold tabular-nums {{ 'pnl-positive text-success' if is_pos else 'pnl-negative text-danger' }}" style="font-size: 0.98rem;">
-                        {{ '+' if is_pos else '' }}{{ "{:,.2f}".format(p['percent']) }}%
+                        {{ '+' if pct_val > 0 else '' }}{{ "{:,.2f}".format(pct_val) }}%
                     </div>
                     <div class="text-secondary tabular-nums" style="font-size: 0.72rem;">
-                        {{ '+' if is_pos else '' }}฿{{ "{:,.0f}".format(p['change']) }}
+                        {{ '+' if chg_val > 0 else ('-' if chg_val < 0 else '') }}฿{{ "{:,.0f}".format(chg_val|abs) }}
                     </div>
                 </div>
                 {% endfor %}
@@ -131,9 +134,11 @@
                 <div>
                     <div class="d-flex align-items-center gap-2 mb-1">
                         <span class="ios-pill bg-body-secondary text-secondary small fw-semibold"><i class="fas fa-flask me-1"></i><span data-i18n="sim.title">พอร์ตจำลองเสมือนจริง</span></span>
-                        <span class="small fw-bold tabular-nums {{ 'text-success' if paper_wallet.pnl_thb >= 0 else 'text-danger' }}">
-                            {{ '+' if paper_wallet.pnl_thb >= 0 else '' }}฿{{ "{:,.2f}".format(paper_wallet.pnl_thb) }}
-                            ({{ '+' if paper_wallet.pnl_pct >= 0 else '' }}{{ "{:,.2f}".format(paper_wallet.pnl_pct) }}%)
+                        {% set pw_thb = 0.0 if ((paper_wallet.pnl_thb or 0)|abs < 0.005) else (paper_wallet.pnl_thb or 0) %}
+                        {% set pw_pct2 = 0.0 if ((paper_wallet.pnl_pct or 0)|abs < 0.005) else (paper_wallet.pnl_pct or 0) %}
+                        <span class="small fw-bold tabular-nums {{ 'text-success' if pw_thb >= 0 else 'text-danger' }}">
+                            {{ '+' if pw_thb > 0 else ('-' if pw_thb < 0 else '') }}฿{{ "{:,.2f}".format(pw_thb|abs) }}
+                            ({{ '+' if pw_pct2 > 0 else '' }}{{ "{:,.2f}".format(pw_pct2) }}%)
                         </span>
                     </div>
                     <div class="hero-balance tabular-nums fw-bold mb-1">฿{{ "{:,.2f}".format(paper_wallet.total_value_thb) }}</div>
@@ -307,7 +312,7 @@
                 </div>
 
                 {% if chart_data %}
-                <div class="position-relative mx-auto my-2" style="height: 250px; width: 100%; max-width: 320px;">
+                <div class="position-relative mx-auto my-2 chart-canvas-wrap" style="height: 240px; width: 100%; max-width: 300px;">
                     <canvas id="allocationDonutChart"></canvas>
                     <div id="donutCenterCallout" class="donut-center-callout">
                         <div class="text-secondary fw-semibold" style="font-size: 0.68rem;">รวมทั้งหมด</div>
@@ -316,9 +321,13 @@
                 </div>
                 <div id="allocationLegend" class="d-flex flex-wrap justify-content-center gap-2 mt-auto pt-2"></div>
                 {% else %}
-                <div class="flex-grow-1 d-flex flex-column align-items-center justify-content-center text-secondary py-5">
+                <div class="flex-grow-1 d-flex flex-column align-items-center justify-content-center text-secondary py-4 text-center">
                     <i class="fas fa-chart-pie fa-2x mb-2 opacity-50"></i>
-                    <div class="small" data-i18n="dash.no_assets">ยังไม่มีสินทรัพย์ในพอร์ต</div>
+                    <div class="small fw-medium mb-3" data-i18n="dash.no_assets">ยังไม่มีสินทรัพย์ในพอร์ต</div>
+                    <div class="d-flex flex-wrap justify-content-center gap-2">
+                        <a href="{{ url_for('simulation.simulation_page') }}" class="ios-btn-primary ios-btn-sm px-3 text-decoration-none">เปิดพอร์ตจำลอง ฿100k</a>
+                        <a href="{{ url_for('main.bot_control') }}" class="ios-btn-secondary ios-btn-sm px-3 text-decoration-none">สร้างบอทแรก</a>
+                    </div>
                 </div>
                 {% endif %}
             </div>
@@ -331,13 +340,14 @@
                         <h6 class="fw-bold mb-0" data-i18n="dash.perf_title">แนวโน้มมูลค่าพอร์ต</h6>
                         <small class="text-secondary" data-i18n="dash.perf_sub">มูลค่าพอร์ต (THB)</small>
                     </div>
-                    <span class="ios-pill {{ 'ios-badge-low' if pnls['year']['change'] >= 0 else 'ios-badge-high' }} tabular-nums">
-                        {{ '+' if pnls['year']['change'] >= 0 else '' }}{{ "{:,.2f}".format(pnls['year']['percent']) }}% ALL
+                    {% set yr_pct = 0.0 if ((pnls['year']['percent'] or 0)|abs < 0.005) else (pnls['year']['percent'] or 0) %}
+                    <span class="ios-pill {{ 'ios-badge-low' if yr_pct >= 0 else 'ios-badge-high' }} tabular-nums">
+                        {{ '+' if yr_pct > 0 else '' }}{{ "{:,.2f}".format(yr_pct) }}% ALL
                     </span>
                 </div>
 
                 {% if perf_data %}
-                <div class="position-relative flex-grow-1" style="min-height: 250px;">
+                <div class="position-relative flex-grow-1 chart-canvas-wrap" style="min-height: 220px;">
                     <canvas id="performanceAreaChart"></canvas>
                 </div>
                 {% else %}
@@ -367,7 +377,7 @@
                 <button type="button" class="bt-period-pill" data-days="1825" onclick="setLiveChartDays(1825, this)">5Y</button>
             </div>
         </div>
-        <div style="height: 280px; position: relative;">
+        <div class="chart-canvas-wrap" style="height: 260px; position: relative;">
             <canvas id="liveTradeChart"></canvas>
         </div>
     </section>
@@ -499,15 +509,15 @@
         </div>
 
         <div id="historyPanelTrades">
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0 ios-table">
+            <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+                <table class="table table-hover align-middle mb-0 ios-table table-sticky">
                     <thead>
                         <tr>
                             <th>เวลา</th>
                             <th>คู่เหรียญ</th>
                             <th>ฝั่ง</th>
-                            <th>กลยุทธ์</th>
-                            <th class="text-end">ราคา</th>
+                            <th class="d-none d-md-table-cell">กลยุทธ์</th>
+                            <th class="text-end d-none d-sm-table-cell">ราคา</th>
                             <th class="text-end">มูลค่า (THB)</th>
                         </tr>
                     </thead>
@@ -517,11 +527,11 @@
                             <td class="text-secondary small tabular-nums text-nowrap">{{ t.timestamp|bkk_time('%d %b %H:%M') }}</td>
                             <td class="fw-bold small">{{ t.symbol }}</td>
                             <td><span class="ios-pill {{ 'ios-badge-low' if t.side == 'BUY' else 'ios-badge-high' }}">{{ t.side }}</span></td>
-                            <td>
+                            <td class="d-none d-md-table-cell">
                                 {% set lbl = t.strategy_label or 'Manual' %}
                                 <span class="ios-pill bg-body-secondary text-secondary">{{ lbl }}</span>
                             </td>
-                            <td class="text-end tabular-nums small">฿{{ "{:,.2f}".format(t.price or 0) }}</td>
+                            <td class="text-end tabular-nums small d-none d-sm-table-cell">฿{{ "{:,.2f}".format(t.price or 0) }}</td>
                             <td class="text-end fw-bold tabular-nums small">฿{{ "{:,.2f}".format(t.cost or 0) }}</td>
                         </tr>
                         {% else %}

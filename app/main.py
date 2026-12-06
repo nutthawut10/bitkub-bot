@@ -668,6 +668,20 @@ def dashboard():
     except Exception as e:
         print(f"Analytics helper warning: {e}")
 
+    # Normalize near-zero negative floats so templates never display "-0" or "+-0.00%"
+    def _clean_zero(v, eps=0.005):
+        fv = safe_float(v, 0.0)
+        return 0.0 if abs(fv) < eps else fv
+
+    if isinstance(paper_wallet, dict):
+        paper_wallet['pnl_thb'] = _clean_zero(paper_wallet.get('pnl_thb'), eps=0.005)
+        paper_wallet['pnl_pct'] = _clean_zero(paper_wallet.get('pnl_pct'), eps=0.005)
+    if isinstance(bot_pnl, dict) and isinstance(bot_pnl.get('totals'), dict):
+        bt = bot_pnl['totals']
+        bt['total_pnl_thb'] = _clean_zero(bt.get('total_pnl_thb'), eps=0.005)
+        bt['total_pnl_pct'] = _clean_zero(bt.get('total_pnl_pct'), eps=0.005)
+        bt['best_bot_pnl_thb'] = _clean_zero(bt.get('best_bot_pnl_thb'), eps=0.005)
+
     now = datetime.utcnow()
 
     def get_pnl_smart(delta_days, is_all_time=False):
@@ -695,8 +709,8 @@ def dashboard():
         if base_log and base_log.total_balance_thb and base_log.total_balance_thb > 0:
             if (now - base_log.timestamp).total_seconds() < 5:
                 return {'change': 0.0, 'percent': 0.0}
-            change = total_balance - base_log.total_balance_thb
-            percent = (change / base_log.total_balance_thb) * 100.0
+            change = _clean_zero(total_balance - base_log.total_balance_thb, eps=0.005)
+            percent = _clean_zero((change / base_log.total_balance_thb) * 100.0, eps=0.005)
             return {'change': change, 'percent': percent}
 
         return {'change': 0.0, 'percent': 0.0}
