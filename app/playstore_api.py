@@ -56,9 +56,9 @@ def get_playstore_config() -> dict:
     opt_in_url = (
         get_platform_setting(
             'playstore_opt_in_url',
-            'https://play.google.com/apps/internaltest/4701399084405546772',
+            'https://play.google.com/apps/testing/com.quehome.bitkubbot',
         )
-        or 'https://play.google.com/apps/internaltest/4701399084405546772'
+        or 'https://play.google.com/apps/testing/com.quehome.bitkubbot'
     ).strip()
 
     sa_email = ''
