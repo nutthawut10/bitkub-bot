@@ -508,6 +508,23 @@ def _apply_strategy_fields(strat, form, is_new=False):
     return True, None
 
 
+@bp.route('/.well-known/assetlinks.json')
+def android_assetlinks():
+    payload = [
+        {
+            'relation': ['delegate_permission/common.handle_all_urls'],
+            'target': {
+                'namespace': 'android_app',
+                'package_name': 'com.quehome.bitkubbot',
+                'sha256_cert_fingerprints': [
+                    '15:35:7B:B9:E4:FD:05:D0:F2:22:B5:6B:D4:EA:C5:F2:86:4A:E9:11:25:A7:50:E1:97:00:96:A7:27:86:01:20'
+                ],
+            },
+        }
+    ]
+    return jsonify(payload), 200
+
+
 @bp.route('/privacy')
 def privacy_policy():
     return render_template('privacy.html')

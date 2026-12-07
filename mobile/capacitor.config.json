@@ -9,6 +9,12 @@
       "dca.que-home.com"
     ]
   },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "appendUserAgent": "BitkubBotAndroid/1.0"
+  },
   "ios": {
     "contentInset": "automatic",
     "preferredContentMode": "mobile",
@@ -23,6 +29,7 @@
     },
     "StatusBar": {
       "style": "DEFAULT",
+      "backgroundColor": "#F7F8FA",
       "overlaysWebView": false
     }
   }

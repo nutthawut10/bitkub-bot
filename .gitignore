@@ -32,3 +32,6 @@ app/static/uploads/covers/*
 !app/static/uploads/covers/.gitkeep
 app/static/uploads/posts/*
 !app/static/uploads/posts/.gitkeep
+mobile/dist/
+mobile/node_modules/
+mobile/android/
