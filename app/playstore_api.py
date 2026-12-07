@@ -50,9 +50,16 @@ def get_playstore_config() -> dict:
     pkg = (get_platform_setting('playstore_package_name', DEFAULT_PACKAGE_NAME) or DEFAULT_PACKAGE_NAME).strip()
     track = (get_platform_setting('playstore_default_track', 'internal') or 'internal').strip().lower()
     latest_ver_name = (get_platform_setting('app_latest_version_name', '1.0.0') or '1.0.0').strip()
-    latest_ver_code = int(get_platform_setting('app_latest_version_code', '1') or 1)
+    latest_ver_code = int(get_platform_setting('app_latest_version_code', '2') or 2)
     min_ver_code = int(get_platform_setting('app_min_version_code', '1') or 1)
     release_notes = (get_platform_setting('app_latest_release_notes', '') or '').strip()
+    opt_in_url = (
+        get_platform_setting(
+            'playstore_opt_in_url',
+            'https://play.google.com/apps/internaltest/4701399084405546772',
+        )
+        or 'https://play.google.com/apps/internaltest/4701399084405546772'
+    ).strip()
 
     sa_email = ''
     sa_project = ''
@@ -77,6 +84,7 @@ def get_playstore_config() -> dict:
         'min_version_code': min_ver_code,
         'release_notes': release_notes,
         'play_store_url': f'https://play.google.com/store/apps/details?id={pkg}',
+        'opt_in_url': opt_in_url,
     }
 
 

@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+{% from "partials/brand_logo.html" import brand_logo %}
+
+{% block title %}ดาวน์โหลดแอป Android — Bitkub Bot (Google Play){% endblock %}
+{% block meta_description %}ดาวน์โหลดแอป Bitkub Bot สำหรับ Android บน Google Play หรือติดตั้งไฟล์ APK โดยตรง พร้อมพอร์ตจำลอง ฿100,000, Smart DCA, SmartTrade และผู้ช่วย AI{% endblock %}
+{% block page_title %}แอป Android{% endblock %}
+
+{% block content %}
+<div class="mx-auto py-2 py-md-3" style="max-width: 960px;">
+
+    <!-- Native App Notice (shown only when opened inside Android Capacitor app) -->
+    <div id="alreadyInAppNotice" class="ios-card ios-glass p-3 mb-3 d-none">
+        <div class="d-flex align-items-center gap-2">
+            <i class="fas fa-circle-check text-success"></i>
+            <div class="small fw-medium">คุณกำลังใช้งานผ่านแอป Bitkub Bot บน Android อยู่แล้ว (v{{ playstore.latest_version_name }})</div>
+        </div>
+    </div>
+
+    <!-- Hero Download Card -->
+    <section class="ios-card ios-glass p-4 p-md-5 mb-4">
+        <div class="row g-4 align-items-center">
+            <div class="col-12 col-lg-7">
+                <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill mb-3"
+                     style="background: rgba(22, 82, 240, 0.1); color: var(--ios-blue); font-size: 0.76rem; font-weight: 600;">
+                    <i class="fab fa-google-play"></i>
+                    <span>Google Play · Android 7.0+</span>
+                    <span class="opacity-50">&middot;</span>
+                    <span class="tabular-nums">v{{ playstore.latest_version_name }} (Build {{ playstore.latest_version_code }})</span>
+                </div>
+
+                <h1 class="fw-bold mb-2" style="font-size: clamp(1.55rem, 3.2vw, 2.2rem); letter-spacing: -0.025em; line-height: 1.2;">
+                    ดาวน์โหลดแอป <span style="color: var(--ios-blue);">Bitkub Bot</span> บน Android
+                </h1>
+                <p class="text-secondary mb-4" style="font-size: 0.94rem; line-height: 1.65;">
+                    พกพาเครื่องมือวิเคราะห์กราฟ จำลองการเทรด Paper Mode ฿100,000 และระบบจัดการบอท DCA อัตโนมัติติดตัวตลอด 24 ชม. ใช้งานลื่นไหลเต็มหน้าจอบนมือถือ Android
+                </p>
+
+                <!-- Primary Download CTAs -->
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <a href="{{ playstore.opt_in_url }}"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       class="ios-btn-primary px-4 py-2 text-decoration-none d-inline-flex align-items-center gap-2"
+                       style="min-height: 46px;">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 0 1-.61-.92V2.734a1 1 0 0 1 .609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.198l2.807 1.626a1 1 0 0 1 0 1.73l-2.808 1.626L15.206 12l2.492-2.491zM5.864 2.658L16.8 8.99l-2.302 2.302-8.634-8.634z"/>
+                        </svg>
+                        <span class="fw-semibold">ดาวน์โหลดบน Google Play</span>
+                    </a>
+
+                    {% if apk_available %}
+                    <a href="{{ url_for('main.download_android_apk') }}"
+                       class="ios-btn-secondary px-3 py-2 text-decoration-none d-inline-flex align-items-center gap-2"
+                       style="min-height: 46px;">
+                        <i class="fab fa-android" style="font-size: 1.05rem;"></i>
+                        <span class="fw-semibold">โหลด APK โดยตรง ({{ apk_size_mb }} MB)</span>
+                    </a>
+                    {% endif %}
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center gap-3 text-secondary" style="font-size: 0.78rem;">
+                    <span><i class="fas fa-shield-halved text-success me-1"></i>Signed Release Build</span>
+                    <span><i class="fas fa-lock text-primary me-1"></i>Non-custodial (ไม่ถือครองเงิน)</span>
+                    <span><i class="fas fa-gift text-warning me-1"></i>โหมดจำลองฟรี ฿100,000</span>
+                </div>
+            </div>
+
+            <!-- Right App Preview Card -->
+            <div class="col-12 col-lg-5">
+                <div class="p-4 rounded-4 text-center"
+                     style="background: var(--ios-surface-2, rgba(120,120,128,0.06)); border: 1px solid var(--ios-separator);">
+                    <div class="d-inline-flex mb-3">
+                        {{ brand_logo(72, 'download') }}
+                    </div>
+                    <div class="fw-bold" style="font-size: 1.05rem;">Bitkub Bot — AI Crypto DCA</div>
+                    <div class="text-secondary small mb-3" style="font-family: monospace; font-size: 0.75rem;">{{ playstore.package_name }}</div>
+
+                    <div class="d-grid gap-2 text-start mb-3" style="font-size: 0.8rem;">
+                        <div class="d-flex justify-content-between py-1 border-bottom" style="border-color: var(--ios-separator) !important;">
+                            <span class="text-secondary">เวอร์ชันล่าสุด</span>
+                            <span class="fw-semibold tabular-nums">v{{ playstore.latest_version_name }} (Build {{ playstore.latest_version_code }})</span>
+                        </div>
+                        <div class="d-flex justify-content-between py-1 border-bottom" style="border-color: var(--ios-separator) !important;">
+                            <span class="text-secondary">รองรับระบบ</span>
+                            <span class="fw-semibold">Android 7.0 – 16+</span>
+                        </div>
+                        <div class="d-flex justify-content-between py-1">
+                            <span class="text-secondary">ลิงก์ Play Store</span>
+                            <a href="{{ playstore.play_store_url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none fw-semibold" style="color: var(--ios-blue);">เปิดหน้า Store <i class="fas fa-arrow-up-right-from-square ms-1" style="font-size: 0.68rem;"></i></a>
+                        </div>
+                    </div>
+
+                    <button type="button"
+                            class="ios-btn-secondary ios-btn-sm w-100 py-2"
+                            onclick="copyDownloadPageLink(this)">
+                        <i class="fas fa-link me-1"></i>
+                        <span>คัดลอกลิงก์หน้าดาวน์โหลดนี้</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 3-Step Installation Guide -->
+    <section class="ios-card ios-glass p-4 mb-4">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+            <h2 class="fw-bold mb-0" style="font-size: 1.08rem;">วิธีติดตั้งบนมือถือ Android (3 ขั้นตอน)</h2>
+            <span class="ios-pill bg-body-secondary text-secondary" style="font-size: 0.72rem;">ใช้เวลาไม่เกิน 1 นาที</span>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-12 col-md-4">
+                <div class="p-3 rounded-3 h-100" style="background: rgba(120,120,128,0.06); border: 1px solid var(--ios-separator);">
+                    <div class="fw-bold mb-1" style="color: var(--ios-blue); font-size: 0.82rem;">ขั้นตอนที่ 1</div>
+                    <div class="fw-semibold mb-1" style="font-size: 0.92rem;">กดปุ่ม Google Play</div>
+                    <p class="text-secondary mb-0" style="font-size: 0.8rem; line-height: 1.55;">
+                        กดปุ่ม <strong>ดาวน์โหลดบน Google Play</strong> ด้านบน (สำหรับช่วงทดสอบ ให้กด "ยอมรับคำเชิญ / Accept invite" ก่อนติดตั้ง)
+                    </p>
+                </div>
+            </div>
+            <div class="col-12 col-md-4">
+                <div class="p-3 rounded-3 h-100" style="background: rgba(120,120,128,0.06); border: 1px solid var(--ios-separator);">
+                    <div class="fw-bold mb-1" style="color: var(--ios-blue); font-size: 0.82rem;">ขั้นตอนที่ 2</div>
+                    <div class="fw-semibold mb-1" style="font-size: 0.92rem;">ติดตั้งแอปลงเครื่อง</div>
+                    <p class="text-secondary mb-0" style="font-size: 0.8rem; line-height: 1.55;">
+                        กดติดตั้งผ่าน Google Play Store ได้ทันที หรือเลือก <strong>โหลด APK โดยตรง</strong> หากยังไม่ได้รับสิทธิ์ผู้ทดสอบ
+                    </p>
+                </div>
+            </div>
+            <div class="col-12 col-md-4">
+                <div class="p-3 rounded-3 h-100" style="background: rgba(120,120,128,0.06); border: 1px solid var(--ios-separator);">
+                    <div class="fw-bold mb-1" style="color: var(--ios-blue); font-size: 0.82rem;">ขั้นตอนที่ 3</div>
+                    <div class="fw-semibold mb-1" style="font-size: 0.92rem;">ล็อกอิน &amp; เริ่มใช้งาน</div>
+                    <p class="text-secondary mb-0" style="font-size: 0.8rem; line-height: 1.55;">
+                        ใช้บัญชีเดียวกับบนเว็บ ซิงก์บอท พอร์ตจำลอง ฿100,000 และการแจ้งเตือน LINE OA อัตโนมัติทันที
+                    </p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 4 Key Features -->
+    <section class="row g-3 mb-4">
+        <div class="col-12 col-sm-6">
+            <div class="ios-card ios-glass p-3 p-md-4 h-100">
+                <div class="fw-semibold mb-1" style="font-size: 0.95rem;"><i class="fas fa-flask text-primary me-2"></i>พอร์ตจำลองฟรี ฿100,000</div>
+                <p class="text-secondary mb-0" style="font-size: 0.82rem; line-height: 1.55;">
+                    ทดลองรันบอทครบทั้ง 9 กลยุทธ์ด้วยราคาตลาดจริงโดยไม่ต้องเชื่อม API Key หรือใช้เงินจริง
+                </p>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6">
+            <div class="ios-card ios-glass p-3 p-md-4 h-100">
+                <div class="fw-semibold mb-1" style="font-size: 0.95rem;"><i class="fas fa-robot text-success me-2"></i>บอท 9 กลยุทธ์ + SmartTrade</div>
+                <p class="text-secondary mb-0" style="font-size: 0.82rem; line-height: 1.55;">
+                    Smart DCA, Grid, Rebalance, Trailing TP, Stop Loss และกระเป๋าแยกบอทคำนวณต้นทุนสุทธิแม่นยำ
+                </p>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6">
+            <div class="ios-card ios-glass p-3 p-md-4 h-100">
+                <div class="fw-semibold mb-1" style="font-size: 0.95rem;"><i class="fas fa-wand-magic-sparkles text-warning me-2"></i>ผู้ช่วย AI &amp; LINE OA</div>
+                <p class="text-secondary mb-0" style="font-size: 0.82rem; line-height: 1.55;">
+                    ถามวิเคราะห์กราฟ เช็กสถานะบอท และรับแจ้งเตือนผ่านแชท AI ในแอปหรือ LINE OA <code>@091icunf</code>
+                </p>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6">
+            <div class="ios-card ios-glass p-3 p-md-4 h-100">
+                <div class="fw-semibold mb-1" style="font-size: 0.95rem;"><i class="fab fa-apple text-secondary me-2"></i>ใช้ iPhone / iPad?</div>
+                <p class="text-secondary mb-0" style="font-size: 0.82rem; line-height: 1.55;">
+                    เปิดเว็บนี้ใน Safari แล้วกดปุ่ม <strong>Share &rarr; Add to Home Screen</strong> เพื่อใช้งานแบบแอปเต็มหน้าจอได้ทันที
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Back Action -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 text-secondary small">
+        <span>ต้องการสิทธิ์เข้าร่วมทดสอบ Google Play (Closed Testing)? <a href="/contact" class="text-decoration-none fw-semibold" style="color: var(--ios-blue);">ส่งอีเมล Gmail ถึงเรา</a></span>
+        {% if current_user.is_authenticated %}
+        <a href="{{ url_for('main.dashboard') }}" class="text-decoration-none fw-semibold" style="color: var(--ios-blue);">&larr; กลับแดชบอร์ด</a>
+        {% else %}
+        <a href="{{ url_for('auth.login') }}" class="text-decoration-none fw-semibold" style="color: var(--ios-blue);">&larr; กลับหน้าเข้าสู่ระบบ</a>
+        {% endif %}
+    </div>
+</div>
+
+<script>
+(function () {
+    if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+        var notice = document.getElementById('alreadyInAppNotice');
+        if (notice) notice.classList.remove('d-none');
+    }
+})();
+function copyDownloadPageLink(btn) {
+    var url = window.location.origin + '/download';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(function () {
+            var span = btn.querySelector('span');
+            if (span) {
+                var orig = span.textContent;
+                span.textContent = 'คัดลอกลิงก์แล้ว!';
+                setTimeout(function () { span.textContent = orig; }, 2000);
+            }
+        });
+    }
+}
+</script>
+{% endblock %}
