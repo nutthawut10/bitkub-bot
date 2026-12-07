@@ -1673,8 +1673,10 @@ class TestGoalPhaseSecurityRiskAndSaaS(unittest.TestCase):
             data={
                 'csrf_token': 'ref-csrf-123',
                 'username': 'newfriend1',
+                'email': 'newfriend1@example.com',
                 'password': 'StrongPass123!',
                 'confirm_password': 'StrongPass123!',
+                'accept_terms': '1',
                 'referral_code': 'KBREF777',
             },
             follow_redirects=False,
@@ -2462,6 +2464,172 @@ class TestDedicatedBotVaultAndWalletDca(unittest.TestCase):
             card = summary['wallet_card_map'][vault.id]
             self.assertAlmostEqual(card['net_profit_thb'], round(expected_net_pnl, 2), places=1)
             self.assertGreater(card['net_roi_pct'], 0.0)
+
+
+class TestStandardRegistrationAndGmailVerification(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            admin = User(
+                username='admin_gmail',
+                email='admin@example.com',
+                email_verified=True,
+                is_admin=True,
+                is_active_account=True,
+            )
+            admin.set_password('AdminPass123!')
+            db.session.add(admin)
+            db.session.commit()
+            self.admin_id = admin.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _post_with_csrf(self, client, url, data, headers=None):
+        with client.session_transaction() as sess:
+            sess['_csrf_token'] = 'test-csrf-gmail'
+        payload = dict(data)
+        payload['csrf_token'] = 'test-csrf-gmail'
+        return client.post(url, data=payload, headers=headers or {}, follow_redirects=False)
+
+    def test_registration_validation_and_duplicate_email_rejection(self):
+        client = self.app.test_client()
+
+        # 1. Weak password (no digit / too short) -> rejected
+        r1 = self._post_with_csrf(client, '/register', {
+            'username': 'validuser1',
+            'email': 'u1@example.com',
+            'password': 'onlyletters',
+            'confirm_password': 'onlyletters',
+            'accept_terms': '1',
+        })
+        self.assertEqual(r1.status_code, 302)
+        with self.app.app_context():
+            self.assertIsNone(User.query.filter_by(username='validuser1').first())
+
+        # 2. Missing accept_terms -> rejected
+        r2 = self._post_with_csrf(client, '/register', {
+            'username': 'validuser2',
+            'email': 'u2@example.com',
+            'password': 'StrongPass123',
+            'confirm_password': 'StrongPass123',
+        })
+        self.assertEqual(r2.status_code, 302)
+        with self.app.app_context():
+            self.assertIsNone(User.query.filter_by(username='validuser2').first())
+
+        # 3. Duplicate email (already used by admin_gmail) -> rejected
+        r3 = self._post_with_csrf(client, '/register', {
+            'username': 'validuser3',
+            'email': 'ADMIN@EXAMPLE.COM',
+            'password': 'StrongPass123',
+            'confirm_password': 'StrongPass123',
+            'accept_terms': '1',
+        })
+        self.assertEqual(r3.status_code, 302)
+        with self.app.app_context():
+            self.assertIsNone(User.query.filter_by(username='validuser3').first())
+
+    def test_admin_gmail_config_otp_verify_link_verify_and_cooldown(self):
+        from app.mailer import get_gmail_config, is_gmail_configured
+
+        # 1. Admin configures Gmail SMTP via POST /admin/gmail-config
+        admin_client = self.app.test_client()
+        with admin_client.session_transaction() as sess:
+            sess['_user_id'] = str(self.admin_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+        r_cfg = self._post_with_csrf(admin_client, '/admin/gmail-config', {
+            'smtp_email': 'sender@gmail.com',
+            'smtp_app_password': 'abcd efgh ijkl mnop',
+            'smtp_from_name': 'Bitkub Bot Test',
+            'smtp_enabled': '1',
+        })
+        self.assertEqual(r_cfg.status_code, 302)
+        with self.app.app_context():
+            self.assertTrue(is_gmail_configured())
+            cfg = get_gmail_config()
+            self.assertEqual(cfg['email'], 'sender@gmail.com')
+            self.assertEqual(cfg['app_password'], 'abcdefghijklmnop')
+
+        # 2. Register user A with Gmail enabled -> mocked email captures OTP + 1-click link
+        captured = []
+
+        def fake_send_verif(user, otp_code, verify_url):
+            captured.append({'email': user.email, 'otp': otp_code, 'url': verify_url})
+            return {'ok': True, 'error': ''}
+
+        c_a = self.app.test_client()
+        with patch('app.auth.send_verification_email', side_effect=fake_send_verif):
+            r_reg = self._post_with_csrf(c_a, '/register', {
+                'username': 'alice_otp',
+                'email': 'alice.otp@gmail.com',
+                'password': 'StrongPass123',
+                'confirm_password': 'StrongPass123',
+                'accept_terms': '1',
+            })
+        self.assertEqual(r_reg.status_code, 302)
+        self.assertIn('/verify-email', r_reg.location)
+        self.assertEqual(len(captured), 1)
+        otp_a = captured[0]['otp']
+        self.assertEqual(len(otp_a), 6)
+
+        # 3. Unverified user A cannot log in yet -> redirected to /verify-email
+        r_login_blk = self._post_with_csrf(c_a, '/login', {
+            'username': 'alice_otp',
+            'password': 'StrongPass123',
+        })
+        self.assertEqual(r_login_blk.status_code, 302)
+        self.assertIn('/verify-email', r_login_blk.location)
+
+        # 4. Resend within 60s hits cooldown
+        r_cd = self._post_with_csrf(
+            c_a,
+            '/resend-verification',
+            {},
+            headers={'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'},
+        )
+        self.assertEqual(r_cd.status_code, 429)
+        cd_json = r_cd.get_json()
+        self.assertFalse(cd_json['ok'])
+        self.assertGreater(cd_json['cooldown_left'], 0)
+
+        # 5. Wrong OTP rejected; correct OTP verifies user A!
+        r_bad = self._post_with_csrf(c_a, '/verify-email', {'otp_code': '000000'})
+        self.assertEqual(r_bad.status_code, 302)
+        with self.app.app_context():
+            u_a = User.query.filter_by(username='alice_otp').first()
+            self.assertFalse(u_a.email_verified)
+
+        r_ok = self._post_with_csrf(c_a, '/verify-email', {'otp_code': otp_a})
+        self.assertEqual(r_ok.status_code, 302)
+        with self.app.app_context():
+            u_a = User.query.filter_by(username='alice_otp').first()
+            self.assertTrue(u_a.email_verified)
+            self.assertIsNotNone(u_a.email_verified_at)
+
+        # 6. Register user B and verify via 1-click token link!
+        c_b = self.app.test_client()
+        with patch('app.auth.send_verification_email', side_effect=fake_send_verif):
+            r_reg_b = self._post_with_csrf(c_b, '/register', {
+                'username': 'bob_link',
+                'email': 'bob.link@gmail.com',
+                'password': 'StrongPass123',
+                'confirm_password': 'StrongPass123',
+                'accept_terms': '1',
+            })
+        self.assertEqual(r_reg_b.status_code, 302)
+        self.assertEqual(len(captured), 2)
+        verify_path = captured[1]['url'].split('://', 1)[-1]
+        verify_path = verify_path[verify_path.index('/verify-email/'):]
+        r_link = c_b.get(verify_path, follow_redirects=False)
+        self.assertEqual(r_link.status_code, 302)
+        with self.app.app_context():
+            u_b = User.query.filter_by(username='bob_link').first()
+            self.assertTrue(u_b.email_verified)
 
 
 if __name__ == '__main__':

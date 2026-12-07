@@ -154,6 +154,15 @@ class User(UserMixin, db.Model):
     referral_code = db.Column(db.String(16), default='', index=True)
     referred_by_id = db.Column(db.Integer, nullable=True, index=True)
 
+    # Email & Production Registration Verification fields
+    email = db.Column(db.String(120), default='', index=True)
+    email_verified = db.Column(db.Boolean, default=False)
+    email_verified_at = db.Column(db.DateTime, nullable=True)
+    email_otp_hash = db.Column(db.String(256), default='')
+    email_otp_expires_at = db.Column(db.DateTime, nullable=True)
+    email_otp_sent_at = db.Column(db.DateTime, nullable=True)
+    terms_accepted_at = db.Column(db.DateTime, nullable=True)
+
     @property
     def public_name(self) -> str:
         name = (self.display_name or '').strip()

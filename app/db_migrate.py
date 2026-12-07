@@ -40,6 +40,13 @@ USER_COLUMNS = {
     'daily_max_loss_pct': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
     'referral_code': ("VARCHAR(16) DEFAULT ''", "VARCHAR(16) DEFAULT ''"),
     'referred_by_id': ('INTEGER', 'INT'),
+    'email': ("VARCHAR(120) DEFAULT ''", "VARCHAR(120) DEFAULT ''"),
+    'email_verified': ('BOOLEAN DEFAULT 1', 'TINYINT(1) DEFAULT 1'),
+    'email_verified_at': ('DATETIME', 'DATETIME'),
+    'email_otp_hash': ("VARCHAR(256) DEFAULT ''", "VARCHAR(256) DEFAULT ''"),
+    'email_otp_expires_at': ('DATETIME', 'DATETIME'),
+    'email_otp_sent_at': ('DATETIME', 'DATETIME'),
+    'terms_accepted_at': ('DATETIME', 'DATETIME'),
 }
 
 # Columns on trade_settings (name -> (sqlite_def, mysql_def))
@@ -271,6 +278,12 @@ def ensure_schema(app):
                     users_updated = True
                 if not getattr(u, 'session_version', None):
                     u.session_version = 1
+                    users_updated = True
+                if u.email is None:
+                    u.email = ''
+                    users_updated = True
+                if u.email_verified is None:
+                    u.email_verified = True
                     users_updated = True
 
             # Promote user id=1 to admin + LIFETIME if no admin exists yet

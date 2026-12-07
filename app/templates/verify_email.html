@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% from "partials/brand_logo.html" import brand_logo %}
+
+{% block title %}ยืนยันอีเมล — Bitkub Bot{% endblock %}
+{% block page_title %}ยืนยันอีเมล{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center justify-content-center py-4 py-md-5">
+    <div class="auth-glass-card w-100" style="max-width: 440px;">
+        <div class="text-center mb-4">
+            <div class="d-inline-flex mb-3">
+                {{ brand_logo(48, 'verify') }}
+            </div>
+            <h4 class="fw-semibold mb-1 ls-tight">ยืนยันอีเมลของคุณ</h4>
+            <p class="text-secondary small mb-0">
+                เราได้ส่งรหัสยืนยัน 6 หลักไปยัง
+                <strong class="text-body">{{ masked_email or 'อีเมลของคุณ' }}</strong>
+            </p>
+        </div>
+
+        <form method="POST" action="{{ url_for('auth.verify_email') }}" class="d-flex flex-column gap-3" autocomplete="one-time-code">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div>
+                <label for="otp_code" class="form-label small fw-semibold text-secondary mb-2 d-block text-center">
+                    กรอกรหัส OTP 6 หลัก (อายุ 30 นาที)
+                </label>
+                <input type="text"
+                       id="otp_code"
+                       name="otp_code"
+                       class="form-control ios-input otp-code-input text-center font-monospace fw-bold"
+                       inputmode="numeric"
+                       pattern="[0-9]{6}"
+                       maxlength="6"
+                       placeholder="000000"
+                       autocomplete="one-time-code"
+                       autofocus
+                       required>
+            </div>
+
+            <button type="submit" class="ios-btn-primary w-100 py-2 fw-semibold">
+                <i class="fas fa-check-circle me-1"></i>ยืนยันอีเมล
+            </button>
+        </form>
+
+        <div class="text-center mt-3">
+            <button type="button"
+                    id="btnResendOtp"
+                    class="ios-btn-secondary ios-btn-sm px-3 fw-semibold"
+                    onclick="resendVerificationOtp()"
+                    {% if (cooldown_left or 0) > 0 %}disabled{% endif %}>
+                <i class="fas fa-paper-plane me-1"></i>
+                <span id="resendOtpLabel">
+                    {% if (cooldown_left or 0) > 0 %}
+                    ส่งรหัสใหม่ได้ใน {{ cooldown_left }} วินาที
+                    {% else %}
+                    ส่งรหัสยืนยันอีกครั้ง
+                    {% endif %}
+                </span>
+            </button>
+        </div>
+
+        <div class="mt-4 p-3 rounded-3 small text-secondary" style="background: var(--ios-glass-bg-subtle); border: 1px solid var(--ios-separator); line-height: 1.5;">
+            <i class="fas fa-envelope-open-text text-primary me-1"></i>
+            คุณสามารถกดปุ่ม <strong>"ยืนยันอีเมล (1-Click)"</strong> ในอีเมล Gmail ได้ทันที หรือหากไม่พบอีเมลโปรดตรวจสอบโฟลเดอร์จดหมายขยะ (Spam)
+        </div>
+
+        <div class="text-center mt-3 pt-3 border-top" style="border-color: var(--ios-separator) !important;">
+            <a href="{{ url_for('auth.login') }}" class="small fw-semibold text-decoration-none" style="color: var(--ios-blue);">
+                <i class="fas fa-arrow-left me-1"></i>กลับไปหน้าเข้าสู่ระบบ
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const CSRF_TOKEN = "{{ csrf_token() }}";
+    const otpInput = document.getElementById('otp_code');
+    const resendBtn = document.getElementById('btnResendOtp');
+    const resendLbl = document.getElementById('resendOtpLabel');
+    let cooldown = Number({{ (cooldown_left or 0) | tojson }});
+    let timer = null;
+
+    if (otpInput) {
+        otpInput.addEventListener('input', () => {
+            otpInput.value = otpInput.value.replace(/\D/g, '').slice(0, 6);
+        });
+    }
+
+    function startCountdown(sec) {
+        cooldown = Math.max(0, Number(sec || 0));
+        if (timer) clearInterval(timer);
+        if (cooldown <= 0) {
+            if (resendBtn) resendBtn.disabled = false;
+            if (resendLbl) resendLbl.textContent = 'ส่งรหัสยืนยันอีกครั้ง';
+            return;
+        }
+        if (resendBtn) resendBtn.disabled = true;
+        if (resendLbl) resendLbl.textContent = `ส่งรหัสใหม่ได้ใน ${cooldown} วินาที`;
+        timer = setInterval(() => {
+            cooldown -= 1;
+            if (cooldown <= 0) {
+                clearInterval(timer);
+                timer = null;
+                if (resendBtn) resendBtn.disabled = false;
+                if (resendLbl) resendLbl.textContent = 'ส่งรหัสยืนยันอีกครั้ง';
+            } else if (resendLbl) {
+                resendLbl.textContent = `ส่งรหัสใหม่ได้ใน ${cooldown} วินาที`;
+            }
+        }, 1000);
+    }
+
+    window.resendVerificationOtp = async function () {
+        if (!resendBtn || resendBtn.disabled) return;
+        resendBtn.disabled = true;
+        try {
+            const res = await fetch('/resend-verification', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRFToken': CSRF_TOKEN
+                },
+                body: '{}'
+            });
+            const data = await res.json().catch(() => ({}));
+            if (window.IOSUI && window.IOSUI.toast) {
+                window.IOSUI.toast(data.message || (res.ok ? 'ส่งรหัสยืนยันใหม่แล้ว' : 'ไม่สามารถส่งได้ในขณะนี้'), res.ok && data.ok ? 'success' : 'warning');
+            }
+            startCountdown(data.cooldown_left || 60);
+        } catch (err) {
+            if (window.IOSUI && window.IOSUI.toast) {
+                window.IOSUI.toast('เกิดข้อผิดพลาดในการเชื่อมต่อ', 'danger');
+            }
+            resendBtn.disabled = false;
+        }
+    };
+
+    if (cooldown > 0) startCountdown(cooldown);
+})();
+</script>
+{% endblock %}

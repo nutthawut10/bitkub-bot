@@ -223,7 +223,21 @@
                                    value="{{ current_user.display_name or current_user.username }}" required>
                         </div>
                         <div>
-                            <label for="acc_email" class="form-label small fw-semibold text-secondary">อีเมล (Email)</label>
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                                <label for="acc_email" class="form-label small fw-semibold text-secondary mb-0">อีเมล (Email)</label>
+                                {% if current_user.email %}
+                                    {% set is_email_ok = (current_user.email_verified if current_user.email_verified is defined else True) %}
+                                    {% if is_email_ok %}
+                                    <span class="ios-pill ios-badge-low" style="font-size:0.68rem;padding:0.15rem 0.55rem;">
+                                        <i class="fas fa-check-circle me-1"></i>ยืนยันอีเมลแล้ว
+                                    </span>
+                                    {% else %}
+                                    <span class="ios-pill ios-badge-medium" style="font-size:0.68rem;padding:0.15rem 0.55rem;">
+                                        <i class="fas fa-clock me-1"></i>ยังไม่ยืนยันอีเมล
+                                    </span>
+                                    {% endif %}
+                                {% endif %}
+                            </div>
                             <input type="email" id="acc_email" name="email" maxlength="120" class="form-control ios-input"
                                    value="{{ current_user.email or '' }}" placeholder="name@example.com">
                         </div>
@@ -239,6 +253,16 @@
                             <i class="fas fa-save me-1"></i>บันทึกข้อมูลบัญชี
                         </button>
                     </form>
+
+                    {% if current_user.email and current_user.email_verified is defined and not current_user.email_verified %}
+                    <form method="POST" action="/resend-verification" class="mt-3 pt-3 border-top d-flex flex-wrap align-items-center justify-content-between gap-2" style="border-color:var(--ios-separator) !important;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <span class="small text-secondary">ยังไม่ได้ยืนยันอีเมล {{ current_user.email }}</span>
+                        <button type="submit" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold">
+                            <i class="fas fa-paper-plane me-1"></i>ส่งอีเมลยืนยัน
+                        </button>
+                    </form>
+                    {% endif %}
                 </div>
             </div>
 

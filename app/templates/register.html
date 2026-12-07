@@ -58,22 +58,22 @@
                 <div class="landing-bot-row">
                     <div class="d-flex align-items-center gap-2 min-w-0">
                         <span class="landing-bot-dot" aria-hidden="true"></span>
-                        <span class="fw-semibold text-truncate">Groq AI Trader</span>
+                        <span class="fw-semibold text-truncate">Groq AI Trader &amp; SmartTrade</span>
                     </div>
                     <div class="d-flex align-items-center gap-2 flex-shrink-0">
                         <span class="ios-badge-medium" style="font-size:0.64rem;padding:0.14rem 0.45rem;">กลาง</span>
-                        <span style="font-size:0.75rem;color:var(--ios-text-secondary);">วิเคราะห์ RSI / EMA</span>
+                        <span style="font-size:0.75rem;color:var(--ios-text-secondary);">Split TP / SL</span>
                     </div>
                 </div>
 
                 <div class="landing-bot-row">
                     <div class="d-flex align-items-center gap-2 min-w-0">
                         <span class="landing-bot-dot" aria-hidden="true"></span>
-                        <span class="fw-semibold text-truncate">Smart DCA &amp; Rebalance</span>
+                        <span class="fw-semibold text-truncate">Dedicated Bot Vault &amp; CDC</span>
                     </div>
                     <div class="d-flex align-items-center gap-2 flex-shrink-0">
                         <span class="ios-badge-low" style="font-size:0.64rem;padding:0.14rem 0.45rem;">ต่ำ</span>
-                        <span style="font-size:0.75rem;color:var(--ios-text-secondary);">สะสมระยะยาว</span>
+                        <span style="font-size:0.75rem;color:var(--ios-text-secondary);">แยกกระเป๋าเงิน</span>
                     </div>
                 </div>
 
@@ -106,55 +106,103 @@
         </div>
     </section>
 
-    <!-- Right / Top Clean Register Card (Immediately reachable on 344px Fold 7) -->
+    <!-- Right / Top Production-Standard Register Card -->
     <section class="order-1 order-lg-2">
         <div class="auth-glass-card">
             <div class="text-center mb-4">
                 <div class="d-inline-flex mb-2">
                     {{ brand_logo(48, 'reg') }}
                 </div>
-                <h2 class="fw-bold mb-1" style="font-size:1.38rem;letter-spacing:-0.025em;" data-i18n="auth.register_title">สร้างบัญชีใหม่</h2>
-                <p class="mb-0" style="font-size:0.84rem;color:var(--ios-text-secondary);" data-i18n="auth.register_sub">รับสิทธิ์ทดลองใช้ฟรี 2 เดือน + พอร์ตจำลอง ฿100K</p>
+                <h2 class="fw-semibold mb-1" style="font-size:1.35rem;letter-spacing:-0.025em;" data-i18n="auth.register_title">สร้างบัญชีใหม่</h2>
+                <p class="mb-0" style="font-size:0.83rem;color:var(--ios-text-secondary);" data-i18n="auth.register_sub">รับสิทธิ์ทดลองใช้ฟรี 2 เดือน + พอร์ตจำลอง ฿100K</p>
             </div>
 
-            <form method="POST" action="{{ url_for('auth.register') }}" autocomplete="on">
+            <form method="POST" action="{{ url_for('auth.register') }}" id="registerForm" autocomplete="on">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                 <div class="mb-3">
-                    <label for="username" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.choose_username">ตั้งชื่อผู้ใช้</label>
+                    <label for="username" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.choose_username">ชื่อผู้ใช้ (Username)</label>
                     <div class="ios-input-group">
-                        <span class="ios-input-icon" aria-hidden="true">
-                            <i class="fas fa-user"></i>
-                        </span>
-                        <input type="text" class="ios-input" id="username" name="username" data-i18n-placeholder="auth.choose_username_ph" placeholder="เช่น trader_pro" autocomplete="username" minlength="3" required>
+                        <span class="ios-input-icon" aria-hidden="true"><i class="fas fa-user"></i></span>
+                        <input type="text" class="ios-input" id="username" name="username"
+                               data-i18n-placeholder="auth.choose_username_ph" placeholder="เช่น trader_pro"
+                               autocomplete="username" minlength="3" maxlength="30"
+                               pattern="[A-Za-z0-9_]{3,30}" required>
                     </div>
+                    <div class="form-text mt-1" style="font-size:0.72rem;color:var(--ios-text-tertiary);">ใช้ตัวอักษรภาษาอังกฤษ ตัวเลข หรือ _ ความยาว 3–30 ตัวอักษร</div>
                 </div>
 
-                <div class="mb-4">
-                    <label for="password" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.set_password">ตั้งรหัสผ่าน</label>
+                <div class="mb-3">
+                    <label for="email" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);">อีเมล (Email)</label>
                     <div class="ios-input-group">
-                        <span class="ios-input-icon" aria-hidden="true">
-                            <i class="fas fa-lock"></i>
-                        </span>
-                        <input type="password" class="ios-input" id="password" name="password" data-i18n-placeholder="auth.set_password_ph" placeholder="อย่างน้อย 8 ตัวอักษร" autocomplete="new-password" minlength="8" style="padding-right:2.75rem;" required>
+                        <span class="ios-input-icon" aria-hidden="true"><i class="fas fa-envelope"></i></span>
+                        <input type="email" class="ios-input" id="email" name="email"
+                               placeholder="you@gmail.com" autocomplete="email" maxlength="120" required>
+                    </div>
+                    <div class="form-text mt-1" style="font-size:0.72rem;color:var(--ios-text-tertiary);">ใช้รับรหัสยืนยันตัวตน 6 หลักผ่านอีเมลและรีเซ็ตรหัสผ่าน</div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="password" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.set_password">รหัสผ่าน</label>
+                    <div class="ios-input-group">
+                        <span class="ios-input-icon" aria-hidden="true"><i class="fas fa-lock"></i></span>
+                        <input type="password" class="ios-input" id="password" name="password"
+                               data-i18n-placeholder="auth.set_password_ph" placeholder="อย่างน้อย 8 ตัวอักษร (ตัวอักษร + ตัวเลข)"
+                               autocomplete="new-password" minlength="8" style="padding-right:2.75rem;" required>
                         <button type="button" class="ios-password-toggle" data-toggle-password="password" aria-label="Show password">
                             <i class="fas fa-eye"></i>
                         </button>
                     </div>
-                    <div class="form-text mt-1" style="font-size:0.74rem;color:var(--ios-text-tertiary);" data-i18n="auth.password_hint">ใช้รหัสผ่านอย่างน้อย 8 ตัวอักษรเพื่อความปลอดภัยสูงสุด</div>
-                </div>
 
-                <div class="mb-4">
-                    <label for="referral_code" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.referral_code">รหัสแนะนำเพื่อน (ไม่บังคับ)</label>
-                    <div class="ios-input-group">
-                        <span class="ios-input-icon" aria-hidden="true">
-                            <i class="fas fa-gift"></i>
-                        </span>
-                        <input type="text" class="ios-input" id="referral_code" name="referral_code" value="{{ request.args.get('ref', '') }}" data-i18n-placeholder="auth.referral_ph" placeholder="เช่น REF12345 รับฟรี +15 วัน" maxlength="24">
+                    <!-- Live 4-level Password Strength Meter -->
+                    <div class="pw-strength-bar mt-2" style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;height:4px;background:transparent;" aria-label="ความแข็งแรงของรหัสผ่าน">
+                        <span id="pwSeg1" style="border-radius:4px;background:var(--ios-separator);transition:background .2s;"></span>
+                        <span id="pwSeg2" style="border-radius:4px;background:var(--ios-separator);transition:background .2s;"></span>
+                        <span id="pwSeg3" style="border-radius:4px;background:var(--ios-separator);transition:background .2s;"></span>
+                        <span id="pwSeg4" style="border-radius:4px;background:var(--ios-separator);transition:background .2s;"></span>
+                    </div>
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mt-1" style="font-size:0.71rem;">
+                        <span id="pwStrengthLabel" class="text-secondary">ความปลอดภัย: รอกรอกรหัสผ่าน</span>
+                        <div class="d-flex align-items-center gap-2">
+                            <span id="pwRuleLen" class="text-secondary"><i class="fas fa-circle-dot me-1"></i>≥ 8 ตัวอักษร</span>
+                            <span id="pwRuleMix" class="text-secondary"><i class="fas fa-circle-dot me-1"></i>ตัวอักษร + ตัวเลข</span>
+                        </div>
                     </div>
                 </div>
 
-                <button type="submit" class="ios-btn-primary w-100 py-2">
+                <div class="mb-3">
+                    <label for="confirm_password" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);">ยืนยันรหัสผ่าน</label>
+                    <div class="ios-input-group">
+                        <span class="ios-input-icon" aria-hidden="true"><i class="fas fa-check-double"></i></span>
+                        <input type="password" class="ios-input" id="confirm_password" name="confirm_password"
+                               placeholder="กรอกรหัสผ่านใหม่อีกครั้ง" autocomplete="new-password"
+                               minlength="8" style="padding-right:2.75rem;" required>
+                        <button type="button" class="ios-password-toggle" data-toggle-password="confirm_password" aria-label="Show confirm password">
+                            <i class="fas fa-eye"></i>
+                        </button>
+                    </div>
+                    <div id="pwMatchHint" class="form-text mt-1 d-none" style="font-size:0.72rem;"></div>
+                </div>
+
+                <div class="mb-3">
+                    <label for="referral_code" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.referral_code">รหัสแนะนำเพื่อน (ไม่บังคับ)</label>
+                    <div class="ios-input-group">
+                        <span class="ios-input-icon" aria-hidden="true"><i class="fas fa-gift"></i></span>
+                        <input type="text" class="ios-input" id="referral_code" name="referral_code"
+                               value="{{ request.args.get('ref', '') }}"
+                               data-i18n-placeholder="auth.referral_ph" placeholder="เช่น KB1A2B3C รับฟรี +15 วัน" maxlength="24">
+                    </div>
+                </div>
+
+                <div class="form-check mb-4">
+                    <input class="form-check-input" type="checkbox" id="accept_terms" name="accept_terms" value="1" required>
+                    <label class="form-check-label" for="accept_terms" style="font-size:0.78rem;color:var(--ios-text-secondary);line-height:1.45;">
+                        ข้าพเจ้ายอมรับ
+                        <a href="#" class="fw-semibold text-decoration-none" style="color:var(--ios-blue);" data-bs-toggle="modal" data-bs-target="#termsModal">ข้อกำหนดการใช้งานและคำเตือนความเสี่ยงการลงทุน</a>
+                    </label>
+                </div>
+
+                <button type="submit" class="ios-btn-primary w-100 py-2 fw-semibold">
                     <span data-i18n="auth.btn_register">สร้างบัญชีฟรี</span>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <polyline points="20 6 9 17 4 12"></polyline>
@@ -169,4 +217,91 @@
         </div>
     </section>
 </div>
+
+<!-- Terms of Service & Risk Disclaimer Modal -->
+<div class="modal fade" id="termsModal" tabindex="-1" aria-labelledby="termsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header border-0 pb-1">
+                <h6 class="modal-title fw-bold" id="termsModalLabel">ข้อกำหนดการใช้งานและคำเตือนความเสี่ยง</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body small text-secondary d-flex flex-column gap-2" style="line-height:1.6;">
+                <p class="mb-0"><strong class="text-body">1. เครื่องมือช่วยส่งคำสั่งอัตโนมัติ:</strong> Bitkub Bot เป็นซอฟต์แวร์ช่วยบริหารพอร์ตและส่งคำสั่งซื้อ-ขายตามเงื่อนไขที่ผู้ใช้กำหนดเอง มิใช่คำแนะนำการลงทุนหรือการรับประกันผลตอบแทน</p>
+                <p class="mb-0"><strong class="text-body">2. ความเสี่ยงสินทรัพย์ดิจิทัล:</strong> คริปโทเคอร์เรนซีมีความผันผวนสูง ผู้ใช้ควรทดสอบกลยุทธ์ในพอร์ตจำลองและกำหนด Stop-Loss / Circuit Breaker ให้เหมาะกับระดับความเสี่ยงที่ยอมรับได้</p>
+                <p class="mb-0"><strong class="text-body">3. ความปลอดภัยของ API Key:</strong> ระบบต้องการเฉพาะสิทธิ์ Read และ Trade บน Bitkub เท่านั้น ห้ามเปิดสิทธิ์ถอนเงิน (Withdraw) โดยเด็ดขาด และข้อมูล API Key ถูกเข้ารหัสแบบ Fernet ในฐานข้อมูล</p>
+            </div>
+            <div class="modal-footer border-0 pt-1">
+                <button type="button" class="ios-btn-primary ios-btn-sm px-4" data-bs-dismiss="modal" onclick="document.getElementById('accept_terms').checked = true;">รับทราบและยอมรับ</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    const pw = document.getElementById('password');
+    const cpw = document.getElementById('confirm_password');
+    const segs = [1, 2, 3, 4].map((i) => document.getElementById('pwSeg' + i));
+    const lbl = document.getElementById('pwStrengthLabel');
+    const ruleLen = document.getElementById('pwRuleLen');
+    const ruleMix = document.getElementById('pwRuleMix');
+    const matchHint = document.getElementById('pwMatchHint');
+
+    function updateStrength() {
+        const val = pw ? pw.value : '';
+        const hasLen = val.length >= 8;
+        const hasLetter = /[A-Za-z]/.test(val);
+        const hasDigit = /\d/.test(val);
+        const hasMix = hasLetter && hasDigit;
+        const hasExtra = val.length >= 12 || /[^A-Za-z0-9]/.test(val);
+
+        let score = 0;
+        if (val.length >= 4) score = 1;
+        if (hasLen) score = 2;
+        if (hasLen && hasMix) score = 3;
+        if (hasLen && hasMix && hasExtra) score = 4;
+
+        const colors = ['', '#B91C1C', '#D97706', '#1652F0', '#15803D'];
+        const labels = ['รอกรอกรหัสผ่าน', 'อ่อน', 'พอใช้', 'ดี', 'แข็งแรงมาก'];
+        segs.forEach((s, idx) => {
+            if (!s) return;
+            s.style.background = idx < score ? colors[score] : '';
+        });
+        if (lbl) lbl.textContent = 'ความปลอดภัย: ' + labels[score];
+        if (ruleLen) {
+            ruleLen.className = hasLen ? 'text-success fw-semibold' : 'text-secondary';
+            ruleLen.innerHTML = `<i class="fas ${hasLen ? 'fa-check-circle' : 'fa-circle-dot'} me-1"></i>≥ 8 ตัวอักษร`;
+        }
+        if (ruleMix) {
+            ruleMix.className = hasMix ? 'text-success fw-semibold' : 'text-secondary';
+            ruleMix.innerHTML = `<i class="fas ${hasMix ? 'fa-check-circle' : 'fa-circle-dot'} me-1"></i>ตัวอักษร + ตัวเลข`;
+        }
+        updateMatch();
+    }
+
+    function updateMatch() {
+        if (!cpw || !matchHint) return;
+        const v1 = pw ? pw.value : '';
+        const v2 = cpw.value || '';
+        if (!v2) {
+            matchHint.classList.add('d-none');
+            return;
+        }
+        matchHint.classList.remove('d-none');
+        if (v1 === v2) {
+            matchHint.className = 'form-text mt-1 text-success fw-semibold';
+            matchHint.innerHTML = '<i class="fas fa-check-circle me-1"></i>รหัสผ่านตรงกัน';
+        } else {
+            matchHint.className = 'form-text mt-1 text-danger fw-semibold';
+            matchHint.innerHTML = '<i class="fas fa-circle-xmark me-1"></i>รหัสผ่านยังไม่ตรงกัน';
+        }
+    }
+
+    if (pw) pw.addEventListener('input', updateStrength);
+    if (cpw) cpw.addEventListener('input', updateMatch);
+})();
+</script>
 {% endblock %}

@@ -60,6 +60,9 @@
         <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('platform', this)">
             <i class="fas fa-gear me-1"></i>ตั้งค่าระบบ
         </button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('gmail', this)">
+            <i class="fas fa-envelope me-1"></i>ตั้งค่า Gmail SMTP
+        </button>
     </div>
 
     <!-- 2. User Management -->
@@ -353,6 +356,80 @@
             </table>
         </div>
     </section>
+
+    <!-- 6. Gmail SMTP Email Verification Setup -->
+    {% set gcfg = gmail_cfg if gmail_cfg is defined else {'smtp_email': '', 'has_smtp_password': False, 'masked_smtp_password': '', 'smtp_from_name': 'Bitkub Bot', 'smtp_enabled': False} %}
+    <section id="adminTab_gmail" class="ios-card p-3 p-md-4 mb-4 d-none">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="fas fa-envelope text-primary me-2"></i>ตั้งค่า Gmail SMTP สำหรับยืนยันอีเมลสมาชิก</h6>
+                <small class="text-secondary">ส่งรหัส OTP 6 หลัก, ลิงก์ยืนยันอีเมล 1 คลิก และลิงก์รีเซ็ตรหัสผ่านผ่านบัญชี Gmail ของคุณ</small>
+            </div>
+            <span class="ios-pill {{ 'ios-badge-low' if (gcfg.smtp_enabled and gcfg.smtp_email and gcfg.has_smtp_password) else 'bg-body-secondary text-secondary' }}">
+                {{ 'เปิดใช้งานแล้ว' if (gcfg.smtp_enabled and gcfg.smtp_email and gcfg.has_smtp_password) else 'ยังไม่เปิดใช้งาน' }}
+            </span>
+        </div>
+
+        <div class="row g-4">
+            <div class="col-12 col-lg-7">
+                <form method="POST" action="{{ url_for('admin.update_gmail_config') }}" class="d-flex flex-column gap-3">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                    <div>
+                        <label for="smtpEmail" class="form-label small fw-semibold text-secondary">บัญชี Gmail ผู้ส่ง (SMTP Email)</label>
+                        <input type="email" id="smtpEmail" name="smtp_email" class="form-control ios-input" value="{{ gcfg.smtp_email }}" placeholder="yourname@gmail.com" autocomplete="off">
+                    </div>
+
+                    <div>
+                        <label for="smtpAppPassword" class="form-label small fw-semibold text-secondary">
+                            Google App Password 16 หลัก (เข้ารหัส Fernet อัตโนมัติ)
+                            {% if gcfg.has_smtp_password %}
+                            <span class="ios-pill ios-badge-low ms-1" style="font-size:0.68rem;">บันทึกแล้ว: {{ gcfg.masked_smtp_password }}</span>
+                            {% endif %}
+                        </label>
+                        <input type="password" id="smtpAppPassword" name="smtp_app_password" class="form-control ios-input font-monospace" placeholder="เว้นว่างหากใช้รหัสเดิม หรือวาง 16 ตัวอักษรจาก Google" autocomplete="off">
+                    </div>
+
+                    <div>
+                        <label for="smtpFromName" class="form-label small fw-semibold text-secondary">ชื่อผู้ส่ง (From Name)</label>
+                        <input type="text" id="smtpFromName" name="smtp_from_name" class="form-control ios-input" value="{{ gcfg.smtp_from_name }}" placeholder="Bitkub Bot">
+                    </div>
+
+                    <label class="d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded-3 border" style="cursor:pointer;border-color:var(--ios-separator) !important;">
+                        <div>
+                            <div class="small fw-semibold">เปิดใช้งานการยืนยันอีเมล (Gmail SMTP)</div>
+                            <div class="text-secondary" style="font-size:0.72rem;">เมื่อเปิด สมาชิกใหม่ต้องยืนยัน OTP 6 หลักหรือคลิกลิงก์จาก Gmail ก่อนเข้าใช้งาน</div>
+                        </div>
+                        <input type="checkbox" class="ios-toggle flex-shrink-0" name="smtp_enabled" value="1" {% if gcfg.smtp_enabled %}checked{% endif %}>
+                    </label>
+
+                    <button type="submit" class="ios-btn-primary py-2 px-4 fw-semibold align-self-start">
+                        <i class="fas fa-floppy-disk me-2"></i>บันทึกการตั้งค่า Gmail SMTP
+                    </button>
+                </form>
+
+                <form method="POST" action="{{ url_for('admin.test_gmail_config') }}" class="mt-4 pt-3 border-top" style="border-color:var(--ios-separator) !important;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label for="testGmailTo" class="form-label small fw-semibold text-secondary">ทดสอบส่งอีเมลจริง</label>
+                    <div class="input-group">
+                        <input type="email" id="testGmailTo" name="test_email" class="form-control ios-input" value="{{ gcfg.smtp_email or current_user.email or '' }}" placeholder="อีเมลปลายทางสำหรับทดสอบ">
+                        <button type="submit" class="ios-btn-secondary px-3 fw-semibold">ส่งทดสอบ</button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="col-12 col-lg-5">
+                <div class="p-3 rounded-3 border h-100" style="background:var(--ios-glass-bg-subtle);border-color:var(--ios-separator) !important;">
+                    <div class="fw-semibold small mb-2">วิธีสร้าง Google App Password ใน 3 ขั้นตอน</div>
+                    <ol class="small text-secondary ps-3 mb-0 d-flex flex-column gap-2" style="line-height:1.55;">
+                        <li>เปิด <strong>2-Step Verification</strong> ที่บัญชี Google ของคุณ (myaccount.google.com/security)</li>
+                        <li>ไปที่ <strong>App Passwords</strong> (myaccount.google.com/apppasswords) แล้วตั้งชื่อแอปว่า <code>Bitkub Bot</code></li>
+                        <li>คัดลอกรหัส <strong>16 ตัวอักษร</strong> มาวางในช่อง App Password ด้านซ้าย แล้วกดบันทึกและส่งทดสอบ</li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+    </section>
 </div>
 {% endblock %}
 
@@ -361,7 +438,7 @@
     function switchAdminTab(tab, btn) {
         document.querySelectorAll('#adminTabs .ios-segmented-btn').forEach(b => b.classList.remove('active'));
         if (btn) btn.classList.add('active');
-        ['users', 'payments', 'inbox', 'reports', 'platform'].forEach(t => {
+        ['users', 'payments', 'inbox', 'reports', 'platform', 'gmail'].forEach(t => {
             document.getElementById(`adminTab_${t}`)?.classList.toggle('d-none', t !== tab);
         });
     }

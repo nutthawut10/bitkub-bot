@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import re
 import secrets
 import threading
@@ -6,17 +8,54 @@ from collections import deque
 from datetime import datetime, timedelta
 from urllib.parse import urljoin, urlparse
 
-from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app import db
+from app.mailer import is_gmail_configured, send_password_reset_email, send_verification_email
 from app.models import User, log_audit_event
 
 bp = Blueprint('auth', __name__)
 
-USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9_.-]{3,64}$')
+USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9_]{3,30}$')
+EMAIL_PATTERN = re.compile(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$')
 MIN_PASSWORD_LENGTH = 8
+OTP_EXPIRE_MINUTES = 30
+OTP_RESEND_COOLDOWN_SEC = 60
+
+
+def _hash_otp(otp_code: str, user_id: int) -> str:
+    secret = current_app.config.get('SECRET_KEY') or 'dev-secret'
+    return hashlib.sha256(f'{user_id}:{otp_code}:{secret}'.encode('utf-8')).hexdigest()
+
+
+def _mask_email(email: str) -> str:
+    s = (email or '').strip()
+    if '@' not in s:
+        return s
+    local, domain = s.split('@', 1)
+    if len(local) <= 2:
+        masked_local = local[0] + '***'
+    else:
+        masked_local = local[:2] + '***' + local[-1]
+    return f'{masked_local}@{domain}'
+
+
+def _issue_email_verification(user: User, send_now: bool = True) -> tuple:
+    now = datetime.utcnow()
+    otp_code = f'{secrets.randbelow(1000000):06d}'
+    user.email_otp_hash = _hash_otp(otp_code, user.id)
+    user.email_otp_expires_at = now + timedelta(minutes=OTP_EXPIRE_MINUTES)
+    user.email_otp_sent_at = now
+
+    token = _reset_serializer().dumps({'uid': user.id, 'email': (user.email or '').lower()}, salt='email-verify')
+    verify_url = url_for('auth.verify_email_token', token=token, _external=True)
+
+    mail_res = {'ok': False, 'error': 'Gmail not configured'}
+    if send_now and is_gmail_configured() and user.email:
+        mail_res = send_verification_email(user, otp_code, verify_url)
+    return otp_code, verify_url, mail_res
 
 
 class _InMemoryRateLimiter:
@@ -124,6 +163,11 @@ def login():
             flash('Account suspended. Please contact support.', 'danger')
             return redirect(url_for('auth.login'))
 
+        if is_gmail_configured() and not user.is_admin and (user.email or '').strip() and not bool(user.email_verified):
+            session['pending_verify_uid'] = user.id
+            flash('กรุณายืนยันอีเมลของคุณก่อนเข้าสู่ระบบ (กรอกรหัส OTP 6 หลักจากอีเมลของคุณ)', 'warning')
+            return redirect(url_for('auth.verify_email'))
+
         _login_limiter.clear(ip_key)
         if user_key:
             _login_limiter.clear(user_key)
@@ -154,24 +198,39 @@ def register():
             return render_template('register.html'), 429
 
         username = (request.form.get('username') or '').strip()
+        email = (request.form.get('email') or '').strip().lower()
         password = request.form.get('password') or ''
         confirm_password = request.form.get('confirm_password')
+        accept_terms = str(request.form.get('accept_terms') or '').strip().lower() in ('1', 'on', 'true', 'yes')
 
         if not USERNAME_PATTERN.match(username):
-            flash('Username must be 3-64 characters (letters, numbers, _, -, .).', 'warning')
+            flash('ชื่อผู้ใช้ต้องยาว 3–30 ตัวอักษร (ภาษาอังกฤษ ตัวเลข หรือ _ เท่านั้น)', 'warning')
             return redirect(url_for('auth.register'))
 
-        if len(password) < MIN_PASSWORD_LENGTH:
-            flash(f'Password must be at least {MIN_PASSWORD_LENGTH} characters long.', 'warning')
+        if not email or not EMAIL_PATTERN.match(email) or len(email) > 120:
+            flash('กรุณากรอกอีเมลที่ถูกต้อง', 'warning')
+            return redirect(url_for('auth.register'))
+
+        if len(password) < MIN_PASSWORD_LENGTH or not re.search(r'[A-Za-z]', password) or not re.search(r'\d', password):
+            flash('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร และประกอบด้วยตัวอักษรภาษาอังกฤษกับตัวเลข', 'warning')
             return redirect(url_for('auth.register'))
 
         if confirm_password is not None and password != confirm_password:
-            flash('Passwords do not match.', 'warning')
+            flash('รหัสผ่านและยืนยันรหัสผ่านไม่ตรงกัน', 'warning')
+            return redirect(url_for('auth.register'))
+
+        if not accept_terms:
+            flash('กรุณายอมรับเงื่อนไขการใช้งานและคำเตือนความเสี่ยงก่อนสมัครสมาชิก', 'warning')
             return redirect(url_for('auth.register'))
 
         if User.query.filter_by(username=username).first():
             _register_limiter.record(ip_key)
-            flash('Username already exists', 'warning')
+            flash('ชื่อผู้ใช้นี้มีอยู่ในระบบแล้ว', 'warning')
+            return redirect(url_for('auth.register'))
+
+        if User.query.filter_by(email=email).first():
+            _register_limiter.record(ip_key)
+            flash('อีเมลนี้ถูกใช้สมัครสมาชิกไปแล้ว', 'warning')
             return redirect(url_for('auth.register'))
 
         now = datetime.utcnow()
@@ -181,6 +240,9 @@ def register():
 
         user = User(
             username=username,
+            email=email,
+            email_verified=False,
+            terms_accepted_at=now,
             is_admin=False,
             is_active_account=True,
             plan='TRIAL',
@@ -193,14 +255,23 @@ def register():
         )
         user.set_password(password)
         db.session.add(user)
+        db.session.flush()
 
         if referrer is not None and not referrer.is_admin and (referrer.plan or '').upper() != 'LIFETIME':
             base_dt = referrer.plan_expires_at if (referrer.plan_expires_at and referrer.plan_expires_at > now) else now
             referrer.plan_expires_at = base_dt + timedelta(days=15)
 
+        gmail_ready = is_gmail_configured()
+        _issue_email_verification(user, send_now=gmail_ready)
+
         db.session.commit()
         _register_limiter.record(ip_key)
-        log_audit_event(user.id, 'REGISTER', f'ref={ref_input or "-"}', _client_ip())
+        log_audit_event(user.id, 'REGISTER', f'email={email} ref={ref_input or "-"}', _client_ip())
+
+        if gmail_ready:
+            session['pending_verify_uid'] = user.id
+            flash(f'สมัครสมาชิกสำเร็จ! เราได้ส่งรหัส OTP 6 หลักและลิงก์ยืนยันไปยัง {_mask_email(email)} แล้ว', 'success')
+            return redirect(url_for('auth.verify_email'))
 
         if referrer:
             flash('Registration successful! 75-day Free Trial (+15 referral bonus days!) & 100,000 THB simulation wallet activated. Please login.', 'success')
@@ -209,6 +280,174 @@ def register():
         return redirect(url_for('auth.login'))
 
     return render_template('register.html')
+
+
+def _resolve_pending_verify_user():
+    if current_user.is_authenticated:
+        return current_user
+    uid = session.get('pending_verify_uid')
+    if uid:
+        return db.session.get(User, int(uid))
+    return None
+
+
+@bp.route('/verify-email', methods=['GET', 'POST'])
+def verify_email():
+    user = _resolve_pending_verify_user()
+    if user is None:
+        flash('กรุณาเข้าสู่ระบบหรือสมัครสมาชิกก่อนยืนยันอีเมล', 'info')
+        return redirect(url_for('auth.login'))
+
+    if bool(user.email_verified):
+        session.pop('pending_verify_uid', None)
+        flash('อีเมลของคุณได้รับการยืนยันเรียบร้อยแล้ว', 'success')
+        return redirect(url_for('main.dashboard') if current_user.is_authenticated else url_for('auth.login'))
+
+    now = datetime.utcnow()
+    cooldown_left = 0
+    if user.email_otp_sent_at:
+        elapsed = (now - user.email_otp_sent_at).total_seconds()
+        if elapsed < OTP_RESEND_COOLDOWN_SEC:
+            cooldown_left = max(1, int(OTP_RESEND_COOLDOWN_SEC - elapsed))
+
+    if request.method == 'POST':
+        if not check_rate_limit('verify_otp', str(user.id), limit=10, window_sec=600):
+            flash('ลองกรอกรหัส OTP ผิดเกินกำหนด กรุณารอสักครู่แล้วลองใหม่', 'danger')
+            return render_template(
+                'verify_email.html',
+                masked_email=_mask_email(user.email),
+                cooldown_left=cooldown_left,
+                gmail_configured=is_gmail_configured(),
+            ), 429
+
+        otp_code = re.sub(r'\D', '', (request.form.get('otp_code') or '').strip())
+        if len(otp_code) != 6 or not user.email_otp_hash or not user.email_otp_expires_at:
+            flash('กรุณากรอกรหัส OTP 6 หลักให้ครบถ้วน', 'warning')
+            return redirect(url_for('auth.verify_email'))
+
+        if user.email_otp_expires_at < now:
+            flash('รหัส OTP หมดอายุแล้ว กรุณากดส่งรหัสใหม่', 'warning')
+            return redirect(url_for('auth.verify_email'))
+
+        expected_hash = _hash_otp(otp_code, user.id)
+        if not hmac.compare_digest(expected_hash, user.email_otp_hash):
+            flash('รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง', 'danger')
+            return redirect(url_for('auth.verify_email'))
+
+        user.email_verified = True
+        user.email_verified_at = now
+        user.email_otp_hash = ''
+        user.email_otp_expires_at = None
+        db.session.commit()
+        session.pop('pending_verify_uid', None)
+        log_audit_event(user.id, 'EMAIL_VERIFIED', f'method=otp email={user.email}', _client_ip())
+
+        if not current_user.is_authenticated:
+            login_user(user)
+            session.permanent = True
+            session['_csrf_token'] = secrets.token_hex(32)
+            session['_sv'] = int(getattr(user, 'session_version', 1) or 1)
+
+        flash('ยืนยันอีเมลสำเร็จ! ยินดีต้อนรับสู่ Bitkub Bot', 'success')
+        return redirect(url_for('main.dashboard'))
+
+    return render_template(
+        'verify_email.html',
+        masked_email=_mask_email(user.email),
+        cooldown_left=cooldown_left,
+        gmail_configured=is_gmail_configured(),
+    )
+
+
+@bp.route('/verify-email/<token>', methods=['GET'])
+def verify_email_token(token):
+    try:
+        payload = _reset_serializer().loads(token, salt='email-verify', max_age=OTP_EXPIRE_MINUTES * 60)
+        uid = int(payload.get('uid', 0))
+        tok_email = (payload.get('email') or '').strip().lower()
+    except (BadSignature, SignatureExpired, ValueError, TypeError):
+        flash('ลิงก์ยืนยันอีเมลไม่ถูกต้องหรือหมดอายุแล้ว (30 นาที)', 'danger')
+        return redirect(url_for('auth.login'))
+
+    user = db.session.get(User, uid)
+    if user is None or (user.email or '').strip().lower() != tok_email:
+        flash('ลิงก์ยืนยันอีเมลไม่ตรงกับบัญชีผู้ใช้', 'danger')
+        return redirect(url_for('auth.login'))
+
+    now = datetime.utcnow()
+    if not bool(user.email_verified):
+        user.email_verified = True
+        user.email_verified_at = now
+        user.email_otp_hash = ''
+        user.email_otp_expires_at = None
+        db.session.commit()
+        log_audit_event(user.id, 'EMAIL_VERIFIED', f'method=link email={user.email}', _client_ip())
+
+    session.pop('pending_verify_uid', None)
+    flash('ยืนยันอีเมลสำเร็จเรียบร้อยแล้ว!', 'success')
+    if current_user.is_authenticated:
+        return redirect(url_for('main.dashboard'))
+    return redirect(url_for('auth.login'))
+
+
+@bp.route('/resend-verification', methods=['POST'])
+def resend_verification():
+    user = _resolve_pending_verify_user()
+    wants_json = request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+    if user is None:
+        if wants_json:
+            return jsonify({'ok': False, 'error': 'Unauthorized'}), 401
+        return redirect(url_for('auth.login'))
+
+    if bool(user.email_verified):
+        if wants_json:
+            return jsonify({'ok': True, 'message': 'อีเมลของคุณยืนยันเรียบร้อยแล้ว'}), 200
+        flash('อีเมลของคุณยืนยันเรียบร้อยแล้ว', 'info')
+        return redirect(url_for('main.settings') if current_user.is_authenticated else url_for('auth.login'))
+
+    if not (user.email or '').strip():
+        msg = 'บัญชีของคุณยังไม่ได้กรอกอีเมล กรุณาเพิ่มอีเมลในหน้าตั้งค่าบัญชี'
+        if wants_json:
+            return jsonify({'ok': False, 'error': msg}), 400
+        flash(msg, 'warning')
+        return redirect(url_for('main.settings') if current_user.is_authenticated else url_for('auth.verify_email'))
+
+    now = datetime.utcnow()
+    if user.email_otp_sent_at:
+        elapsed = (now - user.email_otp_sent_at).total_seconds()
+        if elapsed < OTP_RESEND_COOLDOWN_SEC:
+            wait_s = max(1, int(OTP_RESEND_COOLDOWN_SEC - elapsed))
+            msg = f'กรุณารออีก {wait_s} วินาทีก่อนขอส่งรหัสใหม่'
+            if wants_json:
+                return jsonify({'ok': False, 'error': msg, 'cooldown_left': wait_s}), 429
+            flash(msg, 'warning')
+            return redirect(url_for('auth.verify_email'))
+
+    if not is_gmail_configured():
+        msg = 'ระบบยังไม่ได้เปิดใช้งาน Gmail SMTP (ผู้ดูแลสามารถตั้งค่าได้ที่หน้า Admin)'
+        if wants_json:
+            return jsonify({'ok': False, 'error': msg}), 400
+        flash(msg, 'warning')
+        return redirect(url_for('auth.verify_email'))
+
+    _, _, mail_res = _issue_email_verification(user, send_now=True)
+    db.session.commit()
+
+    if mail_res.get('ok'):
+        msg = f'ส่งรหัส OTP 6 หลักและลิงก์ยืนยันใหม่ไปยัง {_mask_email(user.email)} แล้ว'
+        if wants_json:
+            return jsonify({'ok': True, 'message': msg, 'cooldown_left': OTP_RESEND_COOLDOWN_SEC}), 200
+        flash(msg, 'success')
+    else:
+        msg = f'ไม่สามารถส่งอีเมลได้ในขณะนี้: {mail_res.get("error", "SMTP error")}'
+        if wants_json:
+            return jsonify({'ok': False, 'error': msg}), 500
+        flash(msg, 'danger')
+
+    if current_user.is_authenticated and (request.referrer or '').endswith('/settings'):
+        return redirect(url_for('main.settings'))
+    return redirect(url_for('auth.verify_email'))
 
 
 def _reset_serializer():
@@ -227,12 +466,20 @@ def forgot_password():
             return render_template('forgot_password.html', mode='request', token=''), 429
 
         username = (request.form.get('username') or '').strip()
-        user = User.query.filter_by(username=username).first() if username else None
+        user = None
+        if username:
+            user = User.query.filter((User.username == username) | (User.email == username.lower())).first()
         if user is not None:
             pw_fp = (user.password_hash or '')[:16]
             token = _reset_serializer().dumps({'uid': user.id, 'u': user.username, 'pfp': pw_fp}, salt='password-reset-v1')
             reset_url = url_for('auth.reset_password', token=token, _external=True)
-            log_audit_event(user.id, 'PASSWORD_RESET_REQUEST', f'username={username}', ip)
+            log_audit_event(user.id, 'PASSWORD_RESET_REQUEST', f'username={user.username}', ip)
+
+            if is_gmail_configured() and (user.email or '').strip():
+                try:
+                    send_password_reset_email(user, reset_url)
+                except Exception:
+                    pass
 
             line_uid = (getattr(user, 'line_user_id', '') or '').strip()
             if line_uid:
@@ -245,7 +492,7 @@ def forgot_password():
                 except Exception:
                     pass
 
-        flash('หากบัญชีนี้มีอยู่ในระบบและเชื่อม LINE OA ไว้ เราได้ส่งลิงก์รีเซ็ตรหัสผ่าน (มีอายุ 15 นาที) ไปยัง LINE ของคุณแล้ว หรือติดต่อแอดมินเพื่อช่วยเหลือ', 'info')
+        flash('หากบัญชีนี้มีอยู่ในระบบ เราได้ส่งลิงก์รีเซ็ตรหัสผ่าน (มีอายุ 15 นาที) ไปยังอีเมล / LINE ของคุณแล้ว', 'info')
         return redirect(url_for('auth.forgot_password'))
 
     return render_template('forgot_password.html', mode='request', token='')

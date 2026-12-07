@@ -83,6 +83,15 @@ def index():
         for p in SocialPost.query.filter(SocialPost.id.in_(post_ids)).all():
             report_posts[p.id] = p
 
+    raw_smtp_pw = get_platform_setting('smtp_app_password', '')
+    gmail_cfg = {
+        'smtp_email': get_platform_setting('smtp_email', ''),
+        'has_smtp_password': bool(raw_smtp_pw),
+        'masked_smtp_password': f"••••••••{raw_smtp_pw[-4:]}" if len(raw_smtp_pw) >= 4 else ('••••••••' if raw_smtp_pw else ''),
+        'smtp_from_name': get_platform_setting('smtp_from_name', 'Bitkub Bot') or 'Bitkub Bot',
+        'smtp_enabled': str(get_platform_setting('smtp_enabled', '0')).strip().lower() in ('1', 'true', 'yes', 'on'),
+    }
+
     return render_template(
         'admin.html',
         stats=stats,
@@ -94,7 +103,51 @@ def index():
         reports=reports,
         report_posts=report_posts,
         platform_cfg=platform_cfg,
+        gmail_cfg=gmail_cfg,
     )
+
+
+@bp.route('/gmail-config', methods=['POST'])
+@admin_required
+def update_gmail_config():
+    smtp_email = (request.form.get('smtp_email') or '').strip().lower()
+    smtp_app_password = (request.form.get('smtp_app_password') or '').strip().replace(' ', '')
+    smtp_from_name = (request.form.get('smtp_from_name') or 'Bitkub Bot').strip()[:80] or 'Bitkub Bot'
+    smtp_enabled = '1' if str(request.form.get('smtp_enabled') or '').strip().lower() in ('1', 'true', 'on', 'yes') else '0'
+
+    set_platform_setting('smtp_email', smtp_email, is_secret=False)
+    if smtp_app_password:
+        set_platform_setting('smtp_app_password', smtp_app_password, is_secret=True)
+    set_platform_setting('smtp_from_name', smtp_from_name, is_secret=False)
+    set_platform_setting('smtp_enabled', smtp_enabled, is_secret=False)
+    flash('บันทึกการตั้งค่า Gmail SMTP เรียบร้อยแล้ว (App Password เข้ารหัส Fernet)', 'success')
+    return redirect(url_for('admin.index'))
+
+
+@bp.route('/gmail-test', methods=['POST'])
+@admin_required
+def test_gmail_config():
+    to_email = (request.form.get('test_email') or '').strip().lower()
+    if not to_email:
+        to_email = (get_platform_setting('smtp_email', '') or getattr(current_user, 'email', '') or '').strip().lower()
+    if not to_email or '@' not in to_email:
+        flash('กรุณาระบุอีเมลปลายทางสำหรับทดสอบ', 'warning')
+        return redirect(url_for('admin.index'))
+    try:
+        from app.mailer import send_gmail_html
+        res = send_gmail_html(
+            to_email,
+            'Bitkub Bot — ทดสอบการเชื่อมต่อ Gmail SMTP สำเร็จ',
+            '<div style="font-family:sans-serif;padding:24px;background:#F7F8FA;"><div style="max-width:480px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;padding:24px;"><h2 style="margin:0 0 8px;color:#0F172A;">Bitkub Bot</h2><p style="color:#526071;margin:0;">การเชื่อมต่อ Gmail SMTP สำหรับส่งรหัสยืนยันอีเมลและรีเซ็ตรหัสผ่านพร้อมใช้งานแล้ว</p></div></div>',
+            text_body='Bitkub Bot — การเชื่อมต่อ Gmail SMTP พร้อมใช้งานแล้ว',
+        )
+        if res.get('ok'):
+            flash(f'ส่งอีเมลทดสอบไปยัง {to_email} เรียบร้อยแล้ว', 'success')
+        else:
+            flash(f"ส่งอีเมลไม่สำเร็จ: {res.get('error', 'Unknown error')}", 'danger')
+    except Exception as exc:
+        flash(f'ส่งอีเมลไม่สำเร็จ: {str(exc)}', 'danger')
+    return redirect(url_for('admin.index'))
 
 
 @bp.route('/reports/<int:report_id>/resolve', methods=['POST'])

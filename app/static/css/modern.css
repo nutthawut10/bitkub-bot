@@ -3887,6 +3887,112 @@ html, body {
     }
 }
 
+/* ==========================================================================
+   Whole-App Visual Display Polish, Password Strength & OTP Input
+   ========================================================================== */
+
+@keyframes pageFadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.main-content-wrapper {
+    animation: pageFadeIn 0.22s ease-out;
+}
+
+body, button, input, select, textarea {
+    text-rendering: optimizeLegibility;
+}
+
+[data-bs-theme="dark"] .ios-input,
+[data-bs-theme="dark"] .ios-select,
+[data-bs-theme="dark"] .form-control,
+[data-bs-theme="dark"] .form-select {
+    background-color: #0E1117;
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #F1F5F9;
+}
+
+[data-bs-theme="dark"] .ios-input:focus,
+[data-bs-theme="dark"] .ios-select:focus {
+    border-color: var(--ios-blue);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+    background-color: #12161F;
+}
+
+/* Password Strength Meter (register.html) */
+.pw-strength-bar {
+    height: 6px;
+    width: 100%;
+    border-radius: 999px;
+    background: var(--ios-pill-bg);
+    overflow: hidden;
+    margin-top: 0.45rem;
+}
+
+.pw-strength-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    transition: width 0.22s ease, background-color 0.22s ease;
+}
+
+.pw-strength-fill.lvl-1 { width: 25%; background: var(--ios-red); }
+.pw-strength-fill.lvl-2 { width: 50%; background: var(--ios-orange); }
+.pw-strength-fill.lvl-3 { width: 75%; background: var(--ios-blue); }
+.pw-strength-fill.lvl-4 { width: 100%; background: var(--ios-green); }
+
+.pw-check-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.85rem;
+    margin-top: 0.4rem;
+    font-size: 0.74rem;
+    color: var(--ios-text-secondary);
+}
+
+.pw-check-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+}
+
+.pw-check-item.ok {
+    color: var(--ios-green);
+    font-weight: 600;
+}
+
+/* 6-Digit Email Verification OTP Input (verify_email.html) */
+.otp-code-input {
+    width: 100%;
+    min-height: 56px;
+    text-align: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 1.65rem !important;
+    font-weight: 700;
+    letter-spacing: 0.48em;
+    padding: 0.6rem 0.6rem 0.6rem 1.05rem;
+    border-radius: 12px;
+    border: 1.5px solid var(--ios-input-border);
+    background: var(--ios-input-bg);
+    color: var(--ios-text);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.otp-code-input:focus {
+    outline: none;
+    border-color: var(--ios-blue);
+    box-shadow: 0 0 0 4px rgba(var(--bs-primary-rgb), 0.18);
+}
+
+@media (max-width: 380px) {
+    .otp-code-input {
+        font-size: 1.35rem !important;
+        letter-spacing: 0.36em;
+        min-height: 50px;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
