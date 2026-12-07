@@ -92,6 +92,14 @@ def index():
         'smtp_enabled': str(get_platform_setting('smtp_enabled', '0')).strip().lower() in ('1', 'true', 'yes', 'on'),
     }
 
+    from app.playstore_api import get_playstore_config
+    import os as _os
+    playstore_cfg = get_playstore_config()
+    project_root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    local_aab_path = _os.path.join(project_root, 'mobile', 'dist', 'bitkub-bot-release.aab')
+    playstore_cfg['has_local_aab'] = _os.path.exists(local_aab_path)
+    playstore_cfg['local_aab_mb'] = round(_os.path.getsize(local_aab_path) / (1024 * 1024), 2) if playstore_cfg['has_local_aab'] else 0.0
+
     return render_template(
         'admin.html',
         stats=stats,
@@ -104,6 +112,7 @@ def index():
         report_posts=report_posts,
         platform_cfg=platform_cfg,
         gmail_cfg=gmail_cfg,
+        playstore_cfg=playstore_cfg,
     )
 
 
@@ -324,3 +333,104 @@ def update_platform_settings():
 
     flash('บันทึกการตั้งค่าระบบ (Platform Settings) เรียบร้อยแล้ว', 'success')
     return redirect(url_for('admin.index'))
+
+
+@bp.route('/playstore/config', methods=['POST'])
+@admin_required
+def update_playstore_config():
+    from app.playstore_api import save_playstore_config
+    pkg = (request.form.get('package_name') or 'com.quehome.bitkubbot').strip()
+    track = (request.form.get('default_track') or 'internal').strip().lower()
+    sa_json = (request.form.get('service_account_json') or '').strip()
+    ver_name = (request.form.get('latest_version_name') or '1.0.0').strip()
+    try:
+        ver_code = int(request.form.get('latest_version_code', 1))
+    except (ValueError, TypeError):
+        ver_code = 1
+    try:
+        min_code = int(request.form.get('min_version_code', 1))
+    except (ValueError, TypeError):
+        min_code = 1
+    notes = (request.form.get('release_notes') or '').strip()
+
+    ok, msg = save_playstore_config(
+        package_name=pkg,
+        default_track=track,
+        service_account_json=sa_json if sa_json else '__KEEP__',
+        latest_version_name=ver_name,
+        latest_version_code=ver_code,
+        min_version_code=min_code,
+        release_notes=notes,
+    )
+    flash(msg, 'success' if ok else 'danger')
+    return redirect(url_for('admin.index') + '#playstore')
+
+
+@bp.route('/playstore/test', methods=['POST'])
+@admin_required
+def test_playstore_api():
+    from app.playstore_api import test_playstore_connection
+    res = test_playstore_connection()
+    if res.get('ok'):
+        tracks_str = ', '.join(f"{t['track']}({len(t.get('versionCodes', []))} builds)" for t in (res.get('tracks') or []))
+        flash(f"เชื่อมต่อ Google Play Developer API สำเร็จ ({res['package_name']}) • Tracks: {tracks_str or 'พร้อมใช้งาน'}", 'success')
+    else:
+        flash(f"เชื่อมต่อ Google Play API ไม่สำเร็จ: {res.get('error')}", 'danger')
+    return redirect(url_for('admin.index') + '#playstore')
+
+
+@bp.route('/playstore/sync-listing', methods=['POST'])
+@admin_required
+def playstore_sync_listing():
+    import os as _os
+    from app.playstore_api import sync_store_listing_and_graphics
+    project_root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+    res = sync_store_listing_and_graphics(project_root=project_root, lang='th')
+    if res.get('ok'):
+        cnt = len(res.get('uploaded_images') or [])
+        flash(f"ซิงก์ข้อมูลร้านค้าและอัปโหลดภาพขึ้น Google Play สำเร็จ ({cnt} ภาพ)!", 'success')
+    else:
+        flash(f"ซิงก์ข้อมูลร้านค้าไม่สำเร็จ: {res.get('error')}", 'danger')
+    return redirect(url_for('admin.index') + '#playstore')
+
+
+@bp.route('/playstore/upload-aab', methods=['POST'])
+@admin_required
+def playstore_upload_aab():
+    import os as _os
+    from app.playstore_api import upload_aab_release
+    track = (request.form.get('track') or 'internal').strip().lower()
+    release_name = (request.form.get('release_name') or '1.0.0').strip()[:32]
+    release_notes = (request.form.get('release_notes') or '').strip()
+    status = (request.form.get('release_status') or 'draft').strip()
+
+    aab_bytes = b''
+    up_file = request.files.get('aab_file')
+    if up_file and up_file.filename:
+        if not up_file.filename.lower().endswith('.aab'):
+            flash('กรุณาอัปโหลดไฟล์นามสกุล .aab เท่านั้น', 'danger')
+            return redirect(url_for('admin.index') + '#playstore')
+        aab_bytes = up_file.read()
+    else:
+        project_root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+        local_aab = _os.path.join(project_root, 'mobile', 'dist', 'bitkub-bot-release.aab')
+        if _os.path.exists(local_aab):
+            with open(local_aab, 'rb') as f:
+                aab_bytes = f.read()
+
+    if not aab_bytes:
+        flash('ไม่พบไฟล์ .aab กรุณาเลือกไฟล์ .aab หรือคอมไพล์ใน mobile/dist/bitkub-bot-release.aab ก่อน', 'danger')
+        return redirect(url_for('admin.index') + '#playstore')
+
+    res = upload_aab_release(
+        aab_bytes=aab_bytes,
+        track=track,
+        release_name=release_name,
+        release_notes_th=release_notes,
+        status=status,
+    )
+    if res.get('ok'):
+        flash(f"อัปโหลด .aab (versionCode {res.get('version_code')}) ขึ้นแทร็ก {res.get('track')} สำเร็จ ({res.get('status')})!", 'success')
+    else:
+        flash(f"อัปโหลด .aab ไม่สำเร็จ: {res.get('error')}", 'danger')
+    return redirect(url_for('admin.index') + '#playstore')

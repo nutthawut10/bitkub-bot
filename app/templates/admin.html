@@ -63,6 +63,9 @@
         <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('gmail', this)">
             <i class="fas fa-envelope me-1"></i>ตั้งค่า Gmail SMTP
         </button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('playstore', this)">
+            <i class="fab fa-google-play me-1"></i>Google Play API
+        </button>
     </div>
 
     <!-- 2. User Management -->
@@ -438,6 +441,138 @@
             </div>
         </div>
     </section>
+
+    <!-- 7. Google Play Developer API v3 (1-Click Release & Listing Sync) -->
+    {% set pcfg = playstore_cfg if playstore_cfg is defined else {'configured': False, 'package_name': 'com.quehome.bitkubbot', 'default_track': 'internal', 'service_account_email': '', 'latest_version_name': '1.0.0', 'latest_version_code': 1, 'min_version_code': 1, 'release_notes': '', 'has_local_aab': False, 'local_aab_mb': 0} %}
+    <section id="adminTab_playstore" class="ios-card p-3 p-md-4 mb-4 d-none">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="fab fa-google-play text-primary me-2"></i>เชื่อมต่อ Google Play Console API (Android Publisher v3)</h6>
+                <small class="text-secondary">อัปโหลดไฟล์ .aab, ซิงก์คำอธิบาย + 7 ภาพร้านค้า และจัดการเวอร์ชันแอปในอนาคตได้จากหน้าเว็บโดยตรง</small>
+            </div>
+            <span class="ios-pill {{ 'ios-badge-low' if pcfg.configured else 'bg-body-secondary text-secondary' }}">
+                {{ ('เชื่อมต่อแล้ว • ' ~ pcfg.service_account_email) if pcfg.configured else 'ยังไม่ใส่ Service Account JSON' }}
+            </span>
+        </div>
+
+        <div class="row g-4">
+            <div class="col-12 col-lg-7">
+                <form method="POST" action="{{ url_for('admin.update_playstore_config') }}" class="d-flex flex-column gap-3">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="row g-2">
+                        <div class="col-12 col-sm-7">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Package Name</label>
+                            <input type="text" name="package_name" class="form-control ios-input font-monospace" value="{{ pcfg.package_name }}" required>
+                        </div>
+                        <div class="col-12 col-sm-5">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Default Track</label>
+                            <select name="default_track" class="form-select ios-select">
+                                {% for tr in ['internal', 'alpha', 'beta', 'production'] %}
+                                <option value="{{ tr }}" {% if pcfg.default_track == tr %}selected{% endif %}>{{ tr }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="form-label small fw-semibold text-secondary mb-1">
+                            Google Service Account JSON (เข้ารหัส Fernet AES อัตโนมัติ)
+                        </label>
+                        <textarea name="service_account_json" rows="4" class="form-control ios-input font-monospace small" placeholder="{{ 'บันทึก Service Account ไว้แล้ว — เว้นว่างหากใช้ค่าเดิม หรือวาง JSON ใหม่เพื่อเปลี่ยน' if pcfg.configured else 'วางเนื้อหาไฟล์ .json ของ Google Cloud Service Account ที่นี่...' }}"></textarea>
+                    </div>
+
+                    <div class="row g-2">
+                        <div class="col-4">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Version Name</label>
+                            <input type="text" name="latest_version_name" class="form-control ios-input" value="{{ pcfg.latest_version_name }}">
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Version Code</label>
+                            <input type="number" min="1" name="latest_version_code" class="form-control ios-input tabular-nums" value="{{ pcfg.latest_version_code }}">
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small fw-semibold text-secondary mb-1">Min Code</label>
+                            <input type="number" min="1" name="min_version_code" class="form-control ios-input tabular-nums" value="{{ pcfg.min_version_code }}">
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" class="ios-btn-primary py-2 px-4 fw-semibold">
+                            <i class="fas fa-floppy-disk me-1"></i>บันทึกการตั้งค่า Play API
+                        </button>
+                    </div>
+                </form>
+
+                <!-- 1-Click Actions -->
+                <div class="mt-4 pt-3 border-top d-flex flex-wrap gap-2" style="border-color:var(--ios-separator) !important;">
+                    <form method="POST" action="{{ url_for('admin.test_playstore_api') }}" class="m-0">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="ios-btn-secondary ios-btn-sm py-2 px-3 fw-semibold">
+                            <i class="fas fa-plug me-1"></i>ทดสอบเชื่อมต่อ Play API
+                        </button>
+                    </form>
+                    <form method="POST" action="{{ url_for('admin.playstore_sync_listing') }}" class="m-0">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="ios-btn-secondary ios-btn-sm py-2 px-3 fw-semibold">
+                            <i class="fas fa-images me-1"></i>ซิงก์ข้อมูลร้านค้า + อัปโหลด 7 ภาพ
+                        </button>
+                    </form>
+                </div>
+
+                <!-- 1-Click Upload .aab Release -->
+                <form method="POST" action="{{ url_for('admin.playstore_upload_aab') }}" enctype="multipart/form-data" class="mt-3 p-3 rounded-3 border" style="background:var(--ios-glass-bg-subtle);border-color:var(--ios-separator) !important;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="fw-semibold small mb-2">อัปโหลดไฟล์ .aab ขึ้น Google Play Console โดยตรง</div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6 col-sm-4">
+                            <select name="track" class="form-select ios-select form-select-sm">
+                                <option value="internal" selected>Internal Testing</option>
+                                <option value="alpha">Closed (Alpha)</option>
+                                <option value="beta">Open (Beta)</option>
+                                <option value="production">Production</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-sm-4">
+                            <input type="text" name="release_name" class="form-control ios-input form-control-sm" value="{{ pcfg.latest_version_name }}" placeholder="1.0.0">
+                        </div>
+                        <div class="col-12 col-sm-4">
+                            <select name="release_status" class="form-select ios-select form-select-sm">
+                                <option value="draft" selected>บันทึกเป็น Draft</option>
+                                <option value="completed">เผยแพร่ทันที (Completed)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <input type="text" name="release_notes" class="form-control ios-input form-control-sm mb-2" value="{{ pcfg.release_notes or 'เปิดตัว Bitkub Bot 1.0.0 พร้อมบอท 9 กลยุทธ์, SmartTrade, กระเป๋าแยกบอท และผู้ช่วย AI' }}" placeholder="บันทึกประจำรุ่น (ภาษาไทย)">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <input type="file" name="aab_file" accept=".aab" class="form-control form-control-sm ios-input" style="max-width:260px;">
+                        <button type="submit" class="ios-btn-primary ios-btn-sm py-2 px-3 fw-semibold">
+                            <i class="fas fa-cloud-arrow-up me-1"></i>อัปโหลด .aab ขึ้น Play Console
+                        </button>
+                    </div>
+                    {% if pcfg.has_local_aab %}
+                    <div class="text-secondary mt-1" style="font-size:0.72rem;">
+                        พบไฟล์ที่คอมไพล์ไว้แล้วในเครื่อง: <code>mobile/dist/bitkub-bot-release.aab</code> ({{ pcfg.local_aab_mb }} MB) — ไม่ต้องเลือกไฟล์ก็กดอัปโหลดได้ทันที
+                    </div>
+                    {% endif %}
+                </form>
+            </div>
+
+            <div class="col-12 col-lg-5">
+                <div class="p-3 rounded-3 border h-100" style="background:var(--ios-glass-bg-subtle);border-color:var(--ios-separator) !important;">
+                    <div class="fw-semibold small mb-2">วิธีเชื่อมต่อ Google Play Developer API ใน 3 ขั้นตอน</div>
+                    <ol class="small text-secondary ps-3 mb-3 d-flex flex-column gap-2" style="line-height:1.55;">
+                        <li>ไปที่ <strong>Google Cloud Console</strong> → เปิดใช้งาน <code>Google Play Android Developer API</code></li>
+                        <li>สร้าง <strong>Service Account</strong> → แท็บ Keys → Add Key → <strong>JSON</strong> แล้ววางเนื้อหาไฟล์ JSON ในช่องด้านซ้าย</li>
+                        <li>ไปที่ <strong>Google Play Console → ผู้ใช้และสิทธิ์ (Users and permissions)</strong> → เชิญอีเมลของ Service Account และให้สิทธิ์ <strong>Release manager</strong> สำหรับแอป <code>com.quehome.bitkubbot</code></li>
+                    </ol>
+                    <div class="small text-secondary border-top pt-2" style="border-color:var(--ios-separator) !important;">
+                        <strong>App Version API (สำหรับแอปเช็กอัปเดตอัตโนมัติ):</strong><br>
+                        <code>GET https://dca.que-home.com/api/app-version</code>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
 </div>
 {% endblock %}
 
@@ -446,9 +581,16 @@
     function switchAdminTab(tab, btn) {
         document.querySelectorAll('#adminTabs .ios-segmented-btn').forEach(b => b.classList.remove('active'));
         if (btn) btn.classList.add('active');
-        ['users', 'payments', 'inbox', 'reports', 'platform', 'gmail'].forEach(t => {
+        ['users', 'payments', 'inbox', 'reports', 'platform', 'gmail', 'playstore'].forEach(t => {
             document.getElementById(`adminTab_${t}`)?.classList.toggle('d-none', t !== tab);
         });
     }
+    document.addEventListener('DOMContentLoaded', () => {
+        const h = (window.location.hash || '').replace('#', '');
+        if (['users', 'payments', 'inbox', 'reports', 'platform', 'gmail', 'playstore'].includes(h)) {
+            const btn = document.querySelector(`#adminTabs button[onclick*="'${h}'"]`);
+            switchAdminTab(h, btn);
+        }
+    });
 </script>
 {% endblock %}

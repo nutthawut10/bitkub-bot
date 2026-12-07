@@ -508,6 +508,22 @@ def _apply_strategy_fields(strat, form, is_new=False):
     return True, None
 
 
+@bp.route('/api/app-version')
+def api_app_version():
+    """Public endpoint for Android/iOS apps to check latest version & Play Store update URL."""
+    from app.playstore_api import get_playstore_config
+    cfg = get_playstore_config()
+    return jsonify({
+        'ok': True,
+        'package_name': cfg['package_name'],
+        'latest_version_name': cfg['latest_version_name'],
+        'latest_version_code': cfg['latest_version_code'],
+        'min_supported_version_code': cfg['min_version_code'],
+        'play_store_url': cfg['play_store_url'],
+        'release_notes_th': cfg['release_notes'] or 'อัปเดตประสิทธิภาพและฟีเจอร์ล่าสุดของ Bitkub Bot',
+    }), 200
+
+
 @bp.route('/.well-known/assetlinks.json')
 def android_assetlinks():
     payload = [
