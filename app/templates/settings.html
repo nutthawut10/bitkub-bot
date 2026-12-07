@@ -316,6 +316,28 @@
                         </div>
                     </div>
                 </div>
+
+                {% if not current_user.is_admin %}
+                <!-- Account Deletion (Apple App Store Guideline 5.1.1(v) Compliance) -->
+                <div class="ios-card p-3 p-md-4 border-danger-subtle">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <div class="sec-icon-badge text-danger"><i class="fas fa-user-xmark"></i></div>
+                        <div>
+                            <h6 class="fw-bold mb-0 text-danger">ลบบัญชีถาวร (Delete Account)</h6>
+                            <small class="text-secondary">ลบข้อมูลบอท ประวัติเทรด กระเป๋า และโปรไฟล์ทั้งหมดอย่างถาวร</small>
+                        </div>
+                    </div>
+                    <form method="POST" action="{{ url_for('main.settings') }}" id="deleteAccountForm" class="d-flex flex-column gap-2 mt-2"
+                          onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ยืนยันการลบบัญชีถาวร', 'การดำเนินการนี้ไม่สามารถย้อนกลับได้ ข้อมูลบอทและประวัติทั้งหมดจะถูกลบถาวร ต้องการดำเนินการต่อหรือไม่?', function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true, confirmText: 'ลบบัญชีถาวร' }); } else { f.dataset.confirmed = '1'; f.submit(); } return false;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="form_section" value="delete_account">
+                        <input type="password" name="delete_password" class="form-control ios-input" placeholder="กรอกรหัสผ่านปัจจุบันเพื่อยืนยันการลบบัญชี" required autocomplete="current-password">
+                        <button type="submit" class="ios-btn-danger ios-btn-sm py-2 fw-semibold">
+                            <i class="fas fa-trash-alt me-1"></i>ลบบัญชีและข้อมูลทั้งหมดถาวร
+                        </button>
+                    </form>
+                </div>
+                {% endif %}
             </div>
         </div>
     </div>

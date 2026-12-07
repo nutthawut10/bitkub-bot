@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Privacy Policy — Bitkub Bot{% endblock %}
+{% block page_title %}นโยบายความเป็นส่วนตัว{% endblock %}
+
+{% block content %}
+<div class="mx-auto" style="max-width: 880px;">
+    <div class="ios-card p-3 p-md-4 mb-4">
+        <h2 class="fw-semibold mb-1" style="letter-spacing: -0.02em;">Privacy Policy / นโยบายความเป็นส่วนตัว</h2>
+        <p class="text-secondary small mb-4">Last updated: December 2026 • Bitkub Bot (https://dca.que-home.com)</p>
+
+        <h6 class="fw-bold mt-3">1. Data We Collect (ข้อมูลที่เราเก็บรวบรวม)</h6>
+        <p class="small text-secondary">
+            When you create an account on Bitkub Bot, we collect only the information required to operate your trading automation and community profile:
+            username, email address (for verification and account recovery), optional profile bio/avatar, encrypted Bitkub API credentials (read/trade only, never withdrawal permissions),
+            your configured bot strategies, simulation history, and optional LINE User ID for notifications.
+        </p>
+
+        <h6 class="fw-bold mt-3">2. Encryption & Security (ความปลอดภัยและการเข้ารหัส)</h6>
+        <p class="small text-secondary">
+            All Bitkub API Keys, Secrets, and third-party notification tokens are encrypted at rest using Fernet AES-128-CBC + HMAC-SHA256 before being stored in our database.
+            All traffic is encrypted in transit via HTTPS (TLS 1.2 / 1.3 with HSTS). Passwords are hashed using salted cryptographic hashes and are never stored in plain text.
+        </p>
+
+        <h6 class="fw-bold mt-3">3. How We Use Your Data (วัตถุประสงค์การใช้งานข้อมูล)</h6>
+        <ul class="small text-secondary">
+            <li>Execute automated trading strategies and SmartTrade rules strictly on your behalf.</li>
+            <li>Display your portfolio analytics, vault allocations, and net PnL calculations.</li>
+            <li>Send optional trade alerts, price alerts, and daily AI market summaries via LINE OA or email.</li>
+            <li>We never sell, rent, or trade your personal data to third-party advertisers.</li>
+        </ul>
+
+        <h6 class="fw-bold mt-3">4. Account & Data Deletion (การลบบัญชีและข้อมูลส่วนตัว)</h6>
+        <p class="small text-secondary">
+            You have full control over your data. You can disconnect your Bitkub API keys or permanently delete your account and all associated data (strategies, vaults, trade history, chat history, and community posts) at any time directly inside
+            <a href="{{ url_for('main.settings') }}#account">Settings → Account &amp; Security</a>, or by contacting our support team at
+            <a href="{{ url_for('main.contact') }}">https://dca.que-home.com/contact</a>.
+        </p>
+
+        <h6 class="fw-bold mt-3">5. Contact Us (ติดต่อผู้ดูแลข้อมูล)</h6>
+        <p class="small text-secondary mb-0">
+            For any privacy inquiries or data removal requests, please reach out via
+            <a href="{{ url_for('main.contact') }}">https://dca.que-home.com/contact</a> or LINE Official Account <strong>@091icunf</strong>.
+        </p>
+    </div>
+</div>
+{% endblock %}

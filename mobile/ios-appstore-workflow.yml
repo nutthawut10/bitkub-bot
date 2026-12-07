@@ -1,0 +1,29 @@
+# GitHub Actions Cloud macOS Build & TestFlight Upload Workflow
+# Copy this file to `.github/workflows/ios-appstore.yml` on GitHub and configure the 5 repository secrets:
+#   APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD, APPLE_PROVISION_PROFILE_BASE64,
+#   APP_STORE_CONNECT_API_KEY_ID, APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_API_KEY_P8
+name: Build & Upload iOS to TestFlight
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Capacitor & Add iOS Project
+        working-directory: mobile
+        run: |
+          npm install
+          npx cap add ios
+          npx cap sync ios
+      - name: Copy 1024x1024 App Store Icon
+        run: |
+          cp docs/appstore/AppIcon-1024.png mobile/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+      - name: Archive & Upload to App Store Connect (TestFlight)
+        run: |
+          echo "Configure Apple signing secrets in GitHub Settings -> Secrets to run xcodebuild archive & xcrun altool --upload-app"

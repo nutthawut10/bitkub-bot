@@ -47,7 +47,12 @@ def inject_social_globals():
             unread = SocialNotification.query.filter_by(user_id=current_user.id, is_read=False).count()
     except Exception:
         unread = 0
-    return {'social_unread_count': unread, 'asset_ver': _ASSET_VER}
+    ua = (request.headers.get('User-Agent') or '') if request else ''
+    return {
+        'social_unread_count': unread,
+        'asset_ver': _ASSET_VER,
+        'is_ios_app': ('BitkubBotIOS' in ua),
+    }
 
 DEFAULT_SYMBOLS = [
     'BTC_THB', 'ETH_THB', 'USDT_THB', 'KUB_THB',
@@ -494,6 +499,16 @@ def _apply_strategy_fields(strat, form, is_new=False):
         return False, f'Unsupported strategy type: {strat_type}'
 
     return True, None
+
+
+@bp.route('/privacy')
+def privacy_policy():
+    return render_template('privacy.html')
+
+
+@bp.route('/terms')
+def terms_of_service():
+    return render_template('terms.html')
 
 
 @bp.route('/health')
@@ -1017,6 +1032,44 @@ def settings():
             db.session.commit()
             flash(f'บันทึกข้อมูลส่วนตัวของบัญชี @{current_user.username} เรียบร้อยแล้ว', 'success')
             return redirect(url_for('main.settings') + '#account')
+
+        if form_section == 'delete_account':
+            pw = request.form.get('delete_password') or ''
+            if not current_user.check_password(pw):
+                flash('รหัสผ่านไม่ถูกต้อง ไม่สามารถลบบัญชีได้', 'danger')
+                return redirect(url_for('main.settings') + '#account')
+            if current_user.is_admin:
+                flash('บัญชีผู้ดูแลระบบไม่สามารถลบบัญชีด้วยตนเองได้ กรุณาโอนสิทธิ์ก่อน', 'warning')
+                return redirect(url_for('main.settings') + '#account')
+            uid = current_user.id
+            from flask_login import logout_user
+            from app.models import (
+                AuditLog, ChatMessage, ContentReport, PostBookmark, PostComment,
+                PostReaction, PriceAlert, SmartTrade, SocialNotification, SocialPost,
+                UserBlock, UserFollow, WalletAccount, WalletDcaRule, WalletTransfer, WebhookLog,
+            )
+            logout_user()
+            for model_cls, col in (
+                (TradeSettings, 'user_id'), (TradeHistory, 'user_id'), (TransactionHistory, 'user_id'),
+                (PortfolioLog, 'user_id'), (WalletDcaRule, 'user_id'), (WalletTransfer, 'user_id'),
+                (WalletAccount, 'user_id'), (SmartTrade, 'user_id'), (PriceAlert, 'user_id'),
+                (ChatMessage, 'user_id'), (WebhookLog, 'user_id'), (PostBookmark, 'user_id'),
+                (PostReaction, 'user_id'), (PostComment, 'user_id'), (SocialPost, 'user_id'),
+                (SocialNotification, 'user_id'), (SocialNotification, 'actor_id'),
+                (UserFollow, 'follower_id'), (UserFollow, 'following_id'),
+                (UserBlock, 'blocker_id'), (UserBlock, 'blocked_id'),
+                (ContentReport, 'reporter_id'), (PaymentOrder, 'user_id'), (AuditLog, 'user_id'),
+            ):
+                try:
+                    model_cls.query.filter(getattr(model_cls, col) == uid).delete(synchronize_session=False)
+                except Exception:
+                    pass
+            target_u = db.session.get(User, uid)
+            if target_u is not None:
+                db.session.delete(target_u)
+            db.session.commit()
+            flash('ลบบัญชีและข้อมูลส่วนตัวทั้งหมดออกจากระบบเรียบร้อยแล้ว', 'info')
+            return redirect(url_for('auth.login'))
 
         if form_section == 'change_password':
             cur_pw = request.form.get('current_password') or ''

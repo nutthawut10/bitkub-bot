@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Terms of Service — Bitkub Bot{% endblock %}
+{% block page_title %}ข้อกำหนดการใช้งาน{% endblock %}
+
+{% block content %}
+<div class="mx-auto" style="max-width: 880px;">
+    <div class="ios-card p-3 p-md-4 mb-4">
+        <h2 class="fw-semibold mb-1" style="letter-spacing: -0.02em;">Terms of Service &amp; Risk Disclosure / ข้อกำหนดการใช้งาน</h2>
+        <p class="text-secondary small mb-4">Last updated: December 2026 • Bitkub Bot (https://dca.que-home.com)</p>
+
+        <h6 class="fw-bold mt-3">1. Platform Nature (ลักษณะการให้บริการ)</h6>
+        <p class="small text-secondary">
+            Bitkub Bot provides portfolio analytics, paper trading simulation, and user-configured automated trading software tools that connect to the Bitkub Exchange API.
+            Bitkub Bot is a software tool — we do not hold custody of your funds, do not provide licensed financial advice, and do not guarantee investment profits.
+        </p>
+
+        <h6 class="fw-bold mt-3">2. Cryptocurrency Risk Disclosure (คำเตือนความเสี่ยง)</h6>
+        <p class="small text-secondary">
+            Cryptocurrency markets are highly volatile. Automated strategies, AI signals, and historical backtests do not guarantee future performance.
+            You are solely responsible for your API key permissions (never enable withdrawal permissions on trading API keys), strategy parameters, and risk management settings.
+        </p>
+
+        <h6 class="fw-bold mt-3">3. Acceptable Use (การใช้งานที่เหมาะสม)</h6>
+        <p class="small text-secondary">
+            Users must not abuse platform APIs, post spam or fraudulent investment solicitations in the Social Community, or attempt to access other users' accounts or data.
+            We reserve the right to suspend accounts that violate community standards or security policies.
+        </p>
+
+        <h6 class="fw-bold mt-3">4. Account Termination (การยกเลิกบัญชี)</h6>
+        <p class="small text-secondary mb-0">
+            You may permanently delete your account at any time from <a href="{{ url_for('main.settings') }}#account">Settings → Account &amp; Security</a>.
+            Questions? Contact us at <a href="{{ url_for('main.contact') }}">https://dca.que-home.com/contact</a>.
+        </p>
+    </div>
+</div>
+{% endblock %}

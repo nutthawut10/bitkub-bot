@@ -1,0 +1,29 @@
+{
+  "appId": "com.quehome.bitkubbot",
+  "appName": "Bitkub Bot",
+  "webDir": "www",
+  "server": {
+    "url": "https://dca.que-home.com",
+    "cleartext": false,
+    "allowNavigation": [
+      "dca.que-home.com"
+    ]
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "preferredContentMode": "mobile",
+    "allowsLinkPreview": false,
+    "appendUserAgent": "BitkubBotIOS/1.0"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "backgroundColor": "#F7F8FA",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DEFAULT",
+      "overlaysWebView": false
+    }
+  }
+}
