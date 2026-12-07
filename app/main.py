@@ -596,10 +596,18 @@ def health():
             sched_sec = get_scheduler_last_run_sec_ago()
         except Exception:
             pass
+        gw_status = 'unconfigured'
+        try:
+            from app.db_gateway import is_gateway_configured, gateway_health
+            if is_gateway_configured():
+                gw_status = 'ok' if gateway_health().get('ok') else 'degraded'
+        except Exception:
+            gw_status = 'error'
         return {
             'status': 'ok',
             'app': 'Bitkub Bot',
             'db': 'ok',
+            'db_gateway': gw_status,
             'scheduler_last_run_sec_ago': sched_sec,
         }, 200
     except Exception:
