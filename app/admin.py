@@ -170,6 +170,45 @@ def resolve_report(report_id):
     return redirect(url_for('admin.index'))
 
 
+@bp.route('/users/<int:user_id>/credits', methods=['POST'])
+@admin_required
+def adjust_user_credits(user_id):
+    user = User.query.get_or_404(user_id)
+    try:
+        amount = int(request.form.get('amount', 0))
+    except (ValueError, TypeError):
+        amount = 0
+    reason = (request.form.get('reason') or '').strip()[:200]
+    if amount == 0:
+        flash('กรุณาระบุจำนวนเครดิตที่ไม่เป็น 0 (เช่น 100 หรือ -50)', 'warning')
+        return redirect(url_for('admin.index'))
+    amount = max(-100000, min(100000, amount))
+
+    from app.entitlements import grant_credits
+    from app.models import log_audit_event
+    ok, bal_after = grant_credits(
+        user.id,
+        amount,
+        'ADMIN_ADJUST',
+        description=reason or f'Admin adjust by {current_user.username}',
+        ref_id=f'admin:{current_user.id}',
+    )
+    if ok:
+        try:
+            log_audit_event(
+                current_user.id,
+                'ADMIN_CREDIT_ADJUST',
+                f'target={user.username} delta={amount:+d} balance={bal_after} reason={reason}',
+                request.remote_addr or '',
+            )
+        except Exception:
+            pass
+        flash(f'ปรับเครดิตของ {user.username} ({amount:+d} Cr) สำเร็จ คงเหลือ {bal_after:,} Cr', 'success')
+    else:
+        flash('ไม่สามารถปรับเครดิตได้', 'danger')
+    return redirect(url_for('admin.index'))
+
+
 @bp.route('/users/<int:user_id>/update', methods=['POST'])
 @admin_required
 def update_user(user_id):

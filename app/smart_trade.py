@@ -438,6 +438,11 @@ def api_create_smart_trade():
     if not ok_tp:
         return jsonify({'ok': False, 'error': tp_or_err}), 400
 
+    from app.entitlements import can_create_smart_trade
+    ok_quota, quota_reason = can_create_smart_trade(current_user)
+    if not ok_quota:
+        return jsonify({'ok': False, 'error': quota_reason}), 403
+
     if not is_paper:
         if not getattr(current_user, 'has_active_plan', False):
             return jsonify({'ok': False, 'error': 'แพ็กเกจหมดอายุ กรุณาอัปเกรดที่ /pricing เพื่อเปิด SmartTrade เงินจริง'}), 403

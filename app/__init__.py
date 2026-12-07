@@ -68,6 +68,16 @@ def create_app(config_class=Config):
     from werkzeug.middleware.proxy_fix import ProxyFix
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
+    # High-Scale Level A: tune MySQL SQLAlchemy connection pool (skip SQLite in-memory tests)
+    db_uri = str(app.config.get('SQLALCHEMY_DATABASE_URI') or '').lower()
+    if db_uri.startswith('mysql'):
+        eng_opts = dict(app.config.get('SQLALCHEMY_ENGINE_OPTIONS') or {})
+        eng_opts.setdefault('pool_size', int(os.environ.get('DB_POOL_SIZE', '20')))
+        eng_opts.setdefault('max_overflow', int(os.environ.get('DB_MAX_OVERFLOW', '30')))
+        eng_opts.setdefault('pool_pre_ping', True)
+        eng_opts.setdefault('pool_recycle', int(os.environ.get('DB_POOL_RECYCLE', '1800')))
+        app.config['SQLALCHEMY_ENGINE_OPTIONS'] = eng_opts
+
     db.init_app(app)
     login_manager.init_app(app)
 

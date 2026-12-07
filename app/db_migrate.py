@@ -47,6 +47,8 @@ USER_COLUMNS = {
     'email_otp_expires_at': ('DATETIME', 'DATETIME'),
     'email_otp_sent_at': ('DATETIME', 'DATETIME'),
     'terms_accepted_at': ('DATETIME', 'DATETIME'),
+    'credit_balance': ('INTEGER DEFAULT 100', 'INT DEFAULT 100'),
+    'monthly_credit_grant_at': ('DATETIME', 'DATETIME'),
 }
 
 # Columns on trade_settings (name -> (sqlite_def, mysql_def))
@@ -165,6 +167,8 @@ def ensure_schema(app):
             dialect = db.engine.dialect.name.lower()
             is_mysql = 'mysql' in dialect or 'mariadb' in dialect
             existing_tables = set(inspector.get_table_names())
+            pre_user_cols = {c['name'] for c in inspector.get_columns('user')} if 'user' in existing_tables else set()
+            credit_col_just_added = 'user' in existing_tables and 'credit_balance' not in pre_user_cols
 
             _add_missing_columns(app, inspector, existing_tables, 'user', USER_COLUMNS, is_mysql)
             _add_missing_columns(app, inspector, existing_tables, 'trade_settings', TRADE_SETTINGS_COLUMNS, is_mysql)
@@ -203,6 +207,7 @@ def ensure_schema(app):
                 ('social_post', 'ix_social_post_sym_created', ['symbol_tag', 'created_at']),
                 ('social_post', 'ix_social_post_sent_created', ['sentiment', 'created_at']),
                 ('user', 'ix_user_webhook_token', ['webhook_token']),
+                ('credit_transaction', 'ix_credit_tx_user_created', ['user_id', 'created_at']),
             ]
             with db.engine.begin() as conn:
                 for tbl, idx_name, cols_list in composite_indexes:
@@ -219,6 +224,7 @@ def ensure_schema(app):
                     except Exception as exc:
                         app.logger.debug(f'Index {idx_name} skipped: {exc}')
         except Exception as exc:
+            credit_col_just_added = False
             app.logger.warning(f'ensure_schema DDL skipped or partial: {exc}')
 
         # Bootstrap admin, backfill user defaults, and seed encrypted platform settings
@@ -284,6 +290,13 @@ def ensure_schema(app):
                     users_updated = True
                 if u.email_verified is None:
                     u.email_verified = True
+                    users_updated = True
+                is_privileged = bool(u.is_admin) or (u.plan or '').upper() == 'LIFETIME'
+                if u.credit_balance is None:
+                    u.credit_balance = 500 if is_privileged else 100
+                    users_updated = True
+                elif credit_col_just_added and is_privileged and int(u.credit_balance) < 500:
+                    u.credit_balance = 500
                     users_updated = True
 
             # Promote user id=1 to admin + LIFETIME if no admin exists yet

@@ -163,6 +163,10 @@ class User(UserMixin, db.Model):
     email_otp_sent_at = db.Column(db.DateTime, nullable=True)
     terms_accepted_at = db.Column(db.DateTime, nullable=True)
 
+    # Credit System & Monthly Quota fields
+    credit_balance = db.Column(db.Integer, default=100, nullable=False)
+    monthly_credit_grant_at = db.Column(db.DateTime, nullable=True)
+
     @property
     def public_name(self) -> str:
         name = (self.display_name or '').strip()
@@ -652,6 +656,25 @@ class ChatMessage(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
 
     user = db.relationship('User', backref=db.backref('chat_messages', lazy=True))
+
+
+class CreditTransaction(db.Model):
+    """Immutable ledger of all user credit grants, purchases, and AI consumption."""
+    __table_args__ = (
+        db.Index('ix_credit_tx_user_created', 'user_id', 'created_at'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    tx_type = db.Column(db.String(32), nullable=False, index=True)
+    # SIGNUP_BONUS | REFERRAL_BONUS | MONTHLY_GRANT | TOPUP_PACK | ADMIN_ADJUST | AI_ANALYZE | AGENT_CHAT | LLM_BOT
+    amount = db.Column(db.Integer, nullable=False)
+    balance_after = db.Column(db.Integer, nullable=False, default=0)
+    ref_id = db.Column(db.String(80), default='')
+    description = db.Column(db.String(240), default='')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+
+    user = db.relationship('User', backref=db.backref('credit_transactions', lazy=True))
 
 
 def log_audit_event(user_id, action: str, detail: str = '', ip: str = '', commit: bool = True):

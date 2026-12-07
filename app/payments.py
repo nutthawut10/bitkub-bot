@@ -12,6 +12,7 @@ from flask import Blueprint, jsonify, request
 import requests
 
 from app import db
+from app.entitlements import CREDIT_PACKS, grant_credits
 from app.models import PaymentOrder, get_platform_setting, log_audit_event
 
 bp = Blueprint('payments', __name__)
@@ -40,6 +41,37 @@ PLAN_CATALOG = {
         'price_thb': 5000.0,
         'duration_days': None,
         'is_lifetime': True,
+        'is_credit_pack': False,
+    },
+    'CREDIT_STARTER': {
+        'code': 'CREDIT_STARTER',
+        'name_th': CREDIT_PACKS['CREDIT_STARTER']['name_th'],
+        'name_en': CREDIT_PACKS['CREDIT_STARTER']['name_en'],
+        'price_thb': CREDIT_PACKS['CREDIT_STARTER']['price_thb'],
+        'credits': CREDIT_PACKS['CREDIT_STARTER']['credits'],
+        'duration_days': None,
+        'is_lifetime': False,
+        'is_credit_pack': True,
+    },
+    'CREDIT_TRADER': {
+        'code': 'CREDIT_TRADER',
+        'name_th': CREDIT_PACKS['CREDIT_TRADER']['name_th'],
+        'name_en': CREDIT_PACKS['CREDIT_TRADER']['name_en'],
+        'price_thb': CREDIT_PACKS['CREDIT_TRADER']['price_thb'],
+        'credits': CREDIT_PACKS['CREDIT_TRADER']['credits'],
+        'duration_days': None,
+        'is_lifetime': False,
+        'is_credit_pack': True,
+    },
+    'CREDIT_PRO': {
+        'code': 'CREDIT_PRO',
+        'name_th': CREDIT_PACKS['CREDIT_PRO']['name_th'],
+        'name_en': CREDIT_PACKS['CREDIT_PRO']['name_en'],
+        'price_thb': CREDIT_PACKS['CREDIT_PRO']['price_thb'],
+        'credits': CREDIT_PACKS['CREDIT_PRO']['credits'],
+        'duration_days': None,
+        'is_lifetime': False,
+        'is_credit_pack': True,
     },
 }
 
@@ -101,7 +133,7 @@ def generate_promptpay_payload(target_id: str, amount_thb: float = None) -> str:
 def create_payment_order(user, plan_code: str, provider: str = 'PROMPTPAY_AUTO') -> PaymentOrder:
     """Create a PENDING PaymentOrder with a PromptPay EMVCo QR payload."""
     code = (plan_code or '').upper().strip()
-    if code not in ('PRO_MONTHLY', 'LIFETIME'):
+    if code not in ('PRO_MONTHLY', 'LIFETIME', 'CREDIT_STARTER', 'CREDIT_TRADER', 'CREDIT_PRO'):
         raise ValueError(f'Unsupported paid plan_code: {plan_code}')
 
     plan = PLAN_CATALOG[code]
@@ -148,6 +180,20 @@ def activate_order_payment(order: PaymentOrder, raw_payload: str = '', slip_ref:
         order.raw_webhook = str(raw_payload)[:4000]
     if slip_ref:
         order.slip_ref = str(slip_ref)[:128]
+
+    if plan.get('is_credit_pack'):
+        credits_to_add = int(plan.get('credits') or 0)
+        db.session.commit()
+        if credits_to_add > 0:
+            grant_credits(
+                user.id,
+                credits_to_add,
+                'TOPUP_PACK',
+                description=f"เติมเครดิต {plan['name_th']} (+{credits_to_add} Cr)",
+                ref_id=order.order_ref,
+            )
+        log_audit_event(user.id, 'CREDIT_TOPUP', f'pack={code} credits={credits_to_add} order={order.order_ref}', '')
+        return True
 
     user.plan = code
     if plan.get('is_lifetime'):

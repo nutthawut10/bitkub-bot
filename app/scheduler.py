@@ -1,9 +1,12 @@
 import logging
+import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
+from sqlalchemy import text
 
 from app import create_app, db
 from app.models import AuditLog, PortfolioLog, TradeSettings, User, WebhookLog
@@ -40,55 +43,50 @@ def prune_old_logs_cycle(app):
                 pass
 
 
-def run_strategy_cycle(app):
-    """
-    Execute one full cycle of all active strategies inside app.app_context().
-    Protected by a non-blocking lock so overlapping runs never collide,
-    and isolates exceptions per strategy so one failure never stops the loop.
-    """
-    if not _job_lock.acquire(blocking=False):
-        logger.warning("Previous scheduler cycle still running; skipping overlapping run.")
-        return False
-
+def _try_mysql_distributed_lock(app, lock_name='bitkub_bot_scheduler'):
+    """Acquire non-blocking MySQL GET_LOCK when running on MySQL. Returns True if acquired or non-MySQL."""
+    db_uri = str(app.config.get('SQLALCHEMY_DATABASE_URI') or '').lower()
+    if not db_uri.startswith('mysql'):
+        return True, False
     try:
-        with app.app_context():
-            # 0. Run due Auto-Save Wallet DCA rules FIRST so topped-up cash is ready for bots this cycle
-            try:
-                from app.wallets import run_wallet_dca_rules_cycle
-                run_wallet_dca_rules_cycle(app)
-            except Exception as exc:
-                logger.warning("Wallet DCA rules cycle error: %s", exc)
-                try:
-                    db.session.rollback()
-                except Exception:
-                    pass
+        res = db.session.execute(text('SELECT GET_LOCK(:name, 0)'), {'name': lock_name}).scalar()
+        return (int(res or 0) == 1), True
+    except Exception as exc:
+        logger.warning('MySQL GET_LOCK check skipped: %s', exc)
+        return True, False
 
-            try:
-                strategies = TradeSettings.query.filter_by(is_active=True).all()
-            except Exception as exc:
-                logger.error("Scheduler failed to load active strategies: %s", exc)
-                db.session.rollback()
-                return False
 
+def _release_mysql_distributed_lock(lock_name='bitkub_bot_scheduler'):
+    try:
+        db.session.execute(text('SELECT RELEASE_LOCK(:name)'), {'name': lock_name})
+        db.session.commit()
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+
+
+def _run_user_strategy_group(app, user_id, strategy_ids):
+    """Execute all active strategies for a single user in its own app_context & DB session."""
+    with app.app_context():
+        try:
+            u_obj = db.session.get(User, user_id)
+            has_plan = bool(u_obj.has_active_plan) if u_obj is not None else False
             rebalance_strategies = []
-            plan_cache = {}
 
-            for strat in strategies:
+            for sid in strategy_ids:
+                strat = db.session.get(TradeSettings, sid)
+                if not strat or not strat.is_active:
+                    continue
                 try:
-                    # Enforce SaaS plan expiry on LIVE bots (paper_mode=True continues free)
-                    if not bool(getattr(strat, 'paper_mode', False)):
-                        uid = strat.user_id
-                        if uid not in plan_cache:
-                            u_obj = db.session.get(User, uid)
-                            plan_cache[uid] = bool(u_obj.has_active_plan) if u_obj is not None else False
-                        if not plan_cache[uid]:
-                            logger.info(
-                                "Skipping live strategy id=%s (user_id=%s): plan expired",
-                                getattr(strat, 'id', None),
-                                uid,
-                            )
-                            continue
-
+                    if not bool(getattr(strat, 'paper_mode', False)) and not has_plan:
+                        logger.info(
+                            "Skipping live strategy id=%s (user_id=%s): plan expired",
+                            getattr(strat, 'id', None),
+                            user_id,
+                        )
+                        continue
                     stype = str(getattr(strat, 'strategy_type', '') or '').strip().upper()
                     if stype == 'REBALANCE':
                         rebalance_strategies.append(strat)
@@ -111,11 +109,96 @@ def run_strategy_cycle(app):
                 try:
                     execute_smart_rebalance(rebalance_strategies)
                 except Exception as exc:
-                    logger.error("Error executing rebalance group: %s", exc)
+                    logger.error("Error executing rebalance group (user_id=%s): %s", user_id, exc)
                     try:
                         db.session.rollback()
                     except Exception:
                         pass
+        finally:
+            try:
+                db.session.remove()
+            except Exception:
+                pass
+
+
+def run_strategy_cycle(app):
+    """
+    Execute one full cycle of all active strategies inside app.app_context().
+    High-Scale Level A:
+      - Process-local non-blocking lock + optional MySQL GET_LOCK('bitkub_bot_scheduler', 0)
+      - Shared Bitkub ticker warm-up before fan-out
+      - Per-user parallel execution via ThreadPoolExecutor(max_workers=8) with isolated DB sessions
+    """
+    if not _job_lock.acquire(blocking=False):
+        logger.warning("Previous scheduler cycle still running; skipping overlapping run.")
+        return False
+
+    mysql_locked = False
+    try:
+        with app.app_context():
+            acquired, is_mysql = _try_mysql_distributed_lock(app)
+            if not acquired:
+                logger.info("Another worker holds MySQL GET_LOCK('bitkub_bot_scheduler'); skipping cycle.")
+                return False
+            mysql_locked = is_mysql
+
+            # 0. Run due Auto-Save Wallet DCA rules FIRST so topped-up cash is ready for bots this cycle
+            try:
+                from app.wallets import run_wallet_dca_rules_cycle
+                run_wallet_dca_rules_cycle(app)
+            except Exception as exc:
+                logger.warning("Wallet DCA rules cycle error: %s", exc)
+                try:
+                    db.session.rollback()
+                except Exception:
+                    pass
+
+            # 1. Pre-warm shared ticker cache once for all users
+            try:
+                from app.bitkub_client import BitkubClient
+                if not app.config.get('TESTING', False):
+                    BitkubClient('', '').get_ticker()
+            except Exception:
+                pass
+
+            try:
+                strategies = TradeSettings.query.filter_by(is_active=True).all()
+            except Exception as exc:
+                logger.error("Scheduler failed to load active strategies: %s", exc)
+                db.session.rollback()
+                return False
+
+            # Group strategy IDs by user_id for thread-safe per-user fan-out
+            user_groups = {}
+            for strat in strategies:
+                user_groups.setdefault(strat.user_id, []).append(strat.id)
+
+            db_uri = str(app.config.get('SQLALCHEMY_DATABASE_URI') or '').lower()
+            use_parallel = (
+                len(user_groups) > 1
+                and ':memory:' not in db_uri
+                and not db_uri.startswith('sqlite:///:memory:')
+            )
+
+            if use_parallel:
+                max_workers = max(1, min(int(os.environ.get('SCHEDULER_WORKERS', '8')), len(user_groups)))
+                with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                    futures = [
+                        pool.submit(_run_user_strategy_group, app, uid, sids)
+                        for uid, sids in user_groups.items()
+                    ]
+                    for fut in as_completed(futures):
+                        try:
+                            fut.result()
+                        except Exception as exc:
+                            logger.error("Parallel user strategy worker failed: %s", exc)
+            else:
+                for uid, sids in user_groups.items():
+                    _run_user_strategy_group(app, uid, sids)
+
+            if mysql_locked:
+                _release_mysql_distributed_lock()
+                mysql_locked = False
 
             try:
                 db.session.remove()
@@ -125,6 +208,12 @@ def run_strategy_cycle(app):
         _last_cycle_monotonic = time.monotonic()
         return True
     finally:
+        if mysql_locked:
+            try:
+                with app.app_context():
+                    _release_mysql_distributed_lock()
+            except Exception:
+                pass
         _job_lock.release()
 
 
@@ -212,6 +301,18 @@ def run_scheduler(app=None):
         trigger='interval',
         hours=24,
         id='daily_log_retention',
+        max_instances=1,
+        coalesce=True,
+        replace_existing=True,
+    )
+
+    from app.entitlements import grant_monthly_tier_credits_cycle
+    scheduler.add_job(
+        func=grant_monthly_tier_credits_cycle,
+        args=[flask_app],
+        trigger='interval',
+        hours=24,
+        id='monthly_tier_credits',
         max_instances=1,
         coalesce=True,
         replace_existing=True,

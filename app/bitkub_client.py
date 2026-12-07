@@ -14,6 +14,7 @@ API_HOST = 'https://api.bitkub.com'
 REQUEST_TIMEOUT = 10
 TICKER_CACHE_TTL = 15.0
 BALANCE_CACHE_TTL = 10.0
+OHLC_CACHE_TTL = 45.0
 
 
 class _TTLCache:
@@ -280,8 +281,20 @@ class BitkubClient:
     def get_my_open_orders(self, symbol):
         return self._secure_request('GET', '/api/v3/market/my-open-orders', {'sym': symbol})
 
-    def get_history_ohlc(self, symbol, resolution, from_ts, to_ts):
-        # /tradingview/history
+    def get_history_ohlc(self, symbol, resolution, from_ts, to_ts, use_cache=True):
+        # /tradingview/history — shared 45s TTL cache so all users share market candles
+        sym_norm = str(symbol or '').strip().upper()
+        res_norm = str(resolution or '').strip()
+        try:
+            span_bucket = max(1, int((int(to_ts) - int(from_ts)) // 3600))
+        except (TypeError, ValueError):
+            span_bucket = 0
+        cache_key = f'ohlc:{sym_norm}:{res_norm}:{span_bucket}'
+        if use_cache:
+            cached = _CACHE.get(cache_key)
+            if cached is not None:
+                return cached
+
         params = {
             'symbol': symbol,
             'resolution': resolution,
@@ -290,7 +303,10 @@ class BitkubClient:
         }
         try:
             response = _SHARED_SESSION.get(f'{API_HOST}/tradingview/history', params=params, timeout=REQUEST_TIMEOUT)
-            return response.json()
+            data = response.json()
+            if use_cache and isinstance(data, dict) and data.get('s') == 'ok':
+                _CACHE.set(cache_key, data, OHLC_CACHE_TTL)
+            return data
         except (requests.RequestException, ValueError) as e:
             return {'s': 'error', 'message': str(e)}
 

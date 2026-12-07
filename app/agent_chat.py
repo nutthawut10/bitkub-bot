@@ -626,7 +626,25 @@ def api_chat_send():
     if len(msg) > 1500:
         return jsonify({'ok': False, 'error': 'ข้อความยาวเกิน 1,500 ตัวอักษร'}), 400
 
+    from app.entitlements import CREDIT_COSTS, consume_credits
+    chat_cost = int(CREDIT_COSTS.get('agent_chat', 1))
+    ok_cr, bal_after, err_cr = consume_credits(
+        current_user.id,
+        chat_cost,
+        'AGENT_CHAT',
+        description='AI Assistant Chat (Web)',
+    )
+    if not ok_cr:
+        return jsonify({
+            'ok': False,
+            'error': err_cr or f'เครดิตไม่เพียงพอ (ต้องใช้ {chat_cost} เครดิต)',
+            'credit_balance': bal_after,
+            'credits_required': chat_cost,
+        }), 402
+
     res = run_agentic_chat(current_user, msg, channel='web')
+    if isinstance(res, dict):
+        res['credit_balance'] = bal_after
     return jsonify(res), (200 if res.get('ok') else 400)
 
 

@@ -23,6 +23,10 @@
             {% elif current_user.plan_expires_at %}
             <span class="small text-secondary tabular-nums">เหลือ {{ current_user.plan_days_left }} วัน</span>
             {% endif %}
+            <span class="text-secondary opacity-50">|</span>
+            <a href="{{ url_for('main.credits_page') }}" class="small text-primary text-decoration-none fw-semibold tabular-nums">
+                <i class="fas fa-coins me-1"></i>{{ "{:,}".format(user_credit_balance or 0) }} Cr · เติมเครดิต
+            </a>
         </div>
         {% endif %}
     </div>
@@ -42,10 +46,10 @@
                     <span class="text-secondary small">/ 60 วัน</span>
                 </div>
                 <ul class="list-unstyled d-flex flex-column gap-2 small text-secondary mb-4">
-                    <li><i class="fas fa-check text-success me-2"></i>ใช้งานฟรีเต็มระบบ 60 วันทันทีที่สมัคร</li>
-                    <li><i class="fas fa-check text-success me-2"></i>พอร์ตจำลอง ฿100,000 ฝึกเทรดฟรี</li>
-                    <li><i class="fas fa-check text-success me-2"></i>บอทกลยุทธ์พื้นฐาน + คู่มือ Animation</li>
-                    <li><i class="fas fa-check text-success me-2"></i>ไม่ต้องผูกบัตรเครดิต</li>
+                    <li><i class="fas fa-check text-success me-2"></i>Live Bot สูงสุด <strong>2 ตัว</strong> + Paper Bot <strong>10 ตัว</strong></li>
+                    <li><i class="fas fa-check text-success me-2"></i>SmartTrade <strong>5 รายการ</strong> + Bot Vault <strong>3 กระเป๋า</strong></li>
+                    <li><i class="fas fa-check text-success me-2"></i>รับฟรี <strong>+100 Cr</strong> แรกเข้าใช้งาน AI ทันที</li>
+                    <li><i class="fas fa-check text-success me-2"></i>พอร์ตจำลอง ฿100,000 ไม่ต้องผูกบัตรเครดิต</li>
                 </ul>
             </div>
             {% if current_user.is_authenticated %}
@@ -72,9 +76,9 @@
                     <span class="text-secondary small">/ เดือน</span>
                 </div>
                 <ul class="list-unstyled d-flex flex-column gap-2 small text-secondary mb-4">
-                    <li><i class="fas fa-check text-primary me-2"></i><strong>Groq AI Trader</strong> วิเคราะห์และเทรดอัตโนมัติ</li>
-                    <li><i class="fas fa-check text-primary me-2"></i>สร้างบอทไม่จำกัดทุกกลยุทธ์ + กองทุนหลายเหรียญ</li>
-                    <li><i class="fas fa-check text-primary me-2"></i>Per-Bot PnL + Market Opportunity Radar สด</li>
+                    <li><i class="fas fa-check text-primary me-2"></i><strong>รับเครดิต AI ฟรี +300 Cr / เดือน</strong></li>
+                    <li><i class="fas fa-check text-primary me-2"></i>Live Bot สูงสุด <strong>15 ตัว</strong> + Paper Bot <strong>30 ตัว</strong></li>
+                    <li><i class="fas fa-check text-primary me-2"></i>SmartTrade <strong>25 รายการ</strong> + Bot Vault <strong>15 กระเป๋า</strong></li>
                     <li><i class="fas fa-check text-primary me-2"></i>เปิดใช้งานอัตโนมัติทันทีผ่าน PromptPay QR</li>
                 </ul>
             </div>
@@ -102,10 +106,10 @@
                     <span class="text-secondary small">/ ครั้งเดียว</span>
                 </div>
                 <ul class="list-unstyled d-flex flex-column gap-2 small text-secondary mb-4">
-                    <li><i class="fas fa-check text-primary me-2"></i><strong>จ่ายครั้งเดียว ใช้ได้ตลอดชีพ</strong> ไม่มีรายเดือน</li>
-                    <li><i class="fas fa-check text-primary me-2"></i>ครบทุกฟีเจอร์ Pro + อัปเดตกลยุทธ์ใหม่ฟรี</li>
-                    <li><i class="fas fa-check text-primary me-2"></i>สิทธิ์ Priority Support ดูแลพิเศษ</li>
-                    <li><i class="fas fa-check text-primary me-2"></i>ประหยัดกว่าจ่ายรายเดือนระยะยาว</li>
+                    <li><i class="fas fa-check text-primary me-2"></i><strong>รับเครดิต AI ฟรี +500 Cr / เดือน</strong> ตลอดชีพ</li>
+                    <li><i class="fas fa-check text-primary me-2"></i>Live Bot, Paper Bot, SmartTrade &amp; Vaults <strong>ไม่จำกัด</strong></li>
+                    <li><i class="fas fa-check text-primary me-2"></i>จ่ายครั้งเดียว ใช้ได้ตลอดชีพ ไม่มีรายเดือน</li>
+                    <li><i class="fas fa-check text-primary me-2"></i>สิทธิ์ Priority Support + อัปเดตฟีเจอร์ใหม่ฟรี</li>
                 </ul>
             </div>
             {% if current_user.is_authenticated %}
@@ -120,63 +124,97 @@
         </div>
     </section>
 
-    <!-- Feature Comparison Table (Trial vs Pro vs Lifetime) -->
+    <!-- Feature Comparison Table (Free vs Trial vs Pro vs Lifetime) -->
     <section class="ios-card p-3 p-md-4 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
-                <h6 class="fw-bold mb-0"><i class="fas fa-table-list text-primary me-2"></i><span data-i18n="pricing.compare_title">เปรียบเทียบสิทธิ์แต่ละแพ็กเกจ</span></h6>
-                <small class="text-secondary">ทดลองใช้งานครบทุกฟีเจอร์ฟรี 2 เดือน หรืออัปเกรดเมื่อพร้อมเทรดจริง</small>
+                <h6 class="fw-bold mb-0"><i class="fas fa-table-list text-primary me-2"></i><span data-i18n="pricing.compare_title">เปรียบเทียบสิทธิ์และโควตาแต่ละแพ็กเกจ</span></h6>
+                <small class="text-secondary">ซิงก์ตามระบบโควตาจริง (TIER_LIMITS) พร้อมเครดิต AI ฟรีรายเดือนสำหรับ Pro และ Lifetime</small>
             </div>
+            {% if current_user.is_authenticated %}
+            <a href="{{ url_for('main.credits_page') }}" class="ios-btn-secondary text-decoration-none small fw-semibold px-3 py-1">
+                <i class="fas fa-coins text-primary me-1"></i>จัดการเครดิต &amp; เติมแพ็ก
+            </a>
+            {% endif %}
         </div>
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0 ios-table small">
                 <thead>
                     <tr class="text-secondary">
-                        <th>ฟีเจอร์</th>
-                        <th class="text-center">Free Trial (60 วัน)</th>
-                        <th class="text-center text-primary">Pro (฿500/เดือน)</th>
+                        <th>ฟีเจอร์ / โควตา</th>
+                        <th class="text-center">Free</th>
+                        <th class="text-center">Trial (60 วัน)</th>
+                        <th class="text-center text-primary">Pro (฿500/ด.)</th>
                         <th class="text-center text-body">Lifetime (฿5,000)</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr>
+                        <td class="fw-medium">บอทเทรดเงินจริง (Live Bots)</td>
+                        <td class="text-center text-secondary">0 (Paper เท่านั้น)</td>
+                        <td class="text-center tabular-nums fw-semibold">2 ตัว</td>
+                        <td class="text-center tabular-nums fw-semibold text-primary">15 ตัว</td>
+                        <td class="text-center fw-bold text-success">ไม่จำกัด</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-medium">บอทพอร์ตจำลอง (Paper Bots)</td>
+                        <td class="text-center tabular-nums">3 ตัว</td>
+                        <td class="text-center tabular-nums">10 ตัว</td>
+                        <td class="text-center tabular-nums text-primary fw-semibold">30 ตัว</td>
+                        <td class="text-center fw-bold text-success">ไม่จำกัด</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-medium">SmartTrade Terminal (Active)</td>
+                        <td class="text-center tabular-nums">2 รายการ</td>
+                        <td class="text-center tabular-nums">5 รายการ</td>
+                        <td class="text-center tabular-nums text-primary fw-semibold">25 รายการ</td>
+                        <td class="text-center fw-bold text-success">ไม่จำกัด</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-medium">กระเป๋าแยกบอท (Bot Vaults)</td>
+                        <td class="text-center tabular-nums">1 กระเป๋า</td>
+                        <td class="text-center tabular-nums">3 กระเป๋า</td>
+                        <td class="text-center tabular-nums text-primary fw-semibold">15 กระเป๋า</td>
+                        <td class="text-center fw-bold text-success">ไม่จำกัด</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-medium">เครดิต AI ฟรีประจำเดือน</td>
+                        <td class="text-center text-secondary">-</td>
+                        <td class="text-center text-secondary">-</td>
+                        <td class="text-center fw-bold text-primary tabular-nums">+300 Cr/ด.</td>
+                        <td class="text-center fw-bold text-success tabular-nums">+500 Cr/ด.</td>
+                    </tr>
+                    <tr>
+                        <td class="fw-medium">TradingView Webhooks &amp; Live API</td>
+                        <td class="text-center text-secondary"><i class="fas fa-minus"></i></td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
+                    </tr>
+                    <tr>
                         <td class="fw-medium">พอร์ตจำลอง ฿100,000 + Backtest 5 ปี</td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i> ฟรีตลอดไป</td>
                         <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                    </tr>
-                    <tr>
-                        <td class="fw-medium">บอทเทรดเงินจริงบน Bitkub (9 กลยุทธ์)</td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i> 60 วัน</td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i> ไม่จำกัดบอท</td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i> ไม่จำกัดตลอดชีพ</td>
-                    </tr>
-                    <tr>
-                        <td class="fw-medium">Groq LLM AI วิเคราะห์กราฟสด &amp; เทรดอัตโนมัติ</td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i> 60 วัน</td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                    </tr>
-                    <tr>
-                        <td class="fw-medium">LINE OA Chatbot + Morning Briefing + Price Alert</td>
                         <td class="text-center"><i class="fas fa-check text-success"></i></td>
                         <td class="text-center"><i class="fas fa-check text-success"></i></td>
                         <td class="text-center"><i class="fas fa-check text-success"></i></td>
                     </tr>
                     <tr>
-                        <td class="fw-medium">Global Circuit Breaker &amp; Multi-Wallet Vaults</td>
+                        <td class="fw-medium">LINE OA Chatbot + Morning Briefing + Circuit Breaker</td>
                         <td class="text-center"><i class="fas fa-check text-success"></i></td>
                         <td class="text-center"><i class="fas fa-check text-success"></i></td>
                         <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                    </tr>
-                    <tr>
-                        <td class="fw-medium">สิทธิ์อัปเดตฟีเจอร์ใหม่ในอนาคต</td>
-                        <td class="text-center text-secondary">ช่วงทดลอง</td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i> ตลอดอายุสมาชิก</td>
-                        <td class="text-center fw-semibold text-body"><i class="fas fa-crown text-secondary me-1"></i>ตลอดชีพ</td>
+                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
                     </tr>
                 </tbody>
             </table>
+        </div>
+        <div class="mt-3 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+            <span class="text-secondary">
+                ต้องการใช้ฟีเจอร์ AI เพิ่มเติม? เติมเครดิตแบบจ่ายตามจริง (เริ่มต้น ฿99 / 250 Cr) ไม่ผูกมัดรายเดือน
+            </span>
+            <a href="{{ url_for('main.credits_page') if current_user.is_authenticated else url_for('auth.register') }}" class="text-primary text-decoration-none fw-semibold">
+                ไปที่หน้าเครดิต AI <i class="fas fa-arrow-right ms-1" style="font-size: 0.72rem;"></i>
+            </a>
         </div>
     </section>
 

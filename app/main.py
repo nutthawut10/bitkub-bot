@@ -48,8 +48,15 @@ def inject_social_globals():
     except Exception:
         unread = 0
     ua = (request.headers.get('User-Agent') or '') if request else ''
+    credit_bal = 0
+    try:
+        if current_user.is_authenticated:
+            credit_bal = int(getattr(current_user, 'credit_balance', 0) or 0)
+    except Exception:
+        credit_bal = 0
     return {
         'social_unread_count': unread,
+        'user_credit_balance': credit_bal,
         'asset_ver': _ASSET_VER,
         'is_ios_app': ('BitkubBotIOS' in ua),
     }
@@ -1227,6 +1234,15 @@ def bot_control():
             return redirect(url_for('main.pricing'))
 
         try:
+            from app.entitlements import can_create_bot
+            ok_quota, quota_reason = can_create_bot(current_user, is_paper=bool(new_strat.paper_mode))
+            if not ok_quota:
+                flash(quota_reason, 'warning')
+                return redirect(url_for('main.pricing'))
+        except Exception:
+            pass
+
+        try:
             db.session.add(new_strat)
             db.session.flush()
             if (request.form.get('wallet_id') or '').strip().upper() == 'AUTO_NEW':
@@ -1536,12 +1552,32 @@ def api_ai_analyze():
     risk_level = (payload.get('risk_level') or 'MEDIUM').strip().upper()
     model = (payload.get('model') or 'openai/gpt-oss-120b').strip()
 
+    credit_bal_after = getattr(current_user, 'credit_balance', 0)
+    try:
+        from app.entitlements import consume_credits, CREDIT_COSTS
+        ok_cr, credit_bal_after, cr_err = consume_credits(
+            current_user.id,
+            CREDIT_COSTS.get('ai_analyze', 2),
+            'AI_ANALYZE',
+            description=f'AI Analyze {symbol}',
+            ref_id=symbol,
+        )
+        if not ok_cr:
+            return jsonify({
+                'ok': False,
+                'error': cr_err or 'เครดิตไม่เพียงพอ กรุณาเติมเครดิตที่หน้า /credits',
+                'credits_url': '/credits',
+                'credit_balance': credit_bal_after,
+            }), 402
+    except Exception:
+        pass
+
     try:
         from app.trading import run_live_ai_analysis
         result = run_live_ai_analysis(symbol, risk_level=risk_level, model=model)
-        return jsonify({'ok': True, 'symbol': symbol, 'analysis': result}), 200
+        return jsonify({'ok': True, 'symbol': symbol, 'analysis': result, 'credit_balance': credit_bal_after}), 200
     except Exception as e:
-        return jsonify({'ok': False, 'error': str(e)}), 200
+        return jsonify({'ok': False, 'error': str(e), 'credit_balance': credit_bal_after}), 200
 
 
 @bp.route('/api/backtest/run', methods=['POST'])
@@ -1814,12 +1850,38 @@ def pricing():
     return render_template('pricing.html', user_orders=user_orders)
 
 
+@bp.route('/credits')
+@login_required
+def credits_page():
+    """Institutional Credits Hub: Balance, Tier Quotas, PromptPay Top-Up Packs & Ledger."""
+    from app.models import CreditTransaction
+    from app.entitlements import get_user_tier_usage, CREDIT_PACKS, CREDIT_COSTS, TIER_LIMITS
+
+    usage = get_user_tier_usage(current_user)
+    transactions = (
+        CreditTransaction.query.filter_by(user_id=current_user.id)
+        .order_by(CreditTransaction.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    return render_template(
+        'credits.html',
+        usage=usage,
+        credit_packs=list(CREDIT_PACKS.values()),
+        credit_packs_map=CREDIT_PACKS,
+        credit_costs=CREDIT_COSTS,
+        tier_limits=TIER_LIMITS,
+        transactions=transactions,
+    )
+
+
 @bp.route('/pricing/checkout', methods=['POST'])
+@bp.route('/pricing/create-order', methods=['POST'])
 @login_required
 def pricing_checkout():
     payload = request.get_json(silent=True) or request.form or {}
     plan_code = (payload.get('plan_code') or '').strip().upper()
-    if plan_code not in ('PRO_MONTHLY', 'LIFETIME'):
+    if plan_code not in ('PRO_MONTHLY', 'LIFETIME', 'CREDIT_STARTER', 'CREDIT_TRADER', 'CREDIT_PRO'):
         return jsonify({'ok': False, 'error': 'แพ็กเกจไม่ถูกต้อง'}), 400
 
     try:

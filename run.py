@@ -74,7 +74,10 @@ def run_server(port):
     if os.environ.get('OPEN_BROWSER', '1') != '0':
         webbrowser.open(f'{url}/login')
 
-    run_scheduler(app)
+    if os.environ.get('ENABLE_SCHEDULER', '1') != '0':
+        run_scheduler(app)
+    else:
+        print('  Scheduler: DISABLED (ENABLE_SCHEDULER=0; run worker.py separately)', flush=True)
 
     # Prefer waitress (stable, no reloader bugs). Fallback to Flask dev server.
     try:

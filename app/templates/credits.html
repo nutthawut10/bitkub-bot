@@ -1,0 +1,386 @@
+{% extends "base.html" %}
+{% block title %}เครดิตและโควตาแพ็กเกจ — Bitkub Bot{% endblock %}
+{% block page_title %}เครดิตและโควตา{% endblock %}
+
+{% block content %}
+{% set limits = usage.limits if usage and usage.limits else {} %}
+{% set packs_list = credit_packs.values() if credit_packs is mapping else (credit_packs or []) %}
+{% set costs = credit_costs or {'ai_analyze': 2, 'agent_chat': 1, 'llm_bot': 1} %}
+
+<div class="mx-auto" style="max-width: 1060px;">
+
+    <!-- Header -->
+    <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-4">
+        <div>
+            <div class="small fw-semibold text-secondary text-uppercase mb-1" style="letter-spacing: 0.06em; font-size: 0.72rem;">CREDITS &amp; ENTITLEMENTS</div>
+            <h4 class="fw-bold mb-1" style="letter-spacing: -0.02em;">เครดิต AI และโควตาแพ็กเกจ</h4>
+            <p class="text-secondary small mb-0">จัดการยอดเครดิตสำหรับฟีเจอร์ AI ตรวจสอบโควตาบอท และเติมเครดิตผ่าน PromptPay QR ทันที</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="#creditPacksSection" class="ios-btn-primary text-decoration-none small fw-semibold px-3 py-2">
+                <i class="fas fa-plus me-1"></i>เติมเครดิต
+            </a>
+            <a href="{{ url_for('main.pricing') }}" class="ios-btn-secondary text-decoration-none small fw-semibold px-3 py-2">
+                <i class="fas fa-crown me-1"></i>อัปเกรดแพ็กเกจ
+            </a>
+        </div>
+    </div>
+
+    <!-- Top Row: Balance Hero + Tier Quota Usage -->
+    <div class="row g-3 mb-4">
+        <!-- Balance Hero Card -->
+        <div class="col-12 col-lg-5">
+            <div class="ios-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
+                <div>
+                    <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                        <span class="small fw-semibold text-secondary">ยอดเครดิตคงเหลือ</span>
+                        <span class="ios-pill {{ 'bg-primary-subtle text-primary' if usage.tier in ('PRO_MONTHLY', 'LIFETIME') else 'ios-badge-low' }} fw-semibold" style="font-size: 0.74rem;">
+                            {{ usage.tier_name_th }}
+                        </span>
+                    </div>
+
+                    <div class="d-flex align-items-baseline gap-2 mb-2">
+                        <span class="fw-bold tabular-nums" style="font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.05; letter-spacing: -0.03em;">
+                            {{ "{:,}".format(usage.credit_balance or 0) }}
+                        </span>
+                        <span class="text-secondary fw-semibold fs-6">Cr</span>
+                    </div>
+
+                    {% if usage.monthly_free_credits and usage.monthly_free_credits > 0 %}
+                    <div class="small text-success fw-medium mb-3">
+                        <i class="fas fa-rotate me-1"></i>รับเครดิตฟรีประจำเดือน +{{ "{:,}".format(usage.monthly_free_credits) }} Cr / เดือน
+                    </div>
+                    {% else %}
+                    <div class="small text-secondary mb-3">
+                        อัปเกรดเป็น <strong>Pro</strong> รับฟรี +300 Cr/ด. หรือ <strong>Lifetime</strong> รับฟรี +500 Cr/ด.
+                    </div>
+                    {% endif %}
+                </div>
+
+                <div class="pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                    <span class="text-secondary">
+                        <i class="fas fa-shield-halved me-1 text-primary"></i>บันทึกแบบ Atomic Ledger
+                    </span>
+                    <a href="{{ url_for('main.pricing') }}" class="text-primary text-decoration-none fw-semibold">
+                        ดูแพ็กเกจทั้งหมด <i class="fas fa-arrow-right ms-1" style="font-size: 0.72rem;"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tier Quota Usage Card -->
+        <div class="col-12 col-lg-7">
+            <div class="ios-card p-3 p-md-4 h-100">
+                <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <h6 class="fw-bold mb-0"><i class="fas fa-layer-group text-primary me-2"></i>โควตาการใช้งานตามแพ็กเกจ</h6>
+                        <small class="text-secondary">สิทธิ์ปัจจุบันของระดับ {{ usage.tier_name_th }}</small>
+                    </div>
+                    {% if limits.get('allow_live_trading') %}
+                    <span class="ios-pill ios-badge-low small fw-semibold" style="font-size: 0.72rem;">Live Trading เปิดใช้งาน</span>
+                    {% else %}
+                    <span class="ios-pill ios-badge-medium small fw-semibold" style="font-size: 0.72rem;">Paper Mode เท่านั้น</span>
+                    {% endif %}
+                </div>
+
+                {% set quota_rows = [
+                    ('บอทเทรดเงินจริง (Live Bots)', usage.live_bots_used, limits.get('max_live_bots', 0), usage.live_bots_pct),
+                    ('บอทพอร์ตจำลอง (Paper Bots)', usage.paper_bots_used, limits.get('max_paper_bots', 0), usage.paper_bots_pct),
+                    ('SmartTrade ที่เปิดอยู่', usage.smart_trades_used, limits.get('max_smart_trades', 0), usage.smart_trades_pct),
+                    ('กระเป๋าแยกบอท (Bot Vaults)', usage.bot_vaults_used, limits.get('max_bot_vaults', 0), usage.bot_vaults_pct),
+                ] %}
+
+                <div class="d-flex flex-column gap-3">
+                    {% for label, used, limit_val, pct in quota_rows %}
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center small mb-1 gap-2">
+                            <span class="fw-medium">{{ label }}</span>
+                            <span class="tabular-nums fw-semibold {{ 'text-danger' if (limit_val > 0 and limit_val < 999 and used >= limit_val) else 'text-secondary' }}">
+                                {% if limit_val >= 999 %}
+                                    {{ used }} / ไม่จำกัด
+                                {% else %}
+                                    {{ used }} / {{ limit_val }}
+                                {% endif %}
+                            </span>
+                        </div>
+                        <div class="progress" style="height: 6px; border-radius: 999px; background: var(--surface-subtle, rgba(148,163,184,0.18));">
+                            {% set bar_cls = 'bg-danger' if pct >= 100 else ('bg-warning' if pct >= 80 else 'bg-primary') %}
+                            <div class="progress-bar {{ bar_cls }}" role="progressbar"
+                                 style="width: {{ pct }}%; border-radius: 999px;"
+                                 aria-valuenow="{{ pct }}" aria-valuemin="0" aria-valuemax="100"></div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PromptPay Credit Top-Up Packs -->
+    <section id="creditPacksSection" class="mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="fas fa-coins text-primary me-2"></i>เติมเครดิตผ่าน PromptPay QR</h6>
+                <small class="text-secondary">เครดิตไม่มีวันหมดอายุ เติมแล้วเข้าบัญชีอัตโนมัติทันทีหลังยืนยันชำระเงิน</small>
+            </div>
+        </div>
+
+        <div class="row g-3">
+            {% for pack in packs_list %}
+            <div class="col-12 col-md-4">
+                <div class="ios-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between {{ 'pricing-card-featured' if pack.popular else '' }}">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                            <span class="fw-bold">{{ pack.name_th }}</span>
+                            {% if pack.popular %}
+                            <span class="ios-pill bg-primary text-white" style="font-size: 0.7rem;">ยอดนิยม</span>
+                            {% else %}
+                            <span class="ios-pill ios-badge-low" style="font-size: 0.7rem;">PromptPay</span>
+                            {% endif %}
+                        </div>
+
+                        <div class="d-flex align-items-baseline gap-2 my-3">
+                            <span class="fs-2 fw-bold tabular-nums {{ 'text-primary' if pack.popular else '' }}">{{ "{:,}".format(pack.credits) }}</span>
+                            <span class="text-secondary fw-semibold">Cr</span>
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center py-2 px-3 rounded-3 mb-3" style="background: var(--surface-subtle, rgba(148,163,184,0.08));">
+                            <span class="small text-secondary">ราคาสุทธิ</span>
+                            <span class="fw-bold tabular-nums fs-5">฿{{ "{:,.0f}".format(pack.price_thb) }}</span>
+                        </div>
+
+                        <div class="small text-secondary mb-3">
+                            <i class="fas fa-check text-success me-1"></i>{{ pack.bonus_label }}
+                        </div>
+                    </div>
+
+                    <button type="button"
+                            class="{{ 'ios-btn-primary' if pack.popular else 'ios-btn-secondary' }} w-100 py-2 fw-semibold"
+                            onclick="startCreditCheckout('{{ pack.code }}')">
+                        <i class="fas fa-qrcode me-2"></i>เติม {{ "{:,}".format(pack.credits) }} Cr (฿{{ "{:,.0f}".format(pack.price_thb) }})
+                    </button>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <!-- Credit Usage Rates & Ways to Earn -->
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="fas fa-sliders text-primary me-2"></i>อัตราการใช้เครดิตและวิธีรับเครดิตฟรี</h6>
+                <small class="text-secondary">บอทกลยุทธ์พื้นฐาน (DCA, Grid, RSI, Rebalance) ใช้งานฟรีไม่หักเครดิต</small>
+            </div>
+        </div>
+        <div class="row g-3">
+            <div class="col-12 col-md-4">
+                <div class="p-3 rounded-3 h-100" style="border: 1px solid var(--border-subtle, rgba(148,163,184,0.18));">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small fw-semibold"><i class="fas fa-wand-magic-sparkles text-primary me-1"></i>AI Market Analyze</span>
+                        <span class="ios-pill bg-primary-subtle text-primary fw-bold tabular-nums">{{ costs.get('ai_analyze', 2) }} Cr</span>
+                    </div>
+                    <div class="small text-secondary">วิเคราะห์กราฟสด แนวรับ-แนวต้าน และแผนเทรดด้วย Groq LLM</div>
+                </div>
+            </div>
+            <div class="col-12 col-md-4">
+                <div class="p-3 rounded-3 h-100" style="border: 1px solid var(--border-subtle, rgba(148,163,184,0.18));">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small fw-semibold"><i class="fas fa-robot text-primary me-1"></i>AI Agent Chatbot</span>
+                        <span class="ios-pill bg-primary-subtle text-primary fw-bold tabular-nums">{{ costs.get('agent_chat', 1) }} Cr</span>
+                    </div>
+                    <div class="small text-secondary">ถาม-ตอบและสั่งงานบอทผ่านแชทผู้ช่วย AI บนเว็บและ LINE OA</div>
+                </div>
+            </div>
+            <div class="col-12 col-md-4">
+                <div class="p-3 rounded-3 h-100" style="border: 1px solid var(--border-subtle, rgba(148,163,184,0.18));">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="small fw-semibold"><i class="fas fa-brain text-primary me-1"></i>LLM AI Auto-Trade</span>
+                        <span class="ios-pill bg-primary-subtle text-primary fw-bold tabular-nums">{{ costs.get('llm_bot', 1) }} Cr</span>
+                    </div>
+                    <div class="small text-secondary">หักเฉพาะรอบที่บอทกลยุทธ์ LLM AI เรียกโมเดลตัดสินใจซื้อ-ขาย</div>
+                </div>
+            </div>
+        </div>
+        <div class="mt-3 pt-3 border-top d-flex flex-wrap gap-3 small text-secondary">
+            <span><i class="fas fa-gift text-success me-1"></i>สมัครใหม่ฟรี <strong>+100 Cr</strong></span>
+            <span><i class="fas fa-user-plus text-success me-1"></i>ชวนเพื่อนรับ <strong>+50 Cr</strong> ทั้งคู่</span>
+            <span><i class="fas fa-bolt text-primary me-1"></i>Pro รับฟรี <strong>+300 Cr/เดือน</strong></span>
+            <span><i class="fas fa-crown text-primary me-1"></i>Lifetime รับฟรี <strong>+500 Cr/เดือน</strong></span>
+        </div>
+    </section>
+
+    <!-- Credit Transaction Ledger -->
+    <section class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-0"><i class="fas fa-receipt text-primary me-2"></i>ประวัติรายการเครดิต (Credit Ledger)</h6>
+                <small class="text-secondary">แสดงรายการล่าสุด 50 รายการ พร้อมยอดคงเหลือหลังทำรายการ</small>
+            </div>
+        </div>
+
+        {% if transactions %}
+        <div class="table-responsive" style="max-height: 460px; overflow-y: auto;">
+            <table class="table table-hover align-middle mb-0 ios-table small">
+                <thead style="position: sticky; top: 0; z-index: 2; background: var(--card-bg, var(--bs-body-bg));">
+                    <tr class="text-secondary">
+                        <th scope="col">วันที่ / เวลา</th>
+                        <th scope="col">ประเภท</th>
+                        <th scope="col">รายละเอียด</th>
+                        <th scope="col" class="text-end">จำนวน</th>
+                        <th scope="col" class="text-end">คงเหลือ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% set tx_labels = {
+                        'SIGNUP_BONUS': ('โบนัสสมัครใหม่', 'ios-badge-low'),
+                        'REFERRAL_BONUS': ('โบนัสชวนเพื่อน', 'ios-badge-low'),
+                        'TOPUP_PACK': ('เติมเครดิต', 'bg-primary-subtle text-primary'),
+                        'MONTHLY_GRANT': ('เครดิตประจำเดือน', 'ios-badge-low'),
+                        'ADMIN_ADJUST': ('ปรับยอดโดยแอดมิน', 'ios-badge-medium'),
+                        'AI_ANALYZE': ('AI Analyze', 'ios-badge-medium'),
+                        'AGENT_CHAT': ('AI Agent Chat', 'ios-badge-medium'),
+                        'LLM_BOT': ('LLM AI Bot', 'ios-badge-medium'),
+                    } %}
+                    {% for tx in transactions %}
+                    {% set badge_info = tx_labels.get(tx.tx_type, (tx.tx_type, 'ios-badge-medium')) %}
+                    <tr>
+                        <td class="text-secondary tabular-nums text-nowrap">{{ tx.created_at|bkk_time('%d %b %Y %H:%M') }}</td>
+                        <td class="text-nowrap">
+                            <span class="ios-pill {{ badge_info[1] }} fw-semibold" style="font-size: 0.72rem;">{{ badge_info[0] }}</span>
+                        </td>
+                        <td>
+                            <div class="fw-medium">{{ tx.description or tx.tx_type }}</div>
+                            {% if tx.ref_id %}
+                            <div class="text-secondary font-monospace" style="font-size: 0.7rem;">{{ tx.ref_id }}</div>
+                            {% endif %}
+                        </td>
+                        <td class="text-end fw-bold tabular-nums text-nowrap {{ 'text-success' if tx.amount > 0 else 'text-danger' }}">
+                            {{ '+' if tx.amount > 0 else '' }}{{ "{:,}".format(tx.amount) }} Cr
+                        </td>
+                        <td class="text-end fw-semibold tabular-nums text-nowrap">
+                            {{ "{:,}".format(tx.balance_after) }} Cr
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="text-center py-5 text-secondary">
+            <i class="fas fa-receipt fs-3 mb-2 opacity-50"></i>
+            <div class="fw-semibold mb-1">ยังไม่มีรายการเคลื่อนไหวเครดิต</div>
+            <div class="small">เมื่อคุณใช้งานฟีเจอร์ AI หรือเติมเครดิต ประวัติจะแสดงที่นี่อัตโนมัติ</div>
+        </div>
+        {% endif %}
+    </section>
+
+    <input type="hidden" id="creditsCsrfToken" value="{{ csrf_token() }}">
+</div>
+
+<!-- PromptPay Credit Top-Up Checkout Modal -->
+<div class="modal fade" id="creditCheckoutModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content ios-card border-0 shadow-lg" style="border-radius: 24px;">
+            <div class="modal-header border-0 pb-0 pt-4 px-4">
+                <h5 class="modal-title fw-bold"><i class="fas fa-qrcode text-primary me-2"></i>เติมเครดิตผ่าน PromptPay</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4 text-center">
+                <div class="d-flex justify-content-between align-items-center ios-list-group p-3 mb-3 text-start">
+                    <div>
+                        <div class="small text-secondary">แพ็กเครดิต</div>
+                        <div class="fw-bold" id="crPlanName">Trader Pack</div>
+                    </div>
+                    <div class="text-end">
+                        <div class="small text-secondary">ยอดชำระ</div>
+                        <div class="fs-5 fw-bold text-primary tabular-nums" id="crAmount">฿299</div>
+                    </div>
+                </div>
+
+                <div class="qr-box mx-auto mb-3 d-flex flex-column align-items-center justify-content-center p-3 rounded-4" style="max-width: 240px;">
+                    <div id="creditPromptpayQrBox" class="d-flex align-items-center justify-content-center" style="min-width: 200px; min-height: 200px;"></div>
+                    <div id="creditQrFallbackText" class="small font-monospace mt-2 d-none" style="word-break: break-all; font-size: 0.65rem; color: #0F172A;"></div>
+                </div>
+
+                <div class="small text-secondary mb-3">
+                    รหัสอ้างอิง: <span class="font-monospace fw-bold text-body" id="crOrderRef">-</span>
+                    <div class="mt-1">สแกน PromptPay QR ด้วยแอปธนาคารใดก็ได้ เครดิตจะเข้าบัญชีอัตโนมัติทันที</div>
+                </div>
+
+                {% if current_user.is_authenticated and current_user.is_admin %}
+                <form id="creditSandboxPayForm" method="POST" class="mb-3">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="ios-btn-primary w-100 py-2 fw-bold">
+                        <i class="fas fa-bolt me-2"></i>ทดสอบเติมเครดิตสำเร็จ (Sandbox)
+                    </button>
+                </form>
+                {% endif %}
+
+                <form id="creditSlipSubmitForm" method="POST" class="d-flex gap-2">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="text" name="slip_ref" class="form-control ios-input small" placeholder="เลขที่สลิป / Ref ธนาคาร (กรณีแจ้งโอน)" required>
+                    <button type="submit" class="ios-btn-secondary px-3 text-nowrap small fw-semibold">แจ้งสลิป</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+    async function startCreditCheckout(packCode) {
+        const csrf = document.getElementById('creditsCsrfToken')?.value || '';
+        try {
+            const res = await fetch("{{ url_for('main.pricing_checkout') }}", {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrf
+                },
+                body: JSON.stringify({ plan_code: packCode, csrf_token: csrf })
+            });
+            const data = await res.json();
+            if (!data.ok) {
+                if (window.IOSUI && window.IOSUI.toast) {
+                    window.IOSUI.toast(data.error || 'ไม่สามารถสร้างคำสั่งเติมเครดิตได้', 'danger');
+                }
+                return;
+            }
+
+            document.getElementById('crPlanName').textContent = data.plan_name || packCode;
+            document.getElementById('crAmount').textContent = '฿' + Number(data.amount_thb).toLocaleString('en-US');
+            document.getElementById('crOrderRef').textContent = data.order_ref;
+            const sbForm = document.getElementById('creditSandboxPayForm');
+            if (sbForm) sbForm.action = `/pricing/sandbox-pay/${encodeURIComponent(data.order_ref)}`;
+            document.getElementById('creditSlipSubmitForm').action = `/pricing/submit-slip/${encodeURIComponent(data.order_ref)}`;
+
+            const qrBox = document.getElementById('creditPromptpayQrBox');
+            const fallback = document.getElementById('creditQrFallbackText');
+            qrBox.innerHTML = '';
+            if (typeof QRCode !== 'undefined') {
+                fallback.classList.add('d-none');
+                new QRCode(qrBox, {
+                    text: data.qr_payload,
+                    width: 200,
+                    height: 200,
+                    colorDark: '#111827',
+                    colorLight: '#ffffff',
+                    correctLevel: QRCode.CorrectLevel ? QRCode.CorrectLevel.M : 0
+                });
+            } else {
+                fallback.textContent = data.qr_payload;
+                fallback.classList.remove('d-none');
+            }
+
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('creditCheckoutModal')).show();
+        } catch (err) {
+            if (window.IOSUI && window.IOSUI.toast) {
+                window.IOSUI.toast('เกิดข้อผิดพลาดการเชื่อมต่อ: ' + err.message, 'danger');
+            }
+        }
+    }
+</script>
+{% endblock %}

@@ -13,8 +13,9 @@ from flask_login import current_user, login_required, login_user, logout_user
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app import db
+from app.entitlements import grant_credits
 from app.mailer import is_gmail_configured, send_password_reset_email, send_verification_email
-from app.models import User, log_audit_event
+from app.models import CreditTransaction, User, log_audit_event
 
 bp = Blueprint('auth', __name__)
 
@@ -251,11 +252,24 @@ def register():
             paper_holdings_json='{}',
             referral_code=f'KB{secrets.token_hex(4).upper()}',
             referred_by_id=referrer.id if referrer else None,
+            credit_balance=100,
             created_at=now,
         )
         user.set_password(password)
         db.session.add(user)
         db.session.flush()
+
+        db.session.add(
+            CreditTransaction(
+                user_id=user.id,
+                tx_type='SIGNUP_BONUS',
+                amount=100,
+                balance_after=100,
+                ref_id=f'SIGNUP-{user.id}',
+                description='โบนัสเครดิตต้อนรับสมาชิกใหม่ (+100 Cr)',
+                created_at=now,
+            )
+        )
 
         if referrer is not None and not referrer.is_admin and (referrer.plan or '').upper() != 'LIFETIME':
             base_dt = referrer.plan_expires_at if (referrer.plan_expires_at and referrer.plan_expires_at > now) else now
@@ -265,6 +279,21 @@ def register():
         _issue_email_verification(user, send_now=gmail_ready)
 
         db.session.commit()
+        if referrer is not None:
+            grant_credits(
+                referrer.id,
+                50,
+                'REFERRAL_BONUS',
+                description=f'โบนัสชวนเพื่อน ({user.username}) +50 Cr',
+                ref_id=f'REF-{user.id}',
+            )
+            grant_credits(
+                user.id,
+                50,
+                'REFERRAL_BONUS',
+                description=f'โบนัสสมัครผ่านรหัสแนะนำของ {referrer.username} +50 Cr',
+                ref_id=f'REF-BY-{referrer.id}',
+            )
         _register_limiter.record(ip_key)
         log_audit_event(user.id, 'REGISTER', f'email={email} ref={ref_input or "-"}', _client_ip())
 

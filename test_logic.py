@@ -2632,5 +2632,181 @@ class TestStandardRegistrationAndGmailVerification(unittest.TestCase):
             self.assertTrue(u_b.email_verified)
 
 
+class TestCreditSystemEntitlementsAndHighScale(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            admin = User(
+                username='credit_admin',
+                email='cadmin@example.com',
+                email_verified=True,
+                is_admin=True,
+                is_active_account=True,
+                plan='LIFETIME',
+                credit_balance=500,
+            )
+            admin.set_password('AdminPass123!')
+            free_u = User(
+                username='credit_free',
+                email='cfree@example.com',
+                email_verified=True,
+                is_admin=False,
+                is_active_account=True,
+                plan='FREE',
+                plan_expires_at=datetime.utcnow() - timedelta(days=1),
+                credit_balance=2,
+            )
+            free_u.set_password('FreePass123!')
+            db.session.add_all([admin, free_u])
+            db.session.commit()
+            self.admin_id = admin.id
+            self.free_id = free_u.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _post_with_csrf(self, client, url, data, is_json=False):
+        with client.session_transaction() as sess:
+            sess['_csrf_token'] = 'csrf-credit-123'
+        if is_json:
+            return client.post(
+                url,
+                json=data,
+                headers={'X-CSRFToken': 'csrf-credit-123'},
+                follow_redirects=False,
+            )
+        payload = dict(data)
+        payload['csrf_token'] = 'csrf-credit-123'
+        return client.post(url, data=payload, follow_redirects=False)
+
+    def test_atomic_credit_deduction_402_and_ledger(self):
+        from app.entitlements import consume_credits, grant_credits
+        from app.models import CreditTransaction
+
+        with self.app.app_context():
+            # Starts with 2 credits -> consume 2 succeeds -> balance 0
+            ok, bal, err = consume_credits(self.free_id, 2, 'AI_ANALYZE', description='BTC analysis')
+            self.assertTrue(ok)
+            self.assertEqual(bal, 0)
+            self.assertEqual(err, '')
+
+            # Consuming 1 more fails atomically with balance still 0
+            ok2, bal2, err2 = consume_credits(self.free_id, 1, 'AGENT_CHAT', description='Chat')
+            self.assertFalse(ok2)
+            self.assertEqual(bal2, 0)
+            self.assertTrue(bool(err2))
+
+            # Ledger recorded exactly 1 debit row
+            txs = CreditTransaction.query.filter_by(user_id=self.free_id).all()
+            self.assertEqual(len(txs), 1)
+            self.assertEqual(txs[0].amount, -2)
+            self.assertEqual(txs[0].balance_after, 0)
+
+        # Web /api/chat/send returns HTTP 402 when credit_balance == 0
+        c = self.app.test_client()
+        with c.session_transaction() as sess:
+            sess['_user_id'] = str(self.free_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+        r_402 = self._post_with_csrf(c, '/api/chat/send', {'message': 'สวัสดี'}, is_json=True)
+        self.assertEqual(r_402.status_code, 402)
+        self.assertFalse(r_402.get_json()['ok'])
+
+        # Grant +10 credits -> succeeds
+        with self.app.app_context():
+            ok_g, bal_g = grant_credits(self.free_id, 10, 'ADMIN_GRANT', description='Bonus')
+            self.assertTrue(ok_g)
+            self.assertEqual(bal_g, 10)
+
+    def test_credit_pack_activation_tier_quotas_and_admin_adjust(self):
+        from app.entitlements import can_create_bot, can_create_smart_trade, get_user_tier_usage
+        from app.models import SmartTrade
+        from app.payments import activate_order_payment, create_payment_order
+
+        with self.app.app_context():
+            u = db.session.get(User, self.free_id)
+            # FREE tier: 0 live bots allowed, max 3 paper bots, max 2 smart trades
+            ok_live, _ = can_create_bot(u, is_paper=False)
+            self.assertFalse(ok_live)
+            ok_paper, _ = can_create_bot(u, is_paper=True)
+            self.assertTrue(ok_paper)
+
+            # Create 2 active smart trades -> 3rd blocked by FREE quota (limit=2)
+            for idx in range(2):
+                db.session.add(SmartTrade(
+                    user_id=u.id,
+                    symbol='BTC_THB',
+                    is_paper=True,
+                    status='ACTIVE',
+                    entry_type='MARKET',
+                    amount_thb=1000.0,
+                    entry_price=1000000.0,
+                ))
+            db.session.commit()
+            ok_st, _ = can_create_smart_trade(u)
+            self.assertFalse(ok_st)
+
+            usage = get_user_tier_usage(u)
+            self.assertEqual(usage['tier'], 'FREE')
+            self.assertEqual(usage['smart_trades_used'], 2)
+
+            # Credit pack purchase + activation grants +900 credits WITHOUT overwriting plan!
+            order = create_payment_order(u, 'CREDIT_TRADER')
+            self.assertEqual(order.plan_code, 'CREDIT_TRADER')
+            self.assertEqual(order.amount_thb, 299.0)
+            activate_order_payment(order, raw_payload='test_pack')
+            u = db.session.get(User, self.free_id)
+            self.assertEqual(u.plan, 'FREE')
+            self.assertEqual(u.credit_balance, 902)
+
+        # Admin credit adjustment endpoint (+50)
+        ac = self.app.test_client()
+        with ac.session_transaction() as sess:
+            sess['_user_id'] = str(self.admin_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+        r_adj = self._post_with_csrf(ac, f'/admin/users/{self.free_id}/credits', {
+            'amount': '50',
+            'reason': 'QA bonus',
+        })
+        self.assertEqual(r_adj.status_code, 302)
+        with self.app.app_context():
+            u = db.session.get(User, self.free_id)
+            self.assertEqual(u.credit_balance, 952)
+
+    def test_ohlc_45s_shared_cache_and_scheduler_cycle(self):
+        from app.bitkub_client import BitkubClient, _CACHE
+
+        _CACHE.clear()
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {'s': 'ok', 'c': [100.0, 101.0, 102.0]}
+
+        c1 = BitkubClient('', '')
+        c2 = BitkubClient('', '')
+        with patch('app.bitkub_client._SHARED_SESSION.get', return_value=mock_resp) as m_get:
+            d1 = c1.get_history_ohlc('THB_BTC', '60', 1700000000, 1700003600)
+            d2 = c2.get_history_ohlc('THB_BTC', '60', 1700000010, 1700003610)
+            self.assertEqual(d1.get('s'), 'ok')
+            self.assertEqual(d2.get('s'), 'ok')
+            # Second call hit shared 45s TTL cache -> only 1 HTTP request!
+            self.assertEqual(m_get.call_count, 1)
+
+        # Scheduler cycle runs cleanly across grouped users
+        with self.app.app_context():
+            s1 = TradeSettings(user_id=self.admin_id, symbol='BTC_THB', strategy_type='DCA', paper_mode=True, is_active=True)
+            s2 = TradeSettings(user_id=self.free_id, symbol='ETH_THB', strategy_type='DCA', paper_mode=True, is_active=True)
+            db.session.add_all([s1, s2])
+            db.session.commit()
+
+        dispatched = []
+        with patch('app.scheduler.dispatch_strategy', side_effect=lambda s: dispatched.append((s.user_id, s.symbol))):
+            ran = run_strategy_cycle(self.app)
+        self.assertTrue(ran)
+        self.assertEqual(len(dispatched), 2)
+
+
 if __name__ == '__main__':
     unittest.main()

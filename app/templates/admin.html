@@ -76,6 +76,7 @@
                         <th scope="col">แพ็กเกจ</th>
                         <th scope="col" class="d-none d-md-table-cell">วันหมดอายุ</th>
                         <th scope="col" class="text-center d-none d-sm-table-cell">บอท</th>
+                        <th scope="col" class="text-end">เครดิต</th>
                         <th scope="col" class="text-end d-none d-md-table-cell">พอร์ตจำลอง</th>
                         <th scope="col">สถานะ</th>
                         <th scope="col" class="text-end">จัดการ</th>
@@ -105,6 +106,7 @@
                             {% endif %}
                         </td>
                         <td class="text-center tabular-nums d-none d-sm-table-cell">{{ bot_counts.get(u.id, 0) }}</td>
+                        <td class="text-end tabular-nums small fw-semibold">{{ "{:,}".format(u.credit_balance if u.credit_balance is defined and u.credit_balance is not none else 0) }} Cr</td>
                         <td class="text-end tabular-nums small d-none d-md-table-cell">฿{{ "{:,.0f}".format(u.paper_thb or 0) }}</td>
                         <td>
                             <span class="ios-pill {{ 'ios-badge-low' if u.is_active_account else 'ios-badge-high' }}">
@@ -129,6 +131,12 @@
                                     <input type="hidden" name="action" value="extend_days">
                                     <input type="hidden" name="days" value="30">
                                     <button type="submit" class="btn btn-outline-success btn-sm py-0 px-2" style="font-size: 0.72rem;" title="ต่ออายุ +30 วัน">+30d</button>
+                                </form>
+                                <form method="POST" action="{{ url_for('admin.adjust_user_credits', user_id=u.id) }}" class="d-inline-flex gap-1 m-0 align-items-center">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="number" name="amount" class="form-control form-control-sm py-0 px-1 tabular-nums" style="width:62px;font-size:0.72rem;" placeholder="+/- Cr" required>
+                                    <input type="hidden" name="reason" value="Admin quick adjust">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size:0.72rem;" title="เพิ่มหรือหักเครดิต">±Cr</button>
                                 </form>
                                 <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
