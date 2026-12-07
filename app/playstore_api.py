@@ -49,8 +49,8 @@ def get_playstore_config() -> dict:
     raw_sa = (get_platform_setting('playstore_service_account_json', '') or '').strip()
     pkg = (get_platform_setting('playstore_package_name', DEFAULT_PACKAGE_NAME) or DEFAULT_PACKAGE_NAME).strip()
     track = (get_platform_setting('playstore_default_track', 'internal') or 'internal').strip().lower()
-    latest_ver_name = (get_platform_setting('app_latest_version_name', '1.0.0') or '1.0.0').strip()
-    latest_ver_code = int(get_platform_setting('app_latest_version_code', '2') or 2)
+    latest_ver_name = (get_platform_setting('app_latest_version_name', '1.0.1') or '1.0.1').strip()
+    latest_ver_code = int(get_platform_setting('app_latest_version_code', '3') or 3)
     min_ver_code = int(get_platform_setting('app_min_version_code', '1') or 1)
     release_notes = (get_platform_setting('app_latest_release_notes', '') or '').strip()
     opt_in_url = (

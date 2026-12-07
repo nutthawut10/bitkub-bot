@@ -6,11 +6,11 @@
 
 **Production-Grade Multi-User Crypto Trading Bot, SmartTrade Terminal, Dedicated Bot Vaults, Agentic AI Assistant & Social Community for Bitkub THB Spot**
 
-[![Live Production](https://img.shields.io/badge/Live-dca.que--home.com-1652F0?style=flat-square&logo=googlechrome&logoColor=white)](https://dca.que-home.com)
+[![Live Production](https://img.shields.io/badge/Live-saving.nutthawut.dev-1652F0?style=flat-square&logo=googlechrome&logoColor=white)](https://saving.nutthawut.dev)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/Flask-Waitress%20WSGI-0F172A?style=flat-square&logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
 [![Bitkub API](https://img.shields.io/badge/Bitkub%20API-v3%20%2F%20v4-15803D?style=flat-square)](https://github.com/bitkub/bitkub-official-api-docs)
-[![LINE OA](https://img.shields.io/badge/LINE%20OA-@091icunf-06C755?style=flat-square&logo=line&logoColor=white)](https://dca.que-home.com/octobot)
+[![LINE OA](https://img.shields.io/badge/LINE%20OA-@091icunf-06C755?style=flat-square&logo=line&logoColor=white)](https://saving.nutthawut.dev/octobot)
 [![Unit Tests](https://img.shields.io/badge/Tests-74%20Passed-15803D?style=flat-square)](test_logic.py)
 
 [English](#-english) • [ภาษาไทย](#-ภาษาไทย) • [Screenshots](#-screenshots--visual-showcase) • [Architecture](#-system-architecture) • [Quick Start](#-quick-start--deployment)
@@ -184,7 +184,7 @@ OPEN_BROWSER=0
 # Production WSGI server (Waitress + Background Scheduler)
 python run.py
 ```
-Access the app at `http://127.0.0.1:4500` (or behind Nginx HTTPS at `https://dca.que-home.com`).
+Access the app at `http://127.0.0.1:4500` (or behind Nginx HTTPS at `https://saving.nutthawut.dev`).
 
 ### 4. Run Full Unit Test Suite (74 Tests)
 ```bash
@@ -202,5 +202,5 @@ python -m unittest test_logic.py -v
 ---
 
 <div align="center">
-  <sub>Built for Bitkub THB Spot traders • Live at <a href="https://dca.que-home.com">dca.que-home.com</a> • LINE OA <code>@091icunf</code></sub>
+  <sub>Built for Bitkub THB Spot traders • Live at <a href="https://saving.nutthawut.dev">saving.nutthawut.dev</a> • LINE OA <code>@091icunf</code></sub>
 </div>

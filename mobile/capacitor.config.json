@@ -3,9 +3,10 @@
   "appName": "Bitkub Bot",
   "webDir": "www",
   "server": {
-    "url": "https://dca.que-home.com",
+    "url": "https://saving.nutthawut.dev",
     "cleartext": false,
     "allowNavigation": [
+      "saving.nutthawut.dev",
       "dca.que-home.com"
     ]
   },

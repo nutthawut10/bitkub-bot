@@ -520,7 +520,7 @@
                         </div>
 
                         {% set ref_code = (current_user.referral_code if current_user.referral_code is defined and current_user.referral_code else current_user.username) %}
-                        {% set ref_url = 'https://dca.que-home.com/register?ref=' ~ ref_code %}
+                        {% set ref_url = 'https://saving.nutthawut.dev/register?ref=' ~ ref_code %}
                         <div class="mb-2">
                             <label for="referralLinkInput" class="form-label small fw-semibold text-secondary mb-1">ลิงก์แนะนำเพื่อนส่วนตัวของคุณ</label>
                             <div class="input-group">

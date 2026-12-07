@@ -58,7 +58,7 @@ LINE_RICHMENU_URL = 'https://api.line.me/v2/bot/richmenu'
 LINE_RICHMENU_DATA_URL = 'https://api-data.line.me/v2/bot/richmenu'
 LINE_RICHMENU_DEFAULT_URL = 'https://api.line.me/v2/bot/user/all/richmenu'
 LINE_API_TIMEOUT = 12
-WEB_BASE_URL = 'https://dca.que-home.com'
+WEB_BASE_URL = 'https://saving.nutthawut.dev'
 WEBHOOK_PUBLIC_URL = f'{WEB_BASE_URL}/api/line/webhook'
 
 BKK_TZ = timezone(timedelta(hours=7))
@@ -1903,7 +1903,7 @@ def generate_rich_menu_png() -> bytes:
         (1667, 0, 2500, 843, '#FFFFFF', '#6366F1', 'Morning Briefing', 'เหรียญเด่น AI'),
         (0, 843, 833, 1686, '#FFFFFF', '#F59E0B', 'AI Signal', 'วิเคราะห์ BTC'),
         (833, 843, 1667, 1686, '#FFFFFF', '#0EA5E9', 'Sim Studio', 'พอร์ตจำลอง'),
-        (1667, 843, 2500, 1686, '#007AFF', '#FFFFFF', 'dca.que-home.com', 'เปิดแดชบอร์ด'),
+        (1667, 843, 2500, 1686, '#007AFF', '#FFFFFF', 'saving.nutthawut.dev', 'เปิดแดชบอร์ด'),
     ]
 
     f_title = _load_rich_menu_font(76, bold=True)
