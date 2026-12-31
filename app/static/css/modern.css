@@ -1112,7 +1112,7 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
         left: 50% !important;
         right: auto !important;
         width: min(520px, calc(100% - 32px)) !important;
-        transform: translateX(-50%);
+        transform: translateX(-50%) !important;
     }
     .ios-mobile-header {
         padding-left: 1.25rem;
@@ -3491,8 +3491,6 @@ html, body {
 
     /* Upgraded Floating Liquid Glass Bottom Tab Bar */
     .ios-tab-bar {
-        left: 10px !important;
-        right: 10px !important;
         bottom: max(10px, env(safe-area-inset-bottom, 10px)) !important;
         height: 62px !important;
         padding: 5px !important;
@@ -3502,6 +3500,15 @@ html, body {
         -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
         border: 1px solid var(--ios-glass-border) !important;
         box-shadow: 0 12px 32px -6px rgba(15, 23, 42, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+    }
+
+    @media (max-width: 767.98px) {
+        .ios-tab-bar {
+            left: 10px !important;
+            right: 10px !important;
+            width: auto !important;
+            transform: none !important;
+        }
     }
 
     .ios-tab-item {
@@ -3515,7 +3522,7 @@ html, body {
     }
 
     .main-content-wrapper {
-        padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px) + 2.75rem) !important;
+        padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px) + 5.25rem) !important;
     }
 }
 
@@ -5164,4 +5171,137 @@ body.picker-sheet-lock { overflow: hidden; }
     background: rgba(8, 16, 30, 0.46);
     backdrop-filter: blur(2px);
     -webkit-backdrop-filter: blur(2px);
+}
+
+.ios-tab-scrim {
+    display: none;
+}
+
+@media (max-width: 991.98px) {
+    .ios-tab-scrim {
+        display: block;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px) + 28px);
+        pointer-events: none;
+        z-index: 1040;
+        background: linear-gradient(to top, var(--ios-bg) 18%, rgba(243, 247, 252, 0));
+    }
+
+    [data-bs-theme="dark"] .ios-tab-scrim {
+        background: linear-gradient(to top, var(--ios-bg) 18%, rgba(10, 18, 32, 0));
+    }
+}
+
+.social-composer-modern {
+    padding: 1rem 1.05rem 0.95rem;
+    border-radius: 22px;
+}
+
+.social-composer-modern .composer-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+
+.social-composer-modern .composer-main {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.social-composer-modern .composer-author {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--ios-text);
+    margin-bottom: 0.2rem;
+}
+
+.social-composer-modern .social-composer-input {
+    border: 0;
+    background: transparent;
+    padding: 0.15rem 0 0.35rem;
+    min-height: 72px;
+    resize: none;
+    box-shadow: none;
+    border-radius: 0;
+}
+
+.social-composer-modern .social-composer-input:focus {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.social-composer-modern .composer-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    margin-top: 0.7rem;
+}
+
+.social-composer-modern .composer-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 0.8rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--ios-separator);
+}
+
+.social-composer-modern .composer-footer-left {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+.social-composer-modern .composer-attach-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 38px;
+    padding: 0.35rem 0.8rem;
+    border-radius: 999px;
+    border: 1px solid var(--ios-separator);
+    background: var(--ios-glass-bg-subtle);
+    color: var(--ios-text);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.social-composer-modern .composer-count {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--ios-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.social-composer-modern .composer-submit-btn {
+    min-height: 40px;
+    padding: 0.45rem 1.05rem;
+    border-radius: 999px;
+}
+
+.social-composer-modern .sentiment-group {
+    background: var(--ios-glass-bg-subtle);
+}
+
+@media (max-width: 575.98px) {
+    .social-composer-modern {
+        padding: 0.9rem;
+        border-radius: 18px;
+    }
+
+    .social-composer-modern .composer-footer {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .social-composer-modern .composer-submit-btn {
+        width: 100%;
+    }
 }

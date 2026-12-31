@@ -177,7 +177,10 @@
             </a>
         </div>
         <div class="row g-2">
-            {% for card in wallet_summary.wallet_cards[:4] %}
+            {% set dash_wallet_cards = wallet_summary.wallet_cards | sort(attribute='vault_equity', reverse=True) %}
+            {% set funded_wallet_cards = dash_wallet_cards | selectattr('vault_equity', 'gt', 0) | list %}
+            {% set shown_wallet_cards = funded_wallet_cards if funded_wallet_cards else dash_wallet_cards[:4] %}
+            {% for card in shown_wallet_cards[:6] %}
             {% set w = card.wallet %}
             <div class="col-6 col-md-3">
                 <a href="{{ url_for('main.wallets_page') }}" class="d-block p-2 px-3 rounded-3 text-decoration-none h-100"

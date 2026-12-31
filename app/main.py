@@ -24,6 +24,85 @@ from app.bitkub_client import BitkubClient
 bp = Blueprint('main', __name__)
 
 
+def _clean_pnl_zero(value, eps=0.005):
+    try:
+        number = float(value or 0.0)
+    except (TypeError, ValueError):
+        number = 0.0
+    return 0.0 if abs(number) < eps else number
+
+
+def is_plausible_portfolio_baseline(baseline, current_balance):
+    """Reject empty or collapsed snapshots that would explode period PnL."""
+    try:
+        base = float(baseline or 0.0)
+        current = float(current_balance or 0.0)
+    except (TypeError, ValueError):
+        return False
+    if base <= 0:
+        return False
+    if current >= 100 and base < max(20.0, current * 0.2):
+        return False
+    return True
+
+
+def should_record_portfolio_snapshot(total_balance, previous_balance=None):
+    """Skip snapshots that look like a failed or partial balance fetch."""
+    try:
+        current = float(total_balance or 0.0)
+    except (TypeError, ValueError):
+        return False
+    if current < 0:
+        return False
+    if previous_balance is None:
+        return True
+    try:
+        previous = float(previous_balance or 0.0)
+    except (TypeError, ValueError):
+        return True
+    if previous >= 100 and current < previous * 0.2:
+        return False
+    return True
+
+
+def compute_portfolio_pnl(current_balance, logs, now, delta_days, is_all_time=False):
+    """Compare live equity with a plausible historical snapshot."""
+    current = float(current_balance or 0.0)
+    rows = []
+    for log in logs or []:
+        stamp = getattr(log, 'timestamp', None)
+        balance = getattr(log, 'total_balance_thb', None)
+        if stamp is None:
+            continue
+        rows.append((stamp, balance))
+    if not rows:
+        return {'change': 0.0, 'percent': 0.0}
+
+    if is_all_time:
+        candidates = rows
+    else:
+        target = now - timedelta(days=delta_days)
+        older = [row for row in rows if row[0] <= target]
+        candidates = list(reversed(older)) if older else rows
+
+    baseline = None
+    baseline_time = None
+    for stamp, balance in candidates:
+        if is_plausible_portfolio_baseline(balance, current):
+            baseline = float(balance)
+            baseline_time = stamp
+            break
+
+    if baseline is None:
+        return {'change': 0.0, 'percent': 0.0}
+    if baseline_time is not None and (now - baseline_time).total_seconds() < 5:
+        return {'change': 0.0, 'percent': 0.0}
+
+    change = _clean_pnl_zero(current - baseline)
+    percent = _clean_pnl_zero((change / baseline) * 100.0)
+    return {'change': change, 'percent': percent}
+
+
 def _compute_asset_version() -> str:
     base_dir = os.path.dirname(os.path.abspath(__file__))
     mtimes = []
@@ -729,7 +808,7 @@ def dashboard():
                     last_log is None
                     or (datetime.utcnow() - last_log.timestamp).total_seconds() > 3600
                 )
-                if should_log and total_balance >= 0:
+                if should_log and should_record_portfolio_snapshot(total_balance, last_log.total_balance_thb if last_log else None):
                     new_log = PortfolioLog(user_id=current_user.id, total_balance_thb=total_balance)
                     db.session.add(new_log)
                     db.session.commit()
@@ -797,43 +876,16 @@ def dashboard():
         bt['best_bot_pnl_thb'] = _clean_zero(bt.get('best_bot_pnl_thb'), eps=0.005)
 
     now = datetime.utcnow()
-
-    def get_pnl_smart(delta_days, is_all_time=False):
-        if is_all_time:
-            base_log = (
-                PortfolioLog.query.filter_by(user_id=current_user.id)
-                .order_by(PortfolioLog.timestamp.asc())
-                .first()
-            )
-        else:
-            target_date = now - timedelta(days=delta_days)
-            base_log = (
-                PortfolioLog.query.filter_by(user_id=current_user.id)
-                .filter(PortfolioLog.timestamp <= target_date)
-                .order_by(PortfolioLog.timestamp.desc())
-                .first()
-            )
-            if not base_log:
-                base_log = (
-                    PortfolioLog.query.filter_by(user_id=current_user.id)
-                    .order_by(PortfolioLog.timestamp.asc())
-                    .first()
-                )
-
-        if base_log and base_log.total_balance_thb and base_log.total_balance_thb > 0:
-            if (now - base_log.timestamp).total_seconds() < 5:
-                return {'change': 0.0, 'percent': 0.0}
-            change = _clean_zero(total_balance - base_log.total_balance_thb, eps=0.005)
-            percent = _clean_zero((change / base_log.total_balance_thb) * 100.0, eps=0.005)
-            return {'change': change, 'percent': percent}
-
-        return {'change': 0.0, 'percent': 0.0}
-
+    pnl_logs = (
+        PortfolioLog.query.filter_by(user_id=current_user.id)
+        .order_by(PortfolioLog.timestamp.asc())
+        .all()
+    )
     pnls = {
-        'day': get_pnl_smart(1),
-        'week': get_pnl_smart(7),
-        'month': get_pnl_smart(30),
-        'year': get_pnl_smart(365, is_all_time=True),
+        'day': compute_portfolio_pnl(total_balance, pnl_logs, now, 1),
+        'week': compute_portfolio_pnl(total_balance, pnl_logs, now, 7),
+        'month': compute_portfolio_pnl(total_balance, pnl_logs, now, 30),
+        'year': compute_portfolio_pnl(total_balance, pnl_logs, now, 365, is_all_time=True),
     }
 
     # Build Portfolio Performance time series for Area Chart

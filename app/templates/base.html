@@ -500,6 +500,7 @@
 
     <!-- Floating 5-tab bar (< 992px, Fold 7 344px safe) -->
     {% if user_can_use_app %}
+    <div class="ios-tab-scrim" aria-hidden="true"></div>
     {% set more_active = endpoint in ['simulation.simulation_page', 'octobot.octobot_hub', 'main.settings'] or req_path.startswith('/smart-trade') or req_path.startswith('/credits') or req_path.startswith('/pricing') or req_path.startswith('/contact') or req_path.startswith('/admin') or req_path == '/profile' or req_path.startswith('/u/') %}
     <nav class="ios-tab-bar ios-tab-bar-5" aria-label="Mobile Tab Bar">
         <a href="{{ url_for('main.dashboard') }}" class="ios-tab-item {% if endpoint == 'main.dashboard' %}active{% endif %}" data-tab="dashboard">

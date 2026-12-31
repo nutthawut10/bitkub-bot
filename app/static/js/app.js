@@ -614,4 +614,28 @@
             lastTouchEnd = now;
         }, { passive: false });
     });
+
+    function bindComposer(textarea) {
+        if (!textarea || textarea.dataset.composerReady === '1') return;
+        textarea.dataset.composerReady = '1';
+        const form = textarea.closest('form');
+        const counter = form ? form.querySelector('[data-composer-count]') : null;
+        const max = parseInt(textarea.getAttribute('maxlength') || '2000', 10);
+
+        function sync() {
+            textarea.style.height = 'auto';
+            textarea.style.height = Math.min(textarea.scrollHeight, 220) + 'px';
+            if (counter) counter.textContent = String(textarea.value.length) + '/' + String(max);
+        }
+
+        textarea.addEventListener('input', sync);
+        if (form) {
+            form.addEventListener('submit', function () {
+                setTimeout(sync, 0);
+            });
+        }
+        sync();
+    }
+
+    document.querySelectorAll('.social-composer-modern .social-composer-input').forEach(bindComposer);
 })();

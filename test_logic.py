@@ -3282,5 +3282,56 @@ class TestAdminApprovalAndFreeReferral(unittest.TestCase):
         self.assertIn('ใช้ติดตามว่าใครสมัครผ่านลิงก์คุณ', html)
 
 
+class TestDashboardPnlAndComposerLayout(unittest.TestCase):
+    def test_collapsed_snapshot_does_not_explode_period_pnl(self):
+        from app.main import compute_portfolio_pnl
+
+        now = datetime(2026, 12, 31, 12, 0, 0)
+        logs = [
+            type('Log', (), {'timestamp': now - timedelta(days=40), 'total_balance_thb': 5900.0})(),
+            type('Log', (), {'timestamp': now - timedelta(days=2), 'total_balance_thb': 2.15})(),
+            type('Log', (), {'timestamp': now - timedelta(hours=2), 'total_balance_thb': 9980.0})(),
+        ]
+        day = compute_portfolio_pnl(9993.73, logs, now, 1)
+        self.assertLess(abs(day['percent']), 100)
+        self.assertAlmostEqual(day['change'], 4093.73, places=2)
+
+        all_time = compute_portfolio_pnl(9993.73, logs, now, 365, is_all_time=True)
+        self.assertAlmostEqual(all_time['percent'], 69.385, places=2)
+
+    def test_snapshot_guard_skips_partial_balance_fetch(self):
+        from app.main import should_record_portfolio_snapshot
+
+        self.assertFalse(should_record_portfolio_snapshot(2.15, 9990.0))
+        self.assertTrue(should_record_portfolio_snapshot(10010.0, 9990.0))
+        self.assertTrue(should_record_portfolio_snapshot(80.0, None))
+
+    def test_community_composer_uses_modern_layout(self):
+        app = create_app(TestConfig)
+        with app.app_context():
+            db.create_all()
+            user = User(username='composer_user', email='composer@example.com', email_verified=True, approval_status='APPROVED')
+            user.set_password('StrongPass123!')
+            db.session.add(user)
+            db.session.commit()
+            user_id = user.id
+        client = app.test_client()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'composer-csrf'
+        page = client.get('/community')
+        self.assertEqual(page.status_code, 200)
+        html = page.get_data(as_text=True)
+        self.assertIn('social-composer-modern', html)
+        self.assertIn('data-composer-count', html)
+        self.assertIn('ios-tab-scrim', html)
+        self.assertIn('ios-tab-bar-5', html)
+        with app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+
 if __name__ == '__main__':
     unittest.main()

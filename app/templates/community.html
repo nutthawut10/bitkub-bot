@@ -263,16 +263,17 @@
         <div class="col-12 col-lg-8 min-w-0">
             {% if not is_guest and current_profile %}
             <!-- 1. Post Composer Card -->
-            <section class="social-composer mb-3" aria-label="สร้างโพสต์ใหม่">
+            <section class="social-composer social-composer-modern mb-3" aria-label="สร้างโพสต์ใหม่">
                 <form id="social-composer-form" novalidate>
-                    <div class="d-flex align-items-start gap-2 gap-sm-3">
+                    <div class="composer-head">
                         <a href="{{ current_profile.profile_url }}"
                            class="fb-avatar-sm"
                            style="background: {{ current_profile.avatar_color }};"
                            title="{{ current_profile.public_name }}">
                             {% if current_profile.avatar_url %}<img src="{{ current_profile.avatar_url }}" alt="{{ current_profile.public_name }}">{% else %}{{ current_profile.avatar_initials }}{% endif %}
                         </a>
-                        <div class="flex-grow-1 min-w-0">
+                        <div class="composer-main">
+                            <div class="composer-author">{{ current_profile.public_name }}</div>
                             <textarea id="composer-content"
                                       class="social-composer-input"
                                       rows="3"
@@ -287,44 +288,47 @@
                         </div>
                     </div>
 
-                    <div class="social-composer-toolbar">
-                        <div class="d-flex flex-wrap align-items-center gap-2 min-w-0">
-                            <select id="composer-symbol" class="social-select-compact" aria-label="เลือกเหรียญ">
-                                <option value="">เหรียญ (ไม่ระบุ)</option>
-                                {% for sym in popular_symbols %}
-                                <option value="{{ sym }}" {% if active_symbol == sym %}selected{% endif %}>{{ sym }}</option>
-                                {% endfor %}
-                            </select>
+                    <div class="composer-tools">
+                        <select id="composer-symbol" class="social-select-compact" aria-label="เลือกเหรียญ">
+                            <option value="">เหรียญ</option>
+                            {% for sym in popular_symbols %}
+                            <option value="{{ sym }}" {% if active_symbol == sym %}selected{% endif %}>{{ sym }}</option>
+                            {% endfor %}
+                        </select>
 
-                            <select id="composer-strategy" class="social-select-compact" aria-label="เลือกกลยุทธ์">
-                                <option value="">กลยุทธ์ (ไม่ระบุ)</option>
-                                {% for st in popular_strategies %}
-                                <option value="{{ st }}">{{ st }}</option>
-                                {% endfor %}
-                            </select>
+                        <select id="composer-strategy" class="social-select-compact" aria-label="เลือกกลยุทธ์">
+                            <option value="">กลยุทธ์</option>
+                            {% for st in popular_strategies %}
+                            <option value="{{ st }}">{{ st }}</option>
+                            {% endfor %}
+                        </select>
 
-                            {% if user_strategies %}
-                            <select id="composer-shared-strategy" class="social-select-compact" aria-label="แนบกลยุทธ์บอทของคุณ">
-                                <option value="">แชร์กลยุทธ์บอท (ไม่แนบ)</option>
-                                {% for s in user_strategies %}
-                                <option value="{{ s.id }}">{{ s.strategy_type }} • {{ s.symbol }}</option>
-                                {% endfor %}
-                            </select>
-                            {% endif %}
+                        {% if user_strategies %}
+                        <select id="composer-shared-strategy" class="social-select-compact" aria-label="แนบกลยุทธ์บอทของคุณ">
+                            <option value="">แนบบอท</option>
+                            {% for s in user_strategies %}
+                            <option value="{{ s.id }}">{{ s.strategy_type }} • {{ s.symbol }}</option>
+                            {% endfor %}
+                        </select>
+                        {% endif %}
 
-                            <div class="sentiment-group" role="group" aria-label="มุมมองตลาด">
-                                <button type="button" class="sentiment-opt" data-sentiment="BULLISH"><i class="fas fa-arrow-trend-up me-1"></i>ขาขึ้น</button>
-                                <button type="button" class="sentiment-opt active" data-sentiment="NEUTRAL">เป็นกลาง</button>
-                                <button type="button" class="sentiment-opt" data-sentiment="BEARISH"><i class="fas fa-arrow-trend-down me-1"></i>ขาลง</button>
-                            </div>
-
-                            <input type="file" id="composerImageInput" accept="image/*" class="d-none">
-                            <button type="button" id="btnAttachPostImg" class="social-select-compact" onclick="document.getElementById('composerImageInput').click()" title="แนบรูปหรือกราฟประกอบโพสต์">
-                                <i class="far fa-image me-1"></i>แนบรูป / กราฟ
-                            </button>
+                        <div class="sentiment-group" role="group" aria-label="มุมมองตลาด">
+                            <button type="button" class="sentiment-opt" data-sentiment="BULLISH"><i class="fas fa-arrow-trend-up me-1"></i>ขาขึ้น</button>
+                            <button type="button" class="sentiment-opt active" data-sentiment="NEUTRAL">เป็นกลาง</button>
+                            <button type="button" class="sentiment-opt" data-sentiment="BEARISH"><i class="fas fa-arrow-trend-down me-1"></i>ขาลง</button>
                         </div>
+                    </div>
 
-                        <button type="submit" id="btn-submit-post" class="ios-btn-primary ios-btn-sm px-3 fw-semibold">
+                    <div class="composer-footer">
+                        <div class="composer-footer-left">
+                            <input type="file" id="composerImageInput" accept="image/*" class="d-none">
+                            <button type="button" id="btnAttachPostImg" class="composer-attach-btn" onclick="document.getElementById('composerImageInput').click()" title="แนบรูปหรือกราฟประกอบโพสต์">
+                                <i class="far fa-image"></i>
+                                <span>แนบรูป</span>
+                            </button>
+                            <span class="composer-count" data-composer-count>0/2000</span>
+                        </div>
+                        <button type="submit" id="btn-submit-post" class="ios-btn-primary composer-submit-btn fw-semibold">
                             <i class="fas fa-paper-plane me-1"></i><span data-i18n="community.post_btn">โพสต์</span>
                         </button>
                     </div>
@@ -1102,6 +1106,7 @@
                 if (emptyState) emptyState.remove();
                 feedList.insertAdjacentHTML('afterbegin', renderPostCardHtml(data.post));
                 textarea.value = '';
+                textarea.dispatchEvent(new Event('input'));
                 if (sharedSel) sharedSel.value = '';
                 clearComposerImage();
                 const totalPostsEl = document.getElementById('community-total-posts');
