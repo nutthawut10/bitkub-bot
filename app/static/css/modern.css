@@ -5305,3 +5305,96 @@ body.picker-sheet-lock { overflow: hidden; }
         width: 100%;
     }
 }
+
+.android-tester-card {
+    scroll-margin-top: 5.5rem;
+}
+.android-tester-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.55rem;
+}
+.android-tester-steps li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+    padding: 0.7rem 0.8rem;
+    border-radius: 14px;
+    background: var(--ios-glass-bg-subtle);
+    border: 1px solid var(--ios-separator);
+}
+.android-tester-steps span {
+    flex: 0 0 1.55rem;
+    width: 1.55rem;
+    height: 1.55rem;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(31, 95, 168, 0.12);
+    color: var(--ios-blue);
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+.android-tester-steps strong {
+    display: block;
+    font-size: 0.86rem;
+}
+.android-tester-steps small {
+    display: block;
+    color: var(--ios-text-secondary, #5b6b80);
+    font-size: 0.76rem;
+    line-height: 1.45;
+}
+.android-tester-result {
+    padding: 0.9rem 1rem;
+    border-radius: 16px;
+    border: 1px solid var(--ios-separator);
+    background: rgba(31, 95, 168, 0.08);
+}
+.android-tester-result.is-miss {
+    background: rgba(180, 120, 20, 0.08);
+}
+.android-tester-submit {
+    min-height: 46px;
+}
+.android-tester-status-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.android-tester-status-row .ios-input {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+.android-tester-status-row .ios-btn-secondary {
+    flex: 0 0 auto;
+    min-height: 42px;
+}
+.tester-hp {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+.admin-tester-actions {
+    grid-template-columns: 1fr;
+}
+@media (min-width: 768px) {
+    .android-tester-steps {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+@media (max-width: 575.98px) {
+    .android-tester-status-row .ios-btn-secondary {
+        width: 100%;
+    }
+    .download-shell .ios-btn-primary,
+    .download-shell .ios-btn-secondary {
+        width: 100%;
+        justify-content: center;
+    }
+}

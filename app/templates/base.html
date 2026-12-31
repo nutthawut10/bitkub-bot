@@ -151,6 +151,7 @@
                 {% else %}
                 <nav class="d-none d-md-inline-flex align-items-center gap-2 ms-1" aria-label="Public Navigation">
                     <a class="ios-pill {% if req_path.startswith('/community') %}active{% endif %}" href="/community" data-i18n="nav.community_short">ชุมชน</a>
+                    <a class="ios-pill {% if req_path.startswith('/download') %}active{% endif %}" href="/download">ทดลองแอป</a>
                     <a class="ios-pill {% if req_path.startswith('/contact') %}active{% endif %}" href="/contact" data-i18n="nav.contact">ติดต่อ</a>
                 </nav>
                 {% endif %}

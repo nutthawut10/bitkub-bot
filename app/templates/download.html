@@ -1,14 +1,13 @@
 {% extends "base.html" %}
 {% from "partials/brand_logo.html" import brand_logo %}
 
-{% block title %}ดาวน์โหลดแอป Android — Bitkub Bot (Google Play){% endblock %}
-{% block meta_description %}ดาวน์โหลดแอป Bitkub Bot สำหรับ Android บน Google Play หรือติดตั้งไฟล์ APK โดยตรง พร้อมพอร์ตจำลอง ฿100,000, Smart DCA, SmartTrade และผู้ช่วย AI{% endblock %}
+{% block title %}ทดลองแอป Android — กรอก Gmail เพื่อเข้าร่วม Google Play{% endblock %}
+{% block meta_description %}กรอก Gmail โดยไม่ต้องล็อกอิน เพื่อสมัครทดลองแอป Android บน Google Play แล้วติดตามสถานะได้จากหน้าเดียวกัน{% endblock %}
 {% block page_title %}แอป Android{% endblock %}
 
 {% block content %}
-<div class="mx-auto py-2 py-md-3" style="max-width: 960px;">
+<div class="mx-auto py-2 py-md-3 download-shell" style="max-width: 960px;">
 
-    <!-- Native App Notice (shown only when opened inside Android Capacitor app) -->
     <div id="alreadyInAppNotice" class="ios-card ios-glass p-3 mb-3 d-none">
         <div class="d-flex align-items-center gap-2">
             <i class="fas fa-circle-check text-success"></i>
@@ -16,7 +15,95 @@
         </div>
     </div>
 
-    <!-- Hero Download Card -->
+    <section id="tester" class="ios-card ios-glass android-tester-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+            <div class="min-w-0">
+                <div class="d-inline-flex align-items-center gap-2 px-3 py-1 rounded-pill mb-2"
+                     style="background: rgba(31, 95, 168, 0.1); color: var(--ios-blue); font-size: 0.74rem; font-weight: 600;">
+                    <i class="fab fa-google-play"></i>
+                    <span>Closed Testing · ไม่ต้องล็อกอิน</span>
+                </div>
+                <h1 class="fw-bold mb-1" style="font-size: clamp(1.35rem, 4.4vw, 1.9rem); letter-spacing: -0.025em; line-height: 1.25;">
+                    กรอก Gmail เพื่อทดลองแอป Android
+                </h1>
+                <p class="text-secondary mb-0" style="font-size: 0.9rem; line-height: 1.6;">
+                    ส่งลิงก์นี้ในกลุ่มได้เลย สมาชิกกรอกอีเมล Google ที่ใช้กับ Play Store แล้วแอดมินจะเพิ่มสิทธิ์ให้ติดตั้งแอป
+                </p>
+            </div>
+            <button type="button" class="ios-btn-secondary ios-btn-sm py-2 px-3" onclick="copyTesterShareLink(this)">
+                <i class="fas fa-link me-1"></i>
+                <span>คัดลอกลิงก์ส่งกลุ่ม</span>
+            </button>
+        </div>
+
+        <ol class="android-tester-steps mb-3">
+            <li><span>1</span><div><strong>กรอก Gmail</strong><small>ใช้บัญชีเดียวกับที่ล็อกอิน Play Store บนมือถือ</small></div></li>
+            <li><span>2</span><div><strong>รอแอดมินเพิ่มสิทธิ์</strong><small>เช็กสถานะด้านล่างได้โดยไม่ต้องสมัครเว็บ</small></div></li>
+            <li><span>3</span><div><strong>กดยอมรับคำเชิญ</strong><small>เปิดลิงก์ Google Play แล้วติดตั้งแอป</small></div></li>
+        </ol>
+
+        {% if tester_result %}
+        <div class="android-tester-result mb-3 {{ 'is-ok' if tester_result.ok else 'is-miss' }}">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+                <div class="min-w-0">
+                    <div class="fw-bold">{{ tester_result.status_label }}</div>
+                    <div class="small mt-1" style="overflow-wrap:anywhere;">{{ tester_result.email }}</div>
+                </div>
+                <span class="ios-pill {{ 'ios-badge-low' if tester_result.ok else 'ios-badge-medium' }}">{{ tester_result.status or 'NEW' }}</span>
+            </div>
+            <p class="small mb-2 mt-2">{{ tester_result.message }}</p>
+            {% if tester_result.ok and tester_result.status in ['ADDED', 'INVITED', 'JOINED'] %}
+            <a href="{{ playstore.opt_in_url }}" target="_blank" rel="noopener noreferrer" class="ios-btn-primary ios-btn-sm px-3 py-2 text-decoration-none d-inline-flex align-items-center gap-2">
+                <i class="fab fa-google-play"></i>
+                <span>เปิดหน้าเข้าร่วมทดสอบ</span>
+            </a>
+            {% elif tester_result.ok and not tester_result.is_google_email %}
+            <div class="small text-secondary">ถ้า Play Store ใช้บัญชีอื่นที่ไม่ใช่ Gmail นี้ ให้กรอกอีเมลของบัญชี Google นั้นแทน</div>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <form method="POST" action="{{ url_for('main.download_tester_signup') }}" class="android-tester-form" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="tester-hp" aria-hidden="true">
+                <label for="tester_website">Website</label>
+                <input type="text" id="tester_website" name="website" tabindex="-1" autocomplete="off">
+            </div>
+            <div class="row g-2 g-md-3">
+                <div class="col-12 col-md-5">
+                    <label for="tester_name" class="form-label small fw-semibold text-secondary">ชื่อในกลุ่ม</label>
+                    <input type="text" id="tester_name" name="display_name" class="form-control ios-input"
+                           value="{{ tester_name or '' }}" maxlength="80" placeholder="เช่น คิว หรือชื่อเล่นในไลน์" autocomplete="nickname">
+                </div>
+                <div class="col-12 col-md-7">
+                    <label for="tester_email" class="form-label small fw-semibold text-secondary">Gmail หรืออีเมล Google</label>
+                    <input type="email" id="tester_email" name="email" class="form-control ios-input"
+                           value="{{ tester_email or '' }}" maxlength="120" required
+                           placeholder="name@gmail.com" inputmode="email" autocomplete="email">
+                </div>
+                <div class="col-12">
+                    <label for="tester_note" class="form-label small fw-semibold text-secondary">หมายเหตุ <span class="fw-normal">(ไม่บังคับ)</span></label>
+                    <input type="text" id="tester_note" name="note" class="form-control ios-input"
+                           maxlength="240" placeholder="เช่น รุ่นมือถือ หรือชื่อในกลุ่มไลน์">
+                </div>
+            </div>
+            <button type="submit" class="ios-btn-primary w-100 mt-3 py-2 fw-semibold android-tester-submit">
+                ส่ง Gmail เพื่อขอสิทธิ์ทดลองแอป
+            </button>
+            <p class="text-secondary small mb-0 mt-2">ใช้อีเมลนี้เพื่อเพิ่มสิทธิ์ Google Play เท่านั้น ไม่ต้องสร้างบัญชีเว็บก่อน</p>
+        </form>
+
+        <form method="POST" action="{{ url_for('main.download_tester_status') }}" id="tester-status" class="android-tester-status mt-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="tester_status_email" class="form-label small fw-semibold text-secondary mb-1">เคยกรอกแล้ว? เช็กสถานะได้ที่นี่</label>
+            <div class="android-tester-status-row">
+                <input type="email" id="tester_status_email" name="email" class="form-control ios-input"
+                       value="{{ tester_email or '' }}" maxlength="120" required placeholder="name@gmail.com" inputmode="email" autocomplete="email">
+                <button type="submit" class="ios-btn-secondary py-2 px-3 fw-semibold">เช็กสถานะ</button>
+            </div>
+        </form>
+    </section>
+
     <section class="ios-card ios-glass p-4 p-md-5 mb-4">
         <div class="row g-4 align-items-center">
             <div class="col-12 col-lg-7">
@@ -28,14 +115,13 @@
                     <span class="tabular-nums">v{{ playstore.latest_version_name }} (Build {{ playstore.latest_version_code }})</span>
                 </div>
 
-                <h1 class="fw-bold mb-2" style="font-size: clamp(1.55rem, 3.2vw, 2.2rem); letter-spacing: -0.025em; line-height: 1.2;">
+                <h2 class="fw-bold mb-2" style="font-size: clamp(1.35rem, 3.2vw, 1.9rem); letter-spacing: -0.025em; line-height: 1.2;">
                     ดาวน์โหลดแอป <span style="color: var(--ios-blue);">Bitkub Bot</span> บน Android
-                </h1>
+                </h2>
                 <p class="text-secondary mb-4" style="font-size: 0.94rem; line-height: 1.65;">
-                    พกพาเครื่องมือวิเคราะห์กราฟ จำลองการเทรด Paper Mode ฿100,000 และระบบจัดการบอท DCA อัตโนมัติติดตัวตลอด 24 ชม. ใช้งานลื่นไหลเต็มหน้าจอบนมือถือ Android
+                    หลังได้รับสิทธิ์ผู้ทดสอบแล้ว กดลิงก์ Google Play เพื่อติดตั้ง พกพาพอร์ตจำลอง ฿100,000 และระบบจัดการบอทติดตัวได้ตลอด 24 ชม.
                 </p>
 
-                <!-- Primary Download CTAs -->
                 <div class="d-flex flex-wrap gap-2 mb-3">
                     <a href="{{ playstore.opt_in_url }}"
                        target="_blank"
@@ -65,7 +151,6 @@
                 </div>
             </div>
 
-            <!-- Right App Preview Card -->
             <div class="col-12 col-lg-5">
                 <div class="p-4 rounded-4 text-center"
                      style="background: var(--ios-surface-2, rgba(120,120,128,0.06)); border: 1px solid var(--ios-separator);">
@@ -101,7 +186,6 @@
         </div>
     </section>
 
-    <!-- 3-Step Installation Guide -->
     <section class="ios-card ios-glass p-4 mb-4">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
             <h2 class="fw-bold mb-0" style="font-size: 1.08rem;">วิธีติดตั้งบนมือถือ Android (3 ขั้นตอน)</h2>
@@ -112,18 +196,18 @@
             <div class="col-12 col-md-4">
                 <div class="p-3 rounded-3 h-100" style="background: rgba(120,120,128,0.06); border: 1px solid var(--ios-separator);">
                     <div class="fw-bold mb-1" style="color: var(--ios-blue); font-size: 0.82rem;">ขั้นตอนที่ 1</div>
-                    <div class="fw-semibold mb-1" style="font-size: 0.92rem;">กดปุ่ม Google Play</div>
+                    <div class="fw-semibold mb-1" style="font-size: 0.92rem;">กรอก Gmail ด้านบน</div>
                     <p class="text-secondary mb-0" style="font-size: 0.8rem; line-height: 1.55;">
-                        กดปุ่ม <strong>ดาวน์โหลดบน Google Play</strong> ด้านบน (สำหรับช่วงทดสอบ ให้กด "ยอมรับคำเชิญ / Accept invite" ก่อนติดตั้ง)
+                        ส่งอีเมล Google ที่ใช้กับ Play Store รอแอดมินเพิ่มสิทธิ์ผู้ทดสอบ
                     </p>
                 </div>
             </div>
             <div class="col-12 col-md-4">
                 <div class="p-3 rounded-3 h-100" style="background: rgba(120,120,128,0.06); border: 1px solid var(--ios-separator);">
                     <div class="fw-bold mb-1" style="color: var(--ios-blue); font-size: 0.82rem;">ขั้นตอนที่ 2</div>
-                    <div class="fw-semibold mb-1" style="font-size: 0.92rem;">ติดตั้งแอปลงเครื่อง</div>
+                    <div class="fw-semibold mb-1" style="font-size: 0.92rem;">ยอมรับคำเชิญ แล้วติดตั้ง</div>
                     <p class="text-secondary mb-0" style="font-size: 0.8rem; line-height: 1.55;">
-                        กดติดตั้งผ่าน Google Play Store ได้ทันที หรือเลือก <strong>โหลด APK โดยตรง</strong> หากยังไม่ได้รับสิทธิ์ผู้ทดสอบ
+                        กด <strong>ดาวน์โหลดบน Google Play</strong> แล้วเลือก "ยอมรับคำเชิญ / Accept invite" ก่อนติดตั้ง
                     </p>
                 </div>
             </div>
@@ -139,7 +223,6 @@
         </div>
     </section>
 
-    <!-- 4 Key Features -->
     <section class="row g-3 mb-4">
         <div class="col-12 col-sm-6">
             <div class="ios-card ios-glass p-3 p-md-4 h-100">
@@ -175,9 +258,8 @@
         </div>
     </section>
 
-    <!-- Back Action -->
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 text-secondary small">
-        <span>ต้องการสิทธิ์เข้าร่วมทดสอบ Google Play (Closed Testing)? <a href="/contact" class="text-decoration-none fw-semibold" style="color: var(--ios-blue);">ส่งอีเมล Gmail ถึงเรา</a></span>
+        <span>กรอก Gmail ด้านบนได้เลย ไม่ต้องล็อกอิน หากมีปัญหาให้ <a href="/contact" class="text-decoration-none fw-semibold" style="color: var(--ios-blue);">ติดต่อทีมงาน</a></span>
         {% if current_user.is_authenticated %}
         <a href="{{ url_for('main.dashboard') }}" class="text-decoration-none fw-semibold" style="color: var(--ios-blue);">&larr; กลับแดชบอร์ด</a>
         {% else %}
@@ -193,18 +275,21 @@
         if (notice) notice.classList.remove('d-none');
     }
 })();
+function copyTextWithFeedback(btn, text) {
+    if (!(navigator.clipboard && navigator.clipboard.writeText)) return;
+    navigator.clipboard.writeText(text).then(function () {
+        var span = btn.querySelector('span');
+        if (!span) return;
+        var orig = span.textContent;
+        span.textContent = 'คัดลอกลิงก์แล้ว!';
+        setTimeout(function () { span.textContent = orig; }, 2000);
+    });
+}
 function copyDownloadPageLink(btn) {
-    var url = window.location.origin + '/download';
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(url).then(function () {
-            var span = btn.querySelector('span');
-            if (span) {
-                var orig = span.textContent;
-                span.textContent = 'คัดลอกลิงก์แล้ว!';
-                setTimeout(function () { span.textContent = orig; }, 2000);
-            }
-        });
-    }
+    copyTextWithFeedback(btn, window.location.origin + '/download');
+}
+function copyTesterShareLink(btn) {
+    copyTextWithFeedback(btn, window.location.origin + '/download#tester');
 }
 </script>
 {% endblock %}

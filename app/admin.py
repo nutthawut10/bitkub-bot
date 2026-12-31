@@ -1,6 +1,10 @@
 from functools import wraps
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash, abort
+from datetime import datetime
+from io import StringIO
+import csv
+
+from flask import Blueprint, Response, render_template, request, redirect, url_for, flash, abort
 from flask_login import login_required, current_user
 
 from app import db
@@ -14,10 +18,12 @@ from app.models import (
     ContentReport,
     SocialPost,
     AuditLog,
+    AndroidTesterSignup,
     get_platform_setting,
     set_platform_setting,
     log_audit_event,
 )
+from app.android_testers import TESTER_STATUSES, tester_counts
 
 bp = Blueprint('admin', __name__, url_prefix='/admin')
 
@@ -61,7 +67,27 @@ def index():
         'pending_payments': len(pending_orders),
         'unread_messages': len(unread_messages),
         'open_reports': sum(1 for r in ContentReport.query.filter_by(status='OPEN').all()),
+        'tester_new': 0,
+        'tester_total': 0,
     }
+
+    testers = []
+    tester_stats = tester_counts([])
+    tester_user_map = {}
+    try:
+        testers = AndroidTesterSignup.query.order_by(AndroidTesterSignup.created_at.desc()).limit(500).all()
+        tester_stats = tester_counts(testers)
+        stats['tester_new'] = tester_stats.get('NEW', 0)
+        stats['tester_total'] = tester_stats.get('total', 0)
+        tester_user_ids = [t.matched_user_id for t in testers if t.matched_user_id]
+        if tester_user_ids:
+            for u in User.query.filter(User.id.in_(tester_user_ids)).all():
+                tester_user_map[u.id] = u.username
+    except Exception:
+        db.session.rollback()
+        testers = []
+        tester_stats = tester_counts([])
+        tester_user_map = {}
 
     raw_groq = get_platform_setting('groq_api_key', '')
     masked_groq = (
@@ -118,6 +144,9 @@ def index():
         gmail_cfg=gmail_cfg,
         playstore_cfg=playstore_cfg,
         audit_logs=audit_logs,
+        testers=testers,
+        tester_stats=tester_stats,
+        tester_user_map=tester_user_map,
     )
 
 
@@ -476,3 +505,101 @@ def playstore_upload_aab():
     else:
         flash(f"อัปโหลด .aab ไม่สำเร็จ: {res.get('error')}", 'danger')
     return redirect(url_for('admin.index') + '#playstore')
+
+
+def _tester_redirect():
+    return redirect(url_for('admin.index') + '#testers')
+
+
+def _apply_tester_status(row, status, admin_note=None):
+    status = str(status or '').strip().upper()
+    if status not in TESTER_STATUSES:
+        return False
+    row.status = status
+    row.processed_at = datetime.utcnow()
+    row.processed_by_id = current_user.id
+    row.updated_at = datetime.utcnow()
+    if admin_note is not None:
+        row.admin_note = str(admin_note or '').strip()[:240]
+    return True
+
+
+@bp.route('/testers/<int:tester_id>/status', methods=['POST'])
+@admin_required
+def update_tester_status(tester_id):
+    row = AndroidTesterSignup.query.get_or_404(tester_id)
+    status = request.form.get('status')
+    admin_note = request.form.get('admin_note')
+    if not _apply_tester_status(row, status, admin_note=admin_note if admin_note is not None else row.admin_note):
+        flash('สถานะผู้ทดสอบไม่ถูกต้อง', 'danger')
+        return _tester_redirect()
+    db.session.commit()
+    log_audit_event(current_user.id, 'ANDROID_TESTER_STATUS', f'id={row.id} email={row.email} status={row.status}', request.remote_addr or '')
+    flash(f'อัปเดต {row.email} เป็น {row.status} แล้ว', 'success')
+    return _tester_redirect()
+
+
+@bp.route('/testers/bulk', methods=['POST'])
+@admin_required
+def bulk_update_testers():
+    status = str(request.form.get('status') or '').strip().upper()
+    ids = []
+    for raw in request.form.getlist('tester_ids'):
+        try:
+            ids.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    if status not in TESTER_STATUSES or not ids:
+        flash('เลือกผู้ทดสอบและสถานะก่อนทำรายการ', 'warning')
+        return _tester_redirect()
+    rows = AndroidTesterSignup.query.filter(AndroidTesterSignup.id.in_(ids)).all()
+    for row in rows:
+        _apply_tester_status(row, status)
+    db.session.commit()
+    log_audit_event(current_user.id, 'ANDROID_TESTER_BULK', f'status={status} count={len(rows)}', request.remote_addr or '')
+    flash(f'อัปเดตผู้ทดสอบ {len(rows)} รายการเป็น {status} แล้ว', 'success')
+    return _tester_redirect()
+
+
+@bp.route('/testers/<int:tester_id>/delete', methods=['POST'])
+@admin_required
+def delete_tester(tester_id):
+    row = AndroidTesterSignup.query.get_or_404(tester_id)
+    email = row.email
+    db.session.delete(row)
+    db.session.commit()
+    log_audit_event(current_user.id, 'ANDROID_TESTER_DELETE', f'email={email}', request.remote_addr or '')
+    flash(f'ลบรายชื่อ {email} แล้ว', 'success')
+    return _tester_redirect()
+
+
+@bp.route('/testers/export.csv')
+@admin_required
+def export_testers_csv():
+    status = str(request.args.get('status') or '').strip().upper()
+    query = AndroidTesterSignup.query.order_by(AndroidTesterSignup.created_at.desc())
+    if status in TESTER_STATUSES:
+        query = query.filter_by(status=status)
+    rows = query.all()
+    buf = StringIO()
+    buf.write('\ufeff')
+    writer = csv.writer(buf)
+    writer.writerow(['email', 'display_name', 'note', 'status', 'is_google_email', 'matched_user_id', 'admin_note', 'created_at', 'updated_at'])
+    for row in rows:
+        writer.writerow([
+            row.email,
+            row.display_name or '',
+            row.note or '',
+            row.status or '',
+            '1' if row.is_google_email else '0',
+            row.matched_user_id or '',
+            row.admin_note or '',
+            row.created_at.isoformat() if row.created_at else '',
+            row.updated_at.isoformat() if row.updated_at else '',
+        ])
+    filename = 'android-testers.csv' if not status else f'android-testers-{status.lower()}.csv'
+    return Response(
+        buf.getvalue(),
+        mimetype='text/csv; charset=utf-8',
+        headers={'Content-Disposition': f'attachment; filename="{filename}"'},
+    )

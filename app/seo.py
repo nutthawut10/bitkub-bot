@@ -346,7 +346,7 @@ def llms_txt():
         f'- [Home]({base}/): product overview and sign in',
         f'- [Register]({base}/register): free signup',
         f'- [Community]({base}/community): public trader posts',
-        f'- [Download]({base}/download): Android app',
+        f'- [Download]({base}/download): Android app and public Gmail tester signup',
         f'- [Pricing]({base}/pricing): free after signup',
         f'- [Contact]({base}/contact): support',
         f'- [Terms]({base}/terms)',

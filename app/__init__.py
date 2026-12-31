@@ -111,7 +111,11 @@ def create_app(config_class=Config):
                 return redirect(url_for('auth.login'))
             if not getattr(current_user, 'is_admin', False) and not getattr(current_user, 'can_use_app', True):
                 allowed = (
-                    request.path in ('/pending', '/logout', '/contact', '/privacy', '/terms')
+                    request.path in (
+                        '/pending', '/logout', '/contact', '/privacy', '/terms',
+                        '/download', '/download/android.apk',
+                        '/download/tester', '/download/tester/status',
+                    )
                     or request.path.startswith('/static/')
                     or request.path.startswith('/verify-email')
                 )

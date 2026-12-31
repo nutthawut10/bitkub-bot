@@ -3333,5 +3333,163 @@ class TestDashboardPnlAndComposerLayout(unittest.TestCase):
             db.drop_all()
 
 
+class TestAndroidTesterSignup(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            admin = User(username='tester_admin', email='admin-tester@example.com', email_verified=True, is_admin=True, approval_status='APPROVED')
+            admin.set_password('AdminPass123!')
+            pending = User(username='tester_pending', email='pending-tester@example.com', email_verified=True, approval_status='PENDING')
+            pending.set_password('StrongPass123!')
+            member = User(username='tester_member', email='member.play@gmail.com', email_verified=True, approval_status='APPROVED')
+            member.set_password('StrongPass123!')
+            db.session.add_all([admin, pending, member])
+            db.session.commit()
+            self.admin_id = admin.id
+            self.pending_id = pending.id
+            self.member_id = member.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _guest(self):
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_csrf_token'] = 'tester-csrf'
+        return client
+
+    def _user(self, user_id):
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'tester-csrf'
+        return client
+
+    def test_download_page_is_public_and_has_tester_form(self):
+        guest = self._guest()
+        page = guest.get('/download')
+        self.assertEqual(page.status_code, 200)
+        html = page.get_data(as_text=True)
+        self.assertIn('id="tester"', html)
+        self.assertIn('name="email"', html)
+        self.assertIn('/download/tester', html)
+        self.assertIn('ไม่ต้องล็อกอิน', html)
+
+        pending = self._user(self.pending_id)
+        pending_page = pending.get('/download')
+        self.assertEqual(pending_page.status_code, 200)
+
+    def test_guest_can_submit_gmail_without_login(self):
+        from app.models import AndroidTesterSignup
+
+        guest = self._guest()
+        res = guest.post('/download/tester', data={
+            'csrf_token': 'tester-csrf',
+            'email': 'Queue.Tester@Gmail.com',
+            'display_name': 'คิวในกลุ่ม',
+            'note': 'Pixel',
+        }, follow_redirects=True)
+        self.assertEqual(res.status_code, 200)
+        html = res.get_data(as_text=True)
+        self.assertIn('queue.tester@gmail.com', html)
+        self.assertIn('รอเพิ่มสิทธิ์', html)
+
+        with self.app.app_context():
+            row = AndroidTesterSignup.query.filter_by(email='queue.tester@gmail.com').first()
+            self.assertIsNotNone(row)
+            self.assertEqual(row.display_name, 'คิวในกลุ่ม')
+            self.assertEqual(row.status, 'NEW')
+            self.assertTrue(row.is_google_email)
+            self.assertEqual(AndroidTesterSignup.query.count(), 1)
+
+        again = guest.post('/download/tester', data={
+            'csrf_token': 'tester-csrf',
+            'email': 'queue.tester@gmail.com',
+            'display_name': 'คิวอัปเดต',
+        }, follow_redirects=True)
+        self.assertEqual(again.status_code, 200)
+        with self.app.app_context():
+            self.assertEqual(AndroidTesterSignup.query.count(), 1)
+            row = AndroidTesterSignup.query.filter_by(email='queue.tester@gmail.com').first()
+            self.assertEqual(row.display_name, 'คิวอัปเดต')
+
+    def test_invalid_email_and_honeypot_do_not_create_rows(self):
+        from app.models import AndroidTesterSignup
+
+        guest = self._guest()
+        bad = guest.post('/download/tester', data={
+            'csrf_token': 'tester-csrf',
+            'email': 'not-an-email',
+        }, follow_redirects=True)
+        self.assertEqual(bad.status_code, 200)
+        honey = guest.post('/download/tester', data={
+            'csrf_token': 'tester-csrf',
+            'email': 'bot@gmail.com',
+            'website': 'https://spam.example',
+        }, follow_redirects=True)
+        self.assertEqual(honey.status_code, 200)
+        with self.app.app_context():
+            self.assertEqual(AndroidTesterSignup.query.count(), 0)
+
+    def test_status_check_and_admin_tracking(self):
+        from app.models import AndroidTesterSignup
+
+        guest = self._guest()
+        guest.post('/download/tester', data={
+            'csrf_token': 'tester-csrf',
+            'email': 'member.play@gmail.com',
+            'display_name': 'สมาชิก',
+        })
+        status = guest.post('/download/tester/status', data={
+            'csrf_token': 'tester-csrf',
+            'email': 'member.play@gmail.com',
+        })
+        self.assertEqual(status.status_code, 200)
+        self.assertIn('รอเพิ่มสิทธิ์', status.get_data(as_text=True))
+
+        member = self._user(self.member_id)
+        denied = member.get('/admin/testers/export.csv')
+        self.assertEqual(denied.status_code, 403)
+
+        admin = self._user(self.admin_id)
+        admin_page = admin.get('/admin/')
+        self.assertEqual(admin_page.status_code, 200)
+        admin_html = admin_page.get_data(as_text=True)
+        self.assertIn('ผู้ทดสอบแอป Android', admin_html)
+        self.assertIn('member.play@gmail.com', admin_html)
+
+        with self.app.app_context():
+            row = AndroidTesterSignup.query.filter_by(email='member.play@gmail.com').first()
+            self.assertEqual(row.matched_user_id, self.member_id)
+            tester_id = row.id
+
+        updated = admin.post(f'/admin/testers/{tester_id}/status', data={
+            'csrf_token': 'tester-csrf',
+            'status': 'ADDED',
+            'admin_note': 'ใส่ใน Play Console แล้ว',
+        }, follow_redirects=True)
+        self.assertEqual(updated.status_code, 200)
+        with self.app.app_context():
+            row = AndroidTesterSignup.query.get(tester_id)
+            self.assertEqual(row.status, 'ADDED')
+            self.assertEqual(row.admin_note, 'ใส่ใน Play Console แล้ว')
+
+        csv_res = admin.get('/admin/testers/export.csv')
+        self.assertEqual(csv_res.status_code, 200)
+        self.assertIn('member.play@gmail.com', csv_res.get_data(as_text=True))
+        self.assertIn('ADDED', csv_res.get_data(as_text=True))
+
+        invited = guest.post('/download/tester/status', data={
+            'csrf_token': 'tester-csrf',
+            'email': 'member.play@gmail.com',
+        })
+        self.assertIn('แอดมินเพิ่มสิทธิ์แล้ว', invited.get_data(as_text=True))
+
+
 if __name__ == '__main__':
     unittest.main()

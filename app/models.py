@@ -416,6 +416,32 @@ class ContactMessage(db.Model):
     user = db.relationship('User', backref=db.backref('contact_messages', lazy=True))
 
 
+class AndroidTesterSignup(db.Model):
+    """Public Gmail/email signup for Google Play closed testing. No login required."""
+    __tablename__ = 'android_tester_signup'
+    __table_args__ = (
+        db.UniqueConstraint('email', name='uq_android_tester_email'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(120), nullable=False, unique=True, index=True)
+    display_name = db.Column(db.String(80), default='')
+    note = db.Column(db.String(240), default='')
+    status = db.Column(db.String(20), default='NEW', index=True)  # NEW | ADDED | INVITED | JOINED | REJECTED
+    is_google_email = db.Column(db.Boolean, default=False)
+    matched_user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True, index=True)
+    admin_note = db.Column(db.String(240), default='')
+    source = db.Column(db.String(32), default='download')
+    ip_hash = db.Column(db.String(64), default='')
+    user_agent = db.Column(db.String(180), default='')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    processed_at = db.Column(db.DateTime, nullable=True)
+    processed_by_id = db.Column(db.Integer, nullable=True)
+
+    matched_user = db.relationship('User', foreign_keys=[matched_user_id])
+
+
 class PlatformSetting(db.Model):
     key = db.Column(db.String(64), primary_key=True)
     value = db.Column(db.Text, default='')

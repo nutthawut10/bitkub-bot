@@ -633,8 +633,7 @@ def terms_of_service():
     return render_template('terms.html')
 
 
-@bp.route('/download')
-def download_app():
+def _download_page_context(tester_result=None, tester_email=''):
     import os
     from app.playstore_api import get_playstore_config
 
@@ -642,11 +641,155 @@ def download_app():
     apk_path = os.path.join(current_app.root_path, '..', 'mobile', 'dist', 'bitkub-bot-release.apk')
     apk_available = os.path.isfile(apk_path)
     apk_size_mb = round(os.path.getsize(apk_path) / (1024 * 1024), 2) if apk_available else 0.0
+    prefill_email = tester_email
+    prefill_name = ''
+    if current_user.is_authenticated:
+        prefill_email = prefill_email or (getattr(current_user, 'email', '') or '')
+        prefill_name = getattr(current_user, 'display_name', '') or getattr(current_user, 'username', '') or ''
+    return {
+        'playstore': cfg,
+        'apk_available': apk_available,
+        'apk_size_mb': apk_size_mb,
+        'tester_result': tester_result,
+        'tester_email': prefill_email,
+        'tester_name': prefill_name,
+    }
+
+
+@bp.route('/download')
+def download_app():
+    return render_template('download.html', **_download_page_context())
+
+
+@bp.route('/download/tester', methods=['POST'])
+def download_tester_signup():
+    from app.android_testers import (
+        is_google_email,
+        is_valid_email,
+        normalize_email,
+        public_status_message,
+        status_label,
+        upsert_tester_signup,
+    )
+    from app.auth import check_rate_limit
+    from app.models import AndroidTesterSignup
+
+    honeypot = (request.form.get('website') or '').strip()
+    email = normalize_email(request.form.get('email'))
+    display_name = (request.form.get('display_name') or '').strip()[:80]
+    note = (request.form.get('note') or '').strip()[:240]
+    ip = request.remote_addr or 'unknown'
+
+    if honeypot:
+        return render_template(
+            'download.html',
+            **_download_page_context(
+                tester_result={
+                    'ok': True,
+                    'created': True,
+                    'email': email or 'your-email@gmail.com',
+                    'status': 'NEW',
+                    'status_label': status_label('NEW'),
+                    'message': public_status_message('NEW'),
+                    'is_google_email': True,
+                },
+                tester_email=email,
+            ),
+        )
+
+    try:
+        if not check_rate_limit('android_tester_signup', ip, limit=8, window_sec=600):
+            flash('ส่งคำขอบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่', 'warning')
+            return redirect(url_for('main.download_app') + '#tester')
+    except Exception:
+        pass
+
+    if not is_valid_email(email):
+        flash('กรุณากรอก Gmail หรืออีเมลให้ถูกต้อง เช่น name@gmail.com', 'danger')
+        return redirect(url_for('main.download_app') + '#tester')
+
+    row, created = upsert_tester_signup(
+        email=email,
+        display_name=display_name,
+        note=note,
+        ip=ip,
+        user_agent=request.headers.get('User-Agent') or '',
+        source='download',
+    )
+    db.session.add(row)
+    db.session.commit()
+    log_audit_event(
+        current_user.id if current_user.is_authenticated else None,
+        'ANDROID_TESTER_SIGNUP',
+        f'email={email} created={int(created)} google={int(is_google_email(email))}',
+        ip,
+    )
+    saved = AndroidTesterSignup.query.filter_by(email=email).first() or row
     return render_template(
         'download.html',
-        playstore=cfg,
-        apk_available=apk_available,
-        apk_size_mb=apk_size_mb,
+        **_download_page_context(
+            tester_result={
+                'ok': True,
+                'created': created,
+                'email': saved.email,
+                'status': saved.status or 'NEW',
+                'status_label': status_label(saved.status),
+                'message': public_status_message(saved.status),
+                'is_google_email': bool(saved.is_google_email),
+            },
+            tester_email=saved.email,
+        ),
+    )
+
+
+@bp.route('/download/tester/status', methods=['POST'])
+def download_tester_status():
+    from app.android_testers import (
+        is_valid_email,
+        normalize_email,
+        public_status_message,
+        status_label,
+    )
+    from app.auth import check_rate_limit
+    from app.models import AndroidTesterSignup
+
+    email = normalize_email(request.form.get('email'))
+    ip = request.remote_addr or 'unknown'
+    try:
+        if not check_rate_limit('android_tester_status', ip, limit=20, window_sec=600):
+            flash('เช็กสถานะบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่', 'warning')
+            return redirect(url_for('main.download_app') + '#tester-status')
+    except Exception:
+        pass
+
+    if not is_valid_email(email):
+        flash('กรุณากรอกอีเมลที่ใช้สมัครทดลองแอป', 'danger')
+        return redirect(url_for('main.download_app') + '#tester-status')
+
+    row = AndroidTesterSignup.query.filter_by(email=email).first()
+    if row is None:
+        result = {
+            'ok': False,
+            'created': False,
+            'email': email,
+            'status': '',
+            'status_label': 'ยังไม่พบรายชื่อ',
+            'message': 'ยังไม่พบอีเมลนี้ในรายชื่อผู้ทดสอบ กรอกแบบฟอร์มด้านบนเพื่อสมัคร',
+            'is_google_email': False,
+        }
+    else:
+        result = {
+            'ok': True,
+            'created': False,
+            'email': row.email,
+            'status': row.status or 'NEW',
+            'status_label': status_label(row.status),
+            'message': public_status_message(row.status),
+            'is_google_email': bool(row.is_google_email),
+        }
+    return render_template(
+        'download.html',
+        **_download_page_context(tester_result=result, tester_email=email),
     )
 
 
