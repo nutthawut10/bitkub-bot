@@ -44,6 +44,7 @@ from app.models import (
     PostBookmark,
     PostComment,
     PostReaction,
+    BotReview,
     SocialNotification,
     SocialPost,
     TradeSettings,
@@ -71,7 +72,7 @@ AVATAR_COLORS = (
     '#34C759', '#FF9500', '#AF52DE', '#F43F5E', '#1E293B',
 )
 POPULAR_SYMBOLS = ['BTC_THB', 'ETH_THB', 'SOL_THB', 'XRP_THB', 'ADA_THB', 'KUB_THB', 'DOGE_THB', 'USDT_THB']
-POPULAR_STRATEGIES = ['DCA', 'REBALANCE', 'VALUE_AVG', 'RSI', 'TREND_EMA', 'GRID', 'BREAKOUT', 'MOMENTUM', 'LLM_AI']
+POPULAR_STRATEGIES = ['DCA', 'REBALANCE', 'VALUE_AVG', 'RSI', 'TREND_EMA', 'GRID', 'BREAKOUT', 'MOMENTUM', 'LLM_AI', 'CUSTOM']
 TRADING_STYLES = [
     'Smart DCA',
     'Swing Trader',
@@ -343,6 +344,18 @@ def _sanitize_shared_strategy(raw) -> str:
     tf = str(raw.get('timeframe') or '').strip()[:16]
     if tf:
         cleaned['timeframe'] = tf
+    for key in ('stop_loss_pct', 'take_profit_pct'):
+        try:
+            val = float(raw.get(key) or 0)
+            if val > 0:
+                cleaned[key] = round(val, 2)
+        except (ValueError, TypeError):
+            pass
+    if strategy_type == 'CUSTOM':
+        from app.custom_rules import sanitize_ruleset, ruleset_is_valid
+        rules = sanitize_ruleset(raw.get('custom_rules') or raw.get('custom_rules_json') or {})
+        if ruleset_is_valid(rules):
+            cleaned['custom_rules'] = rules
     return json.dumps(cleaned, ensure_ascii=False)
 
 
@@ -461,6 +474,21 @@ def serialize_post(post: SocialPost, viewer=None, following_ids=None, bookmarked
         'comments_count': len(serialized_comments),
         'can_delete': bool(viewer and (viewer.id == post.user_id or is_admin)),
         'can_edit': bool(viewer and (viewer.id == post.user_id or is_admin)),
+        **_review_summary(post, viewer),
+    }
+
+
+def _review_summary(post, viewer=None):
+    reviews = list(getattr(post, 'bot_reviews', None) or [])
+    count = len(reviews)
+    avg = round(sum(int(r.rating or 0) for r in reviews) / count, 2) if count else 0
+    mine = None
+    if viewer:
+        mine = next((r for r in reviews if r.user_id == viewer.id), None)
+    return {
+        'review_count': count,
+        'review_avg': avg,
+        'my_review': ({'rating': mine.rating, 'comment': mine.comment or ''} if mine else None),
     }
 
 
@@ -550,6 +578,7 @@ def _query_visible_posts(viewer, active_filter='all', active_symbol='', search_q
             joinedload(SocialPost.user),
             selectinload(SocialPost.reactions),
             selectinload(SocialPost.comments).joinedload(PostComment.user),
+            selectinload(SocialPost.bot_reviews),
         )
         .filter((User.is_active_account == True) | (User.is_active_account == None))  # noqa: E711, E712
     )
@@ -743,6 +772,14 @@ def member_profile(username):
         abort(404)
 
     is_own_profile = bool(viewer_id and viewer_id == profile_user.id)
+    user_strategies = []
+    if is_own_profile:
+        user_strategies = (
+            TradeSettings.query.filter_by(user_id=viewer_id)
+            .order_by(TradeSettings.is_active.desc(), TradeSettings.id.desc())
+            .limit(12)
+            .all()
+        )
     is_blocked = bool(viewer_id and not is_own_profile and _is_blocked_between(viewer_id, profile_user.id))
     viewer_blocked = bool(
         viewer_id and not is_own_profile
@@ -783,6 +820,7 @@ def member_profile(username):
                 joinedload(SocialPost.user),
                 selectinload(SocialPost.reactions),
                 selectinload(SocialPost.comments).joinedload(PostComment.user),
+                selectinload(SocialPost.bot_reviews),
             )
             .filter_by(user_id=profile_user.id)
             .order_by(SocialPost.is_pinned.desc(), SocialPost.id.desc())
@@ -824,6 +862,7 @@ def member_profile(username):
         posts=posts,
         popular_symbols=POPULAR_SYMBOLS,
         popular_strategies=POPULAR_STRATEGIES,
+        user_strategies=user_strategies,
         trading_styles=TRADING_STYLES,
         cover_themes=VALID_COVER_THEMES,
         avatar_colors=AVATAR_COLORS,
@@ -931,6 +970,9 @@ def api_create_post():
                     'dca_amount': strat.dca_amount or 0,
                     'timeframe': strat.timeframe or strat.dca_interval or '',
                     'summary': f'SL {strat.stop_loss_pct or 0}% / TP {strat.take_profit_pct or 0}%',
+                    'stop_loss_pct': strat.stop_loss_pct or 0,
+                    'take_profit_pct': strat.take_profit_pct or 0,
+                    'custom_rules': getattr(strat, 'custom_rules_json', '') or '',
                 })
                 if not symbol_tag:
                     symbol_tag = _sanitize_symbol_tag(strat.symbol)
@@ -1410,11 +1452,14 @@ def api_list_notifications():
     items = []
     for n in notifs:
         actor = n.actor
-        target_url = '/community'
-        if n.notif_type == 'FOLLOW' and actor:
-            target_url = f'/u/{actor.username}'
-        elif n.post_id:
-            target_url = f'/community?post={n.post_id}'
+        target_url = (getattr(n, 'target_url', '') or '').strip() or '/community'
+        if not (getattr(n, 'target_url', '') or '').strip():
+            if n.notif_type == 'FOLLOW' and actor:
+                target_url = f'/u/{actor.username}'
+            elif n.notif_type in ('BOT_TRADE', 'BOT_EVENT'):
+                target_url = '/bot'
+            elif n.post_id:
+                target_url = f'/community?post={n.post_id}'
         items.append({
             'id': n.id,
             'notif_type': n.notif_type,
@@ -1515,3 +1560,46 @@ def api_update_profile():
         'ok': True,
         'profile': serialize_user_mini(current_user, viewer_id=current_user.id),
     })
+
+
+@bp.route('/api/social/posts/<int:post_id>/review', methods=['POST'])
+@login_required
+def api_review_shared_bot(post_id):
+    if not check_rate_limit('bot_review', str(current_user.id), limit=30, window_sec=300):
+        return jsonify({'ok': False, 'error': 'รีวิวถี่เกินไป กรุณารอสักครู่'}), 429
+    post = db.session.get(SocialPost, post_id)
+    if not post:
+        return jsonify({'ok': False, 'error': 'ไม่พบโพสต์'}), 404
+    if not _parse_shared_strategy(getattr(post, 'shared_strategy_json', '')):
+        return jsonify({'ok': False, 'error': 'รีวิวได้เฉพาะโพสต์ที่แชร์บอท'}), 400
+    if post.user_id == current_user.id:
+        return jsonify({'ok': False, 'error': 'รีวิวบอทของตัวเองไม่ได้'}), 400
+    data = _get_payload()
+    try:
+        rating = int(data.get('rating') or 0)
+    except (TypeError, ValueError):
+        rating = 0
+    if rating < 1 or rating > 5:
+        return jsonify({'ok': False, 'error': 'ให้คะแนน 1 ถึง 5 ดาว'}), 400
+    comment = str(data.get('comment') or '').strip()[:280]
+    row = BotReview.query.filter_by(user_id=current_user.id, post_id=post.id).first()
+    if row:
+        row.rating = rating
+        row.comment = comment
+    else:
+        row = BotReview(user_id=current_user.id, post_id=post.id, rating=rating, comment=comment)
+        db.session.add(row)
+    db.session.commit()
+    try:
+        from app.notify import notify_user
+        notify_user(
+            post.user_id,
+            'BOT_REVIEW',
+            f'{current_user.public_name} ให้ {rating} ดาวกับบอทที่คุณแชร์',
+            post_id=post.id,
+            actor_id=current_user.id,
+            target_url=f'/community?post={post.id}',
+        )
+    except Exception:
+        pass
+    return jsonify({'ok': True, **_review_summary(post, current_user)})

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bitkub Bot — Production Backtest, Forward Test & 9-Strategy Compare Lab
+   Stupid Bot — Production Backtest, Forward Test & 9-Strategy Compare Lab
    APIs:
      window.BacktestModal.openForBot(strategyId, symbol, strategyType, defaultTab)
      window.BacktestModal.openForConfig(configObj)

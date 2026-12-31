@@ -2588,7 +2588,7 @@ class TestStandardRegistrationAndGmailVerification(unittest.TestCase):
         r_cfg = self._post_with_csrf(admin_client, '/admin/gmail-config', {
             'smtp_email': 'sender@gmail.com',
             'smtp_app_password': 'abcd efgh ijkl mnop',
-            'smtp_from_name': 'Bitkub Bot Test',
+            'smtp_from_name': 'Stupid Bot Test',
             'smtp_enabled': '1',
         })
         self.assertEqual(r_cfg.status_code, 302)
@@ -3526,6 +3526,116 @@ class TestAndroidTesterSignup(unittest.TestCase):
             'email': 'member.play@gmail.com',
         })
         self.assertIn('แอดมินเพิ่มสิทธิ์แล้ว', invited.get_data(as_text=True))
+
+
+class TestStupidBotProductUpgrade(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            owner = User(username='bot_owner', email='owner@example.com', email_verified=True, approval_status='APPROVED')
+            owner.set_password('StrongPass123!')
+            member = User(username='bot_member', email='member@example.com', email_verified=True, approval_status='APPROVED')
+            member.set_password('StrongPass123!')
+            db.session.add_all([owner, member])
+            db.session.commit()
+            self.owner_id = owner.id
+            self.member_id = member.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _client(self, user_id):
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'upgrade-csrf'
+        return client
+
+    def test_rebrand_custom_rules_share_review_and_notifications(self):
+        from app.custom_rules import decide_custom_action, sanitize_ruleset
+        from app.models import BotReview, SocialNotification, SocialPost, TradeSettings
+        from app.trading import calculate_ema, calculate_rsi
+
+        login = self.app.test_client().get('/login')
+        html = login.get_data(as_text=True)
+        self.assertIn('Stupid Bot', html)
+        self.assertIn('Dev.by Nutthawut', html)
+        self.assertNotIn('Bitkub Bot', html)
+        self.assertIn('logo-512.png', html)
+
+        rules = sanitize_ruleset({
+            'match': 'ALL',
+            'buy': [{'metric': 'rsi', 'op': '<', 'value': 35, 'period': 14}],
+            'sell': [{'metric': 'rsi', 'op': '>', 'value': 65, 'period': 14}],
+        })
+        self.assertEqual(len(rules['buy']), 1)
+        closes = [100 + i for i in range(40)]
+        self.assertIn(decide_custom_action(rules, closes, [], calculate_rsi, calculate_ema), ('', 'BUY', 'SELL'))
+        vol_rules = sanitize_ruleset({
+            'match': 'ALL',
+            'buy': [{'metric': 'volume_ratio', 'op': '>', 'value': 1.5, 'period': 5}],
+        })
+        volumes = [10, 10, 10, 10, 10, 20]
+        self.assertEqual(decide_custom_action(vol_rules, [100, 101, 102, 103, 104, 105], volumes, calculate_rsi, calculate_ema), 'BUY')
+
+        owner = self._client(self.owner_id)
+        created = owner.post('/bot', data={
+            'csrf_token': 'upgrade-csrf',
+            'symbol': 'BTC_THB',
+            'strategy_type': 'CUSTOM',
+            'dca_amount': '500',
+            'timeframe': '60',
+            'custom_rules_json': json.dumps(rules),
+            'paper_mode': '1',
+            'risk_level': 'MEDIUM',
+            'timeframe_horizon': 'SHORT',
+        }, follow_redirects=False)
+        self.assertEqual(created.status_code, 302)
+        with self.app.app_context():
+            bot = TradeSettings.query.filter_by(user_id=self.owner_id, strategy_type='CUSTOM').first()
+            self.assertIsNotNone(bot)
+            self.assertIn('rsi', bot.custom_rules_json)
+            bot_id = bot.id
+
+        posted = owner.post('/api/social/posts', json={
+            'csrf_token': 'upgrade-csrf',
+            'content': 'แชร์บอทกฎของฉัน',
+            'shared_strategy_id': bot_id,
+        })
+        self.assertEqual(posted.status_code, 201)
+        post_id = posted.get_json()['post']['id']
+        self.assertEqual(posted.get_json()['post']['shared_strategy']['strategy_type'], 'CUSTOM')
+
+        member = self._client(self.member_id)
+        cloned = member.post('/api/bots/clone-shared', json={
+            'csrf_token': 'upgrade-csrf',
+            'post_id': post_id,
+        })
+        self.assertEqual(cloned.status_code, 200)
+        self.assertTrue(cloned.get_json()['ok'])
+        reviewed = member.post(f'/api/social/posts/{post_id}/review', json={
+            'csrf_token': 'upgrade-csrf',
+            'rating': 5,
+            'comment': 'ใช้ตามง่าย',
+        })
+        self.assertEqual(reviewed.status_code, 200)
+        self.assertEqual(reviewed.get_json()['review_count'], 1)
+
+        with self.app.app_context():
+            self.assertEqual(BotReview.query.filter_by(post_id=post_id).count(), 1)
+            notes = SocialNotification.query.filter_by(user_id=self.owner_id).all()
+            self.assertTrue(any(n.notif_type in ('BOT_CLONE', 'BOT_REVIEW') for n in notes))
+
+        bot_page = owner.get('/bot')
+        self.assertEqual(bot_page.status_code, 200)
+        bot_html = bot_page.get_data(as_text=True)
+        self.assertIn('Custom Rules', bot_html)
+        self.assertIn('panel_CUSTOM', bot_html)
 
 
 if __name__ == '__main__':

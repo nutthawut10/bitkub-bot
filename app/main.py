@@ -140,6 +140,9 @@ def inject_social_globals():
         'asset_ver': _ASSET_VER,
         'is_ios_app': ('BitkubBotIOS' in ua),
         'admin_pending_count': admin_pending_count,
+        'app_name': 'Stupid Bot',
+        'app_brand': 'Stupid Bot | บอทโง่',
+        'app_credit': 'Dev.by Nutthawut (คิว) 2027',
     }
 
 DEFAULT_SYMBOLS = [
@@ -158,6 +161,7 @@ STRATEGY_META = {
     'BREAKOUT': {'risk': 'HIGH', 'horizon': 'SHORT', 'label': 'Volatility Breakout'},
     'MOMENTUM': {'risk': 'HIGH', 'horizon': 'SHORT', 'label': 'Momentum Scalper'},
     'LLM_AI': {'risk': 'MEDIUM', 'horizon': 'SHORT', 'label': 'Groq AI Trader'},
+    'CUSTOM': {'risk': 'MEDIUM', 'horizon': 'SHORT', 'label': 'Custom Rules'},
     # Backward-compatible legacy strategy types
     'CDC_ACTION_ZONE': {'risk': 'MEDIUM', 'horizon': 'LONG', 'label': 'CDC Action Zone'},
     'RSI_SCALP': {'risk': 'HIGH', 'horizon': 'SHORT', 'label': 'RSI Scalper'},
@@ -574,6 +578,18 @@ def _apply_strategy_fields(strat, form, is_new=False):
         strat.ai_confidence_min = safe_float(form.get('ai_confidence_min'), 70.0, min_val=50.0, max_val=99.0)
         strat.ai_model = (form.get('ai_model') or 'openai/gpt-oss-120b').strip()[:64]
 
+    elif strat_type == 'CUSTOM':
+        from app.custom_rules import dumps_ruleset, ruleset_is_valid
+        trade_size = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
+        if trade_size < 10:
+            return False, 'Trade Size must be at least 10 THB.'
+        raw_rules = form.get('custom_rules_json') or form.get('custom_rules') or ''
+        if not ruleset_is_valid(raw_rules):
+            return False, 'กรุณาตั้งกฎซื้อหรือขายอย่างน้อย 1 ข้อ'
+        strat.dca_amount = trade_size
+        strat.timeframe = form.get('timeframe') or '60'
+        strat.custom_rules_json = dumps_ruleset(raw_rules)
+
     elif strat_type in ('MACD_TREND', 'MACD'):
         trade_size = safe_float(form.get('dca_amount'), 0.0, min_val=0.0)
         if trade_size < 10:
@@ -602,7 +618,7 @@ def api_app_version():
         'latest_version_code': cfg['latest_version_code'],
         'min_supported_version_code': cfg['min_version_code'],
         'play_store_url': cfg['play_store_url'],
-        'release_notes_th': cfg['release_notes'] or 'อัปเดตประสิทธิภาพและฟีเจอร์ล่าสุดของ Bitkub Bot',
+        'release_notes_th': cfg['release_notes'] or 'อัปเดตประสิทธิภาพและฟีเจอร์ล่าสุดของ Stupid Bot',
     }), 200
 
 
@@ -814,13 +830,13 @@ def health():
             gw_status = 'error'
         return {
             'status': 'ok',
-            'app': 'Bitkub Bot',
+            'app': 'Stupid Bot',
             'db': 'ok',
             'db_gateway': gw_status,
             'scheduler_last_run_sec_ago': sched_sec,
         }, 200
     except Exception:
-        return {'status': 'error', 'app': 'Bitkub Bot', 'db': 'error'}, 503
+        return {'status': 'error', 'app': 'Stupid Bot', 'db': 'error'}, 503
 
 
 @bp.route('/')
@@ -2222,3 +2238,70 @@ def delete_strategy(id):
     db.session.commit()
     flash('Strategy deleted.', 'success')
     return redirect(url_for('main.bot_control'))
+
+
+@bp.route('/api/bots/clone-shared', methods=['POST'])
+@login_required
+def api_clone_shared_bot():
+    """Copy a community-shared bot into the current user's paper bots."""
+    from app.models import SocialPost
+    from app.custom_rules import dumps_ruleset, ruleset_is_valid
+    from app.entitlements import can_create_bot
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        post_id = int(payload.get('post_id') or 0)
+    except (TypeError, ValueError):
+        post_id = 0
+    post = db.session.get(SocialPost, post_id) if post_id else None
+    if not post:
+        return jsonify({'ok': False, 'error': 'ไม่พบโพสต์ที่แชร์บอท'}), 404
+    raw = getattr(post, 'shared_strategy_json', '') or ''
+    try:
+        shared = json.loads(raw) if raw else {}
+    except Exception:
+        shared = {}
+    if not isinstance(shared, dict) or not shared.get('strategy_type') or not shared.get('symbol'):
+        return jsonify({'ok': False, 'error': 'โพสต์นี้ยังไม่ได้แชร์บอท'}), 400
+
+    ok_quota, quota_reason = can_create_bot(current_user, is_paper=True)
+    if not ok_quota:
+        return jsonify({'ok': False, 'error': quota_reason}), 400
+
+    strat_type = str(shared.get('strategy_type') or 'DCA').strip().upper()
+    if strat_type not in STRATEGY_META:
+        return jsonify({'ok': False, 'error': 'กลยุทธ์นี้ยังใช้กับบอทไม่ได้'}), 400
+
+    amount = safe_float(shared.get('dca_amount'), 500.0, min_val=10.0, max_val=1000000.0)
+    new_strat = TradeSettings(
+        user_id=current_user.id,
+        symbol=str(shared.get('symbol')).strip().upper(),
+        strategy_type=strat_type,
+        dca_amount=amount,
+        timeframe=str(shared.get('timeframe') or '60')[:10],
+        stop_loss_pct=safe_float(shared.get('stop_loss_pct'), 0.0, min_val=0.0, max_val=95.0),
+        take_profit_pct=safe_float(shared.get('take_profit_pct'), 0.0, min_val=0.0, max_val=1000.0),
+        paper_mode=True,
+        is_active=False,
+        cooldown_minutes=15,
+    )
+    if strat_type == 'CUSTOM':
+        rules = shared.get('custom_rules') or shared.get('custom_rules_json') or {}
+        if not ruleset_is_valid(rules):
+            return jsonify({'ok': False, 'error': 'กฎบอทที่แชร์มาไม่ครบ'}), 400
+        new_strat.custom_rules_json = dumps_ruleset(rules)
+    db.session.add(new_strat)
+    db.session.commit()
+    try:
+        from app.notify import notify_user
+        notify_user(
+            post.user_id,
+            'BOT_CLONE',
+            f'{current_user.public_name} นำบอทที่คุณแชร์ไปลองใช้',
+            post_id=post.id,
+            actor_id=current_user.id,
+            target_url=f'/community?post={post.id}',
+        )
+    except Exception:
+        pass
+    return jsonify({'ok': True, 'strategy_id': new_strat.id, 'redirect': '/bot'})

@@ -478,8 +478,8 @@ def run_agentic_chat(user: User, message: str, channel: str = 'web') -> dict:
     history_msgs = list(reversed(recent_rows))
 
     system_prompt = (
-        'You are the Bitkub Bot Agentic AI Assistant (in-web & LINE OA @091icunf). '
-        'You know every feature of Bitkub Bot: /dashboard (Portfolio, PnL, Radar, 100k THB Paper Wallet), '
+        'You are the Stupid Bot Agentic AI Assistant (in-web & LINE OA @091icunf). '
+        'You know every feature of Stupid Bot: /dashboard (Portfolio, PnL, Radar, 100k THB Paper Wallet), '
         '/bot (9 strategies: DCA + 3Commas Safety Orders, REBALANCE Single & Multi-Coin Basket, VALUE_AVG, RSI, TREND_EMA, GRID, BREAKOUT, MOMENTUM, LLM_AI), '
         '/smart-trade (3Commas SmartTrade: Market/Limit, Split TP1/TP2/TP3, Trailing TP, SL, Move SL to Breakeven), '
         '/simulation (Paper Studio 100k THB), /wallets (Multi-Wallet Vaults & Hard Budget Caps), '

@@ -31,7 +31,7 @@ def get_gmail_config() -> dict:
 
     email = db_email or env_email
     app_password = db_pass or env_pass
-    from_name = db_from_name or 'Bitkub Bot'
+    from_name = db_from_name or 'Stupid Bot'
 
     if db_enabled_raw != '':
         enabled = str(db_enabled_raw).strip().lower() in ('1', 'true', 'yes', 'on')
@@ -88,11 +88,11 @@ def send_verification_email(user, otp_code: str, verify_url: str) -> dict:
     """Send a clean Fintech HTML verification email with 6-digit OTP + 1-click verify button."""
     to_email = (getattr(user, 'email', '') or '').strip()
     display_name = getattr(user, 'public_name', None) or getattr(user, 'username', 'Member')
-    subject = f'รหัสยืนยันอีเมล Bitkub Bot: {otp_code}'
+    subject = f'รหัสยืนยันอีเมล Stupid Bot: {otp_code}'
 
     text_body = (
         f'สวัสดีคุณ {display_name}\n\n'
-        f'รหัส OTP 6 หลักสำหรับยืนยันอีเมล Bitkub Bot ของคุณคือ: {otp_code}\n'
+        f'รหัส OTP 6 หลักสำหรับยืนยันอีเมล Stupid Bot ของคุณคือ: {otp_code}\n'
         f'หรือคลิกลิงก์เพื่อยืนยันทันที (หมดอายุใน 30 นาที):\n{verify_url}\n\n'
         'หากคุณไม่ได้ทำการสมัครสมาชิก กรุณาเพิกเฉยต่ออีเมลนี้'
     )
@@ -130,11 +130,11 @@ def send_password_reset_email(user, reset_url: str) -> dict:
     """Send a clean Fintech HTML password reset email (15-min expiry)."""
     to_email = (getattr(user, 'email', '') or '').strip()
     display_name = getattr(user, 'public_name', None) or getattr(user, 'username', 'Member')
-    subject = 'รีเซ็ตรหัสผ่านบัญชี Bitkub Bot'
+    subject = 'รีเซ็ตรหัสผ่านบัญชี Stupid Bot'
 
     text_body = (
         f'สวัสดีคุณ {display_name}\n\n'
-        f'คุณได้ขอรีเซ็ตรหัสผ่านบัญชี Bitkub Bot (@{getattr(user, "username", "")})\n'
+        f'คุณได้ขอรีเซ็ตรหัสผ่านบัญชี Stupid Bot (@{getattr(user, "username", "")})\n'
         f'กดลิงก์ด้านล่างภายใน 15 นาทีเพื่อตั้งรหัสผ่านใหม่:\n{reset_url}\n\n'
         'หากคุณไม่ได้ทำรายการนี้ กรุณาเพิกเฉยต่ออีเมลนี้'
     )

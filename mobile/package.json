@@ -2,7 +2,7 @@
   "name": "bitkub-bot-mobile",
   "version": "1.0.0",
   "private": true,
-  "description": "Bitkub Bot — AI Automated Crypto Trading Android & iOS App (Capacitor)",
+  "description": "Stupid Bot — AI Automated Crypto Trading Android & iOS App (Capacitor)",
   "scripts": {
     "cap:add:android": "npx cap add android",
     "cap:sync:android": "npx cap sync android",

@@ -1,7 +1,7 @@
 {
-  "name": "Bitkub Bot — AI Crypto Trading",
-  "short_name": "Bitkub Bot",
-  "description": "Automated Bitkub THB crypto trading bots, SmartTrade terminal, Dedicated Bot Vaults, and AI trading assistant.",
+  "name": "Stupid Bot | บอทโง่",
+  "short_name": "Stupid Bot",
+  "description": "บอทเทรดคริปโตบน Bitkub ที่ตั้งค่าง่าย แชร์กลยุทธ์ได้ และใช้งานฟรีหลังอนุมัติ",
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",

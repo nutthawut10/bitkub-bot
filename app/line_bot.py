@@ -338,7 +338,7 @@ def _resolve_ticker_price_local(tickers: dict, symbol: str) -> float:
 
 def build_menu_flex(user=None) -> dict:
     """Clean minimalist iOS-style Main Menu Flex Card."""
-    greeting = f'สวัสดี {user.public_name}' if user else 'Bitkub Bot Assistant'
+    greeting = f'สวัสดี {user.public_name}' if user else 'Stupid Bot Assistant'
     plan_tag = (getattr(user, 'plan', 'TRIAL') or 'TRIAL').upper() if user else 'AI BOT'
 
     bubble = {
@@ -442,7 +442,7 @@ def build_menu_flex(user=None) -> dict:
             ],
         },
     }
-    return _wrap_flex('Bitkub Bot — เมนูหลัก', bubble)
+    return _wrap_flex('Stupid Bot — เมนูหลัก', bubble)
 
 
 def build_portfolio_flex(user: User, tickers: dict = None) -> dict:
@@ -1180,7 +1180,7 @@ def build_link_confirmation_flex(user: User) -> dict:
                 {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': '#16A34A', 'cornerRadius': '4px', 'contents': []},
                 {'type': 'text', 'text': 'เชื่อมบัญชี LINE สำเร็จ', 'weight': 'bold', 'size': 'lg', 'color': '#0F172A', 'margin': 'md'},
                 _sep('sm'),
-                _kv_row('บัญชี Bitkub Bot', f'{user.public_name} (@{user.username})', '#0F172A'),
+                _kv_row('บัญชี Stupid Bot', f'{user.public_name} (@{user.username})', '#0F172A'),
                 _kv_row('แพ็กเกจ', (user.plan or 'TRIAL').upper(), '#1F5FA8'),
             ],
         },
@@ -1218,7 +1218,7 @@ def _ask_groq_chat_assistant(question: str, tickers: dict = None) -> str:
 
     headers = {'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'}
     sys_prompt = (
-        'You are Bitkub Bot LINE Assistant — a concise, helpful Thai/English crypto trading assistant. '
+        'You are Stupid Bot LINE Assistant — a concise, helpful Thai/English crypto trading assistant. '
         f'Live Bitkub THB prices right now: {market_ctx}. '
         'Answer in the same language as the user (Thai preferred if Thai), under 450 characters, clean plain text without markdown tables.'
     )
@@ -1829,8 +1829,8 @@ def build_rich_menu_payload() -> dict:
     return {
         'size': {'width': 2500, 'height': 1686},
         'selected': True,
-        'name': 'Bitkub Bot Flagship Menu',
-        'chatBarText': 'เมนู Bitkub Bot',
+        'name': 'Stupid Bot Flagship Menu',
+        'chatBarText': 'เมนู Stupid Bot',
         'areas': [
             {
                 'bounds': {'x': 0, 'y': 0, 'width': w1, 'height': h1},

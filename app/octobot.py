@@ -1,5 +1,5 @@
 """
-OctoBot-Style Automation Hub for Bitkub Bot.
+OctoBot-Style Automation Hub for Stupid Bot.
 
 Features inspired by OctoBot:
 1. TradingView Webhook Automation (POST /api/webhook/tradingview/<token>)
@@ -499,7 +499,7 @@ def api_octobot_notify_save():
 @bp.route('/api/octobot/notifications/test', methods=['POST'])
 @login_required
 def api_octobot_notify_test():
-    res = send_user_notification(current_user, '✅ ทดสอบการแจ้งเตือนจาก Bitkub Bot สำเร็จ!')
+    res = send_user_notification(current_user, '✅ ทดสอบการแจ้งเตือนจาก Stupid Bot สำเร็จ!')
     sent = any(v is True for v in res.values())
     if not sent:
         return jsonify({'ok': False, 'error': 'ยังไม่ได้ตั้งค่า Telegram/Discord หรือ Token ไม่ถูกต้อง', 'results': res}), 200

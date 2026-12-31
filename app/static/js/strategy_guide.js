@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bitkub Bot — Interactive Animated Strategy Guide Modal (strategy_guide.js)
+   Stupid Bot — Interactive Animated Strategy Guide Modal (strategy_guide.js)
    Smooth animated SVG visualizations + Bilingual TH/EN explanations
    ========================================================================== */
 

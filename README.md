@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="app/static/img/og-banner.png" alt="Bitkub Bot Banner" width="100%" style="max-width: 960px; border-radius: 16px;" />
+<img src="app/static/img/og-banner.png" alt="Stupid Bot Banner" width="100%" style="max-width: 960px; border-radius: 16px;" />
 
-# Bitkub Bot — AI Automated Crypto Trading Platform
+# Stupid Bot — AI Automated Crypto Trading Platform
 
 **Production-Grade Multi-User Crypto Trading Bot, SmartTrade Terminal, Dedicated Bot Vaults, Agentic AI Assistant & Social Community for Bitkub THB Spot**
 
@@ -50,7 +50,7 @@
 ## 🇬🇧 English
 
 ### Overview
-**Bitkub Bot** is a full-stack, multi-tenant crypto trading automation platform built specifically for **Bitkub (THB Spot)** with a calm, institutional Fintech interface (Light & Dark mode, Desktop `1440px+`, Mobile `390px`, and true Galaxy Z Fold 7 `344px` cover screen support). The product is free after signup: no monthly plans, credits, or checkout. Every user gets strictly isolated API credentials (Fernet AES encrypted), dedicated per-bot vaults, free ฿100,000 Paper Simulation, Groq LLM AI market intelligence, and a unified Agentic AI Assistant across both the Web App and LINE Official Account.
+**Stupid Bot** is a full-stack, multi-tenant crypto trading automation platform built specifically for **Bitkub (THB Spot)** with a calm, institutional Fintech interface (Light & Dark mode, Desktop `1440px+`, Mobile `390px`, and true Galaxy Z Fold 7 `344px` cover screen support). The product is free after signup: no monthly plans, credits, or checkout. Every user gets strictly isolated API credentials (Fernet AES encrypted), dedicated per-bot vaults, free ฿100,000 Paper Simulation, Groq LLM AI market intelligence, and a unified Agentic AI Assistant across both the Web App and LINE Official Account.
 
 ### Core Features
 
@@ -88,7 +88,7 @@
 ## 🇹🇭 ภาษาไทย
 
 ### ภาพรวมระบบ
-**Bitkub Bot** คือแพลตฟอร์มบอทเทรดคริปโตอัตโนมัติระดับ Production สำหรับกระดาน **Bitkub (THB Spot)** ที่ออกแบบด้วย Design System สไตล์ Fintech เรียบหรูเป็นหนึ่งเดียวทั้งเว็บ (รองรับทั้ง Light/Dark Mode, Desktop `1440px+`, มือถือ `390px` และหน้าจอนอก Galaxy Z Fold 7 `344px`) ใช้งานฟรีหลังสมัครสมาชิก ไม่มีแพ็กเกจรายเดือน ระบบเครดิต หรือการชำระเงิน รองรับหลายผู้ใช้งานแบบแยกบัญชีอิสระ 100% เข้ารหัส API Key ด้วย Fernet AES พร้อมพอร์ตจำลองฟรี ฿100,000, Groq AI วิเคราะห์ตลาด, แชทบอท Agentic ทั้งบนเว็บและ LINE OA
+**Stupid Bot** คือแพลตฟอร์มบอทเทรดคริปโตอัตโนมัติระดับ Production สำหรับกระดาน **Bitkub (THB Spot)** ที่ออกแบบด้วย Design System สไตล์ Fintech เรียบหรูเป็นหนึ่งเดียวทั้งเว็บ (รองรับทั้ง Light/Dark Mode, Desktop `1440px+`, มือถือ `390px` และหน้าจอนอก Galaxy Z Fold 7 `344px`) ใช้งานฟรีหลังสมัครสมาชิก ไม่มีแพ็กเกจรายเดือน ระบบเครดิต หรือการชำระเงิน รองรับหลายผู้ใช้งานแบบแยกบัญชีอิสระ 100% เข้ารหัส API Key ด้วย Fernet AES พร้อมพอร์ตจำลองฟรี ฿100,000, Groq AI วิเคราะห์ตลาด, แชทบอท Agentic ทั้งบนเว็บและ LINE OA
 
 ### ฟีเจอร์หลักครบวงจร
 
@@ -130,7 +130,7 @@ flowchart LR
     LineUser["LINE App (@091icunf)"] -->|Webhook HTTPS| Nginx
     Nginx --> Waitress["Flask + Waitress WSGI\n(Port 4500)"]
 
-    subgraph Core["Bitkub Bot Platform"]
+    subgraph Core["Stupid Bot Platform"]
         Waitress --> Auth["Auth & Multi-Tenant\n(Fernet AES + CSRF + Session)"]
         Waitress --> Trading["Trading Engine (9 Strategies)\nSmartTrade + Bot Vaults"]
         Waitress --> Agent["Unified Agentic AI Brain\n(Groq LLM + 8 Tools + Memory)"]

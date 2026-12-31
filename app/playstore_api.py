@@ -1,5 +1,5 @@
 """
-Google Play Developer API v3 (androidpublisher/v3) integration for Bitkub Bot.
+Google Play Developer API v3 (androidpublisher/v3) integration for Stupid Bot.
 
 Allows admins to manage Google Play releases, store listing metadata, graphic assets,
 and .aab uploads directly from /admin using a Fernet-encrypted Google Service Account JSON
@@ -25,10 +25,10 @@ PLAY_UPLOAD_BASE = 'https://androidpublisher.googleapis.com/upload/androidpublis
 
 DEFAULT_PACKAGE_NAME = 'com.quehome.bitkubbot'
 DEFAULT_LISTING_TH = {
-    'title': 'Bitkub Bot — AI Crypto DCA',
+    'title': 'Stupid Bot — AI Crypto DCA',
     'shortDescription': 'บอทเทรดคริปโต AI, SmartTrade และกระเป๋าแยกบอทสำหรับ Bitkub THB',
     'fullDescription': (
-        'Bitkub Bot คือแพลตฟอร์มบอทเทรดคริปโตอัตโนมัติและวิเคราะห์พอร์ตสำหรับผู้ใช้งาน Bitkub (THB Spot)\n\n'
+        'Stupid Bot คือแพลตฟอร์มบอทเทรดคริปโตอัตโนมัติและวิเคราะห์พอร์ตสำหรับผู้ใช้งาน Bitkub (THB Spot)\n\n'
         'ฟีเจอร์หลัก:\n'
         '• บอทเทรดอัตโนมัติ 9 กลยุทธ์: Smart DCA พร้อม Safety Orders, Rebalance หลายเหรียญ, CDC Action Zone, '
         'Grid Trading, RSI, EMA Trend, Breakout, Momentum และ Groq AI Trader\n'
@@ -36,7 +36,7 @@ DEFAULT_LISTING_TH = {
         '• กระเป๋าแยกบอท (Dedicated Bot Vaults) & ออมอัตโนมัติเข้ากระเป๋า (Wallet DCA): แยกเงินทุนแต่ละบอทและคำนวณต้นทุนกำไรสุทธิรวมค่าธรรมเนียม 0.25%\n'
         '• พอร์ตจำลองฟรี ฿100,000: ทดลองกลยุทธ์ด้วยราคาจริงก่อนเทรดจริง\n'
         '• ผู้ช่วย AI และชุมชนเทรด: ถาม-ตอบ วิเคราะห์เหรียญ และแชร์ไอเดียกับนักเทรด\n\n'
-        'หมายเหตุ: Bitkub Bot เป็นเครื่องมือซอฟต์แวร์เชื่อมต่อผ่าน API ไม่มีการถือครองเงินทุนของผู้ใช้ และไม่ใช่คำแนะนำการลงทุน'
+        'หมายเหตุ: Stupid Bot เป็นเครื่องมือซอฟต์แวร์เชื่อมต่อผ่าน API ไม่มีการถือครองเงินทุนของผู้ใช้ และไม่ใช่คำแนะนำการลงทุน'
     ),
 }
 
@@ -324,7 +324,7 @@ def upload_aab_release(
 
         track_clean = track if track in ('internal', 'alpha', 'beta', 'production') else 'internal'
         rel_status = status if status in ('draft', 'completed', 'inProgress') else 'draft'
-        notes_text = (release_notes_th or f'อัปเดต Bitkub Bot เวอร์ชัน {release_name}').strip()[:500]
+        notes_text = (release_notes_th or f'อัปเดต Stupid Bot เวอร์ชัน {release_name}').strip()[:500]
         r_t = requests.put(
             f'{PLAY_API_BASE}/{pkg}/edits/{edit_id}/tracks/{track_clean}',
             headers={'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'},

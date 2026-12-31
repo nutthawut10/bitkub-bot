@@ -1,4 +1,4 @@
-"""Free membership access for admin-approved Bitkub Bot users.
+"""Free membership access for admin-approved Stupid Bot users.
 
 The product is free after admin approval. Credits, paid tiers, and checkout are retired.
 Operational caps remain only as anti-abuse limits.

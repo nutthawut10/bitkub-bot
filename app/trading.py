@@ -850,11 +850,10 @@ def reset_paper_wallet(user, initial_thb=DEFAULT_PAPER_INITIAL_THB):
     return get_paper_wallet(user, tickers={})
 
 
-def get_ohlc_data(client, symbol, timeframe='1D', limit=100):
+def get_ohlc_series(client, symbol, timeframe='1D', limit=100):
     """
-    Standardized OHLC closing-price fetcher for technical strategies.
-    timeframe: '15', '60', '240', '1D'
-    Returns list of float closing prices (empty list on error).
+    Fetch aligned close and volume series for technical strategies.
+    Returns (closes, volumes); both lists are empty on error.
     """
     tf = str(timeframe or '1D')
     seconds_map = {
@@ -882,15 +881,29 @@ def get_ohlc_data(client, symbol, timeframe='1D', limit=100):
 
         if isinstance(ohlc, dict) and ohlc.get('s') == 'ok':
             raw_closes = ohlc.get('c')
+            raw_volumes = ohlc.get('v') if isinstance(ohlc.get('v'), list) else []
             if isinstance(raw_closes, list) and raw_closes:
                 closes = []
-                for val in raw_closes:
+                volumes = []
+                for idx, val in enumerate(raw_closes):
                     fval = _safe_float(val, -1.0)
                     if fval > 0:
                         closes.append(fval)
+                        vol = _safe_float(raw_volumes[idx], 0.0) if idx < len(raw_volumes) else 0.0
+                        volumes.append(max(0.0, vol))
                 if closes:
-                    return closes
-    return []
+                    return closes, volumes
+    return [], []
+
+
+def get_ohlc_data(client, symbol, timeframe='1D', limit=100):
+    """
+    Standardized OHLC closing-price fetcher for technical strategies.
+    timeframe: '15', '60', '240', '1D'
+    Returns list of float closing prices (empty list on error).
+    """
+    closes, _volumes = get_ohlc_series(client, symbol, timeframe=timeframe, limit=limit)
+    return closes
 
 
 # ==============================================================================
@@ -1212,6 +1225,7 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             notify_trade_execution(strategy.user_id, target_symbol, side_u, price, asset_qty, cost_log, True, base_label)
         except Exception:
             pass
+        _notify_in_app_trade(strategy, target_symbol, side_u, price, cost_log, True, base_label)
         return True
 
     if paper_mode:
@@ -1286,6 +1300,7 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             notify_trade_execution(strategy.user_id, target_symbol, side_u, price, asset_qty, cost_thb, True, base_label)
         except Exception:
             pass
+        _notify_in_app_trade(strategy, target_symbol, side_u, price, cost_thb, True, base_label)
         return True
 
     # Live Bitkub order
@@ -1377,9 +1392,75 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             notify_trade_execution(strategy.user_id, order_sym, side_u, price, asset_qty, cost_thb, False, base_label)
         except Exception:
             pass
+        _notify_in_app_trade(strategy, order_sym, side_u, price, cost_thb, False, base_label)
         return True
 
     logger.warning("Order rejected (%s %s): %s", side_u, order_sym, resp)
+    return False
+
+
+def _notify_in_app_trade(strategy, symbol, side, price, cost_thb, paper, label=''):
+    try:
+        from app.notify import notify_bot_trade
+        notify_bot_trade(
+            getattr(strategy, 'user_id', None),
+            symbol,
+            side,
+            price,
+            cost_thb,
+            paper=paper,
+            label=label or getattr(strategy, 'strategy_type', ''),
+        )
+    except Exception:
+        pass
+
+
+def execute_custom_rules(strategy_id):
+    """Member-designed IF/THEN rules using RSI, EMA, price change, and volume."""
+    from app.custom_rules import decide_custom_action, sanitize_ruleset
+
+    strategy = db.session.get(TradeSettings, strategy_id)
+    if not strategy or not strategy.is_active:
+        return False
+
+    paper_mode = bool(_get_attr(strategy, 'paper_mode', False))
+    client = get_client(strategy.user_id)
+    if not client and not paper_mode:
+        return False
+    eval_client = client if client is not None else BitkubClient('', '')
+
+    ruleset = sanitize_ruleset(getattr(strategy, 'custom_rules_json', '') or '')
+    if not (ruleset.get('buy') or ruleset.get('sell')):
+        return False
+
+    closes, volumes = get_ohlc_series(eval_client, strategy.symbol, strategy.timeframe or '60', limit=120)
+    if len(closes) < 20:
+        return False
+    current_price = resolve_current_price(eval_client, strategy.symbol, fallback=closes[-1])
+    if current_price <= 0:
+        return False
+
+    thb_avail, asset_avail = _get_position_and_funds(client, strategy, current_price)
+    if thb_avail is None:
+        return False
+    if _try_risk_exit(client, strategy, current_price, asset_avail):
+        return True
+    if is_in_cooldown(strategy):
+        return False
+
+    action = decide_custom_action(ruleset, closes, volumes, calculate_rsi, calculate_ema)
+    trade_amount = _safe_float(strategy.dca_amount, 500.0) or 500.0
+    if action == 'BUY':
+        buy_amt = _resolve_buy_amount_thb(strategy, trade_amount, thb_avail)
+        if thb_avail >= buy_amt and buy_amt >= MIN_ORDER_THB:
+            return execute_order(client, strategy, 'BUY', buy_amt, current_price, label='CUSTOM')
+    elif action == 'SELL':
+        if _is_bot_vault(_get_assigned_wallet(strategy)):
+            sell_amt_asset = asset_avail
+        else:
+            sell_amt_asset = min(trade_amount / current_price, asset_avail) if current_price else 0.0
+        if sell_amt_asset * current_price >= MIN_ORDER_THB:
+            return execute_order(client, strategy, 'SELL', sell_amt_asset, current_price, label='CUSTOM')
     return False
 
 
@@ -2995,6 +3076,7 @@ STRATEGY_DISPATCH = {
     'BB': execute_breakout,
     'MOMENTUM': execute_momentum,
     'LLM_AI': execute_llm_ai_strategy,
+    'CUSTOM': execute_custom_rules,
     'CDC_ACTION_ZONE': execute_cdc_action_zone,
     'MACD_TREND': execute_macd_trend,
     'MACD': execute_macd_trend,

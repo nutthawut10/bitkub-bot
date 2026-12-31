@@ -7,11 +7,11 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Bitkub Bot">
+    <meta name="apple-mobile-web-app-title" content="{{ app_name|default('Stupid Bot') }}">
     <meta name="theme-color" content="#F3F7FC">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <title>{% block title %}Bitkub Bot — ระบบบอทเทรดคริปโต AI อัตโนมัติบน Bitkub{% endblock %}</title>
+    <title>{% block title %}{{ app_brand|default('Stupid Bot | บอทโง่') }} — ระบบบอทเทรดคริปโตบน Bitkub{% endblock %}</title>
     {% set seo_desc %}{% block meta_description %}{{ seo_default_description }}{% endblock %}{% endset %}
     {% set seo_page_robots %}{% block meta_robots %}{{ seo_robots }}{% endblock %}{% endset %}
     {% set seo_page_canonical %}{% block canonical_url %}{{ seo_canonical }}{% endblock %}{% endset %}
@@ -20,9 +20,9 @@
     <meta name="robots" content="{{ seo_page_robots|trim }}">
     <meta name="googlebot" content="{{ seo_page_robots|trim }}">
     <meta name="bingbot" content="{{ seo_page_robots|trim }}">
-    <meta name="keywords" content="Bitkub Bot, บอทเทรด Bitkub, DCA Bitkub, Grid Bot, Rebalance คริปโต, Groq AI Trading, เทรดคริปโตอัตโนมัติ">
+    <meta name="keywords" content="Stupid Bot, บอทโง่, บอทเทรด Bitkub, DCA Bitkub, Grid Bot, Rebalance คริปโต, Groq AI Trading, เทรดคริปโตอัตโนมัติ">
     <meta name="author" content="Nutthawut">
-    <meta name="application-name" content="Bitkub Bot">
+    <meta name="application-name" content="{{ app_name|default('Stupid Bot') }}">
     <meta name="format-detection" content="telephone=no">
     <link rel="canonical" href="{{ seo_page_canonical|trim }}">
     <link rel="alternate" hreflang="th" href="{{ seo_page_canonical|trim }}">
@@ -56,8 +56,8 @@
     <script type="application/ld+json">{{ seo_jsonld|tojson }}</script>
     {% endblock %}
 
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='favg' x1='6' y1='4' x2='58' y2='60' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23163A66'/%3E%3Cstop offset='100%25' stop-color='%231F5FA8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='url(%23favg)'/%3E%3Cpath d='M16 44L25.5 32.5L32.5 37.5L46 21' fill='none' stroke='%23F4F8FD' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='47' cy='18' r='3.2' fill='%23B9D4F0'/%3E%3C/svg%3E">
-    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='atig' x1='6' y1='4' x2='58' y2='60' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23163A66'/%3E%3Cstop offset='100%25' stop-color='%231F5FA8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='url(%23atig)'/%3E%3Cpath d='M16 44L25.5 32.5L32.5 37.5L46 21' fill='none' stroke='%23F4F8FD' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='47' cy='18' r='3.2' fill='%23B9D4F0'/%3E%3C/svg%3E">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon-32.png') }}?v={{ asset_ver|default('20261231') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/apple-touch-icon.png') }}?v={{ asset_ver|default('20261231') }}">
     <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -84,6 +84,7 @@
     {% block head_extra %}{% endblock %}
 </head>
 <body>
+    <div class="ptr-indicator" id="ptrIndicator" aria-hidden="true"><span></span></div>
     {% set endpoint = request.endpoint or '' %}
     {% set req_path = request.path or '' %}
     {% set user_is_admin = current_user.is_authenticated and (current_user.is_admin if current_user.is_admin is defined else false) %}
@@ -113,7 +114,7 @@
         'รออนุมัติบัญชี' if endpoint == 'auth.pending_approval' else
         'เข้าสู่ระบบ' if endpoint in ['auth.login', 'main.index'] else
         'สมัครสมาชิก' if endpoint == 'auth.register' else
-        'Bitkub Bot'
+        app_name|default('Stupid Bot')
     ) %}
     {% set default_page_i18n = (
         'nav.dashboard' if endpoint == 'main.dashboard' else
@@ -138,7 +139,7 @@
             <div class="d-flex align-items-center gap-3 min-w-0">
                 <a class="brand-mark" href="{{ home_href }}">
                     {{ brand_logo(30, 'desk') }}
-                    <span class="brand-title" style="font-size:1.02rem;">Bitkub Bot</span>
+                    <span class="brand-title" style="font-size:1.02rem;">{{ app_name|default('Stupid Bot') }}</span>
                 </a>
 
                 {% if user_can_use_app %}
@@ -231,7 +232,7 @@
     <!-- Compact sticky header (< 992px, including Fold 7 and tablets) -->
     <header class="ios-mobile-header">
         <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1 overflow-hidden" style="min-width:0;flex:1;">
-            <a href="{{ home_href }}" aria-label="Bitkub Bot Home" style="text-decoration:none;flex-shrink:0;">
+            <a href="{{ home_href }}" aria-label="{{ app_name|default('Stupid Bot') }} Home" style="text-decoration:none;flex-shrink:0;">
                 {{ brand_logo(30, 'mob') }}
             </a>
             <h1 class="ios-mobile-title text-truncate mb-0" {% if default_page_i18n %}data-i18n="{{ default_page_i18n }}"{% endif %}>{% block page_title %}{{ default_page_title }}{% endblock %}</h1>
@@ -262,7 +263,7 @@
                     </svg>
                 </a>
 
-                <button type="button" class="ios-mob-glass-btn web-chat-launcher-mob" id="webChatLauncherMob" aria-controls="webAgentChatPanel" aria-expanded="false" aria-label="เปิดผู้ช่วย AI Bitkub Bot" title="ผู้ช่วย AI Bitkub Bot">
+                <button type="button" class="ios-mob-glass-btn web-chat-launcher-mob" id="webChatLauncherMob" aria-controls="webAgentChatPanel" aria-expanded="false" aria-label="เปิดผู้ช่วย AI Stupid Bot" title="ผู้ช่วย AI Stupid Bot">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
                         <path d="M9 10h.01M12 10h.01M15 10h.01"></path>
@@ -720,8 +721,8 @@
                 id="webChatLauncher"
                 aria-controls="webAgentChatPanel"
                 aria-expanded="false"
-                aria-label="เปิดผู้ช่วย AI Bitkub Bot"
-                title="ผู้ช่วย AI Bitkub Bot">
+                aria-label="เปิดผู้ช่วย AI Stupid Bot"
+                title="ผู้ช่วย AI Stupid Bot">
             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
                 <path d="M9 10h.01M12 10h.01M15 10h.01"></path>
@@ -732,12 +733,12 @@
 
     {% if user_can_use_app %}
     <!-- Floating Agentic AI Chat Panel -->
-    <section class="web-chat-panel" id="webAgentChatPanel" role="dialog" aria-label="Bitkub Bot AI Assistant" aria-hidden="true">
+    <section class="web-chat-panel" id="webAgentChatPanel" role="dialog" aria-label="Stupid Bot AI Assistant" aria-hidden="true">
         <header class="web-chat-header">
             <div class="d-flex align-items-center gap-2 min-w-0">
                 <span class="web-chat-status-dot" aria-hidden="true"></span>
                 <div class="min-w-0">
-                    <div class="fw-semibold text-truncate" style="font-size:0.88rem;line-height:1.2;">ผู้ช่วย AI Bitkub Bot</div>
+                    <div class="fw-semibold text-truncate" style="font-size:0.88rem;line-height:1.2;">ผู้ช่วย AI Stupid Bot</div>
                     <div class="text-secondary text-truncate" style="font-size:0.7rem;">จำบริบทการคุย · สั่งงานบอทและวิเคราะห์สด</div>
                 </div>
             </div>
@@ -821,6 +822,8 @@
             });
         }
     </script>
+
+    <footer class="app-credit-footer">{{ app_credit|default('Dev.by Nutthawut (คิว) 2027') }}</footer>
 
     {% block scripts %}{% endblock %}
 </body>

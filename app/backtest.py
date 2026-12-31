@@ -1,5 +1,5 @@
 """
-Backtest & Forward Test Engine for Bitkub Bot.
+Backtest & Forward Test Engine for Stupid Bot.
 
 - Backtest: Fetches real historical OHLC candles from Bitkub (/tradingview/history)
   and simulates all 9 strategies (including Multi-Coin Fund Rebalance) with realistic

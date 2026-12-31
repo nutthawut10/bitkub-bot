@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bitkub Bot — iOS Liquid Glass UI Runtime (app.js)
+   Stupid Bot — iOS Liquid Glass UI Runtime (app.js)
    Theme management, Chart palette helper, Toasts, Mobile UX
    ========================================================================== */
 
@@ -179,9 +179,9 @@
             display: function (ctx) {
                 return ctx.dataIndex === lastIndexWithValue(ctx.dataset.data);
             },
-            align: 'left',
+            align: 'top',
             anchor: 'end',
-            offset: 6,
+            offset: 4,
             clamp: true,
             clip: false,
             backgroundColor: color || pal.blue,
@@ -214,13 +214,15 @@
         const text = kind === 'BUY' ? (th ? 'ซื้อ' : 'BUY') : (th ? 'ขาย' : 'SELL');
         return {
             display: function (ctx) {
+                if (window.innerWidth < 576) return false;
                 const data = ctx.dataset.data || [];
                 if (data[ctx.dataIndex] == null) return false;
                 const idxs = [];
                 data.forEach(function (v, i) { if (v != null) idxs.push(i); });
-                if (idxs.length <= 6) return true;
+                const maxLabels = window.innerWidth < 992 ? 3 : 6;
+                if (idxs.length <= maxLabels) return true;
                 const pos = idxs.indexOf(ctx.dataIndex);
-                const stride = Math.ceil(idxs.length / 6);
+                const stride = Math.ceil(idxs.length / maxLabels);
                 return pos === 0 || pos === idxs.length - 1 || (pos % stride === 0);
             },
             align: kind === 'BUY' ? 'bottom' : 'top',
@@ -466,6 +468,19 @@
         if (window.Chart && window.Chart.defaults && window.Chart.defaults.font) {
             window.Chart.defaults.font.family = "'Prompt', -apple-system, BlinkMacSystemFont, sans-serif";
         }
+        const resizeCharts = () => {
+            if (!window.Chart) return;
+            const registry = window.Chart.instances;
+            if (!registry) return;
+            const charts = typeof registry.forEach === 'function'
+                ? (() => { const list = []; registry.forEach((chart) => list.push(chart)); return list; })()
+                : Object.values(registry);
+            charts.forEach((chart) => {
+                try { if (chart && typeof chart.resize === 'function') chart.resize(); } catch (err) {}
+            });
+        };
+        window.addEventListener('resize', resizeCharts);
+        window.addEventListener('orientationchange', () => setTimeout(resizeCharts, 180));
 
         // Sync toggle icons with current theme
         applyTheme(document.documentElement.getAttribute('data-bs-theme') || getPreferredTheme());
@@ -613,6 +628,47 @@
             }
             lastTouchEnd = now;
         }, { passive: false });
+
+        // iOS-style pull to refresh with light haptic feedback
+        const ptr = document.getElementById('ptrIndicator');
+        let ptrStartY = 0;
+        let ptrDelta = 0;
+        let ptrArmed = false;
+        const ptrHaptic = () => {
+            try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) {}
+        };
+        document.addEventListener('touchstart', (e) => {
+            if (!e.touches || e.touches.length !== 1) return;
+            if (window.scrollY > 2) return;
+            if (e.target.closest('input, textarea, select, .modal, .web-chat-panel, .ios-more-sheet, .modern-select-sheet')) return;
+            ptrStartY = e.touches[0].clientY;
+            ptrDelta = 0;
+            ptrArmed = true;
+        }, { passive: true });
+        document.addEventListener('touchmove', (e) => {
+            if (!ptrArmed || !e.touches) return;
+            ptrDelta = e.touches[0].clientY - ptrStartY;
+            if (ptr && ptrDelta > 12 && window.scrollY <= 2) {
+                const shown = Math.min(ptrDelta, 92);
+                ptr.classList.add('is-visible');
+                ptr.style.transform = 'translate(-50%, ' + Math.max(8, shown - 28) + 'px)';
+                ptr.classList.toggle('is-ready', shown >= 72);
+            }
+        }, { passive: true });
+        document.addEventListener('touchend', () => {
+            if (!ptrArmed) return;
+            ptrArmed = false;
+            const ready = ptrDelta >= 72 && window.scrollY <= 2;
+            if (ptr) {
+                ptr.classList.remove('is-visible', 'is-ready');
+                ptr.style.transform = '';
+            }
+            if (ready) {
+                ptrHaptic();
+                window.location.reload();
+            }
+            ptrDelta = 0;
+        }, { passive: true });
     });
 
     function bindComposer(textarea) {

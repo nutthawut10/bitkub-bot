@@ -362,7 +362,7 @@ def verify_email():
             session['_sv'] = int(getattr(user, 'session_version', 1) or 1)
 
         if getattr(user, 'can_use_app', True):
-            flash('ยืนยันอีเมลสำเร็จ! ยินดีต้อนรับสู่ Bitkub Bot', 'success')
+            flash('ยืนยันอีเมลสำเร็จ! ยินดีต้อนรับสู่ Stupid Bot', 'success')
         else:
             flash('ยืนยันอีเมลสำเร็จ บัญชีของคุณรอแอดมินอนุมัติก่อนใช้งาน', 'success')
         return redirect(_home_url_for(user))
@@ -511,7 +511,7 @@ def forgot_password():
                     from app.line_bot import push_line_messages
                     push_line_messages(line_uid, [{
                         'type': 'text',
-                        'text': f'คำขอรีเซ็ตรหัสผ่าน Bitkub Bot (@{user.username})\nกดลิงก์นี้ภายใน 15 นาที:\n{reset_url}',
+                        'text': f'คำขอรีเซ็ตรหัสผ่าน Stupid Bot (@{user.username})\nกดลิงก์นี้ภายใน 15 นาที:\n{reset_url}',
                     }])
                 except Exception:
                     pass

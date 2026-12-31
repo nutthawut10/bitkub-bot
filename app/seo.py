@@ -6,13 +6,14 @@ from xml.sax.saxutils import escape
 
 from flask import Blueprint, Response, request
 
+from app.brand import APP_BRAND, APP_NAME, APP_TAGLINE
+
 bp = Blueprint('seo', __name__)
 
-SITE_NAME = 'Bitkub Bot'
+SITE_NAME = APP_NAME
 DEFAULT_DESCRIPTION = (
-    'ระบบบอทเทรดคริปโตอัตโนมัติบน Bitkub พร้อม Groq AI วิเคราะห์ตลาด, '
-    'กองทุน Rebalance หลายเหรียญ, Smart DCA, Grid Bot และพอร์ตจำลอง ฿100,000 '
-    'ใช้งานฟรีหลังแอดมินอนุมัติ'
+    f'{APP_BRAND} — {APP_TAGLINE} '
+    'พร้อม Groq AI, กองทุน Rebalance, Smart DCA, Grid Bot, กฎบอทที่ออกแบบเอง และพอร์ตจำลอง ฿100,000'
 )
 
 PUBLIC_PAGES = [
@@ -260,7 +261,7 @@ def inject_seo():
 def robots_txt():
     base_url = site_base()
     lines = [
-        '# Bitkub Bot crawler policy',
+        '# Stupid Bot crawler policy',
         '# Public pages are open to search, social preview, and AI crawlers.',
         '# Signed-in app, admin, and API paths stay closed.',
         '',
@@ -339,7 +340,7 @@ def llms_txt():
         '',
         f'> {DEFAULT_DESCRIPTION}',
         '',
-        'Bitkub Bot is a free multi-user crypto trading web app for Bitkub THB spot.',
+        'Stupid Bot is a free multi-user crypto trading web app for Bitkub THB spot.',
         'Public pages below may be crawled. Signed-in portfolio, bot, wallet, and API pages are private.',
         '',
         '## Public pages',

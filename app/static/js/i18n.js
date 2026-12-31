@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bitkub Bot — Bilingual i18n Engine (Default: Thai 'th', supports 'en')
+   Stupid Bot — Bilingual i18n Engine (Default: Thai 'th', supports 'en')
    ========================================================================== */
 
 (function () {
@@ -428,7 +428,7 @@
             'auth.hero_title_1': 'Bitkub trading bots, ',
             'auth.hero_title_accent': 'calm and disciplined.',
             'auth.hero_sub': 'Run Groq AI, Smart DCA, Grid, and Rebalance around the clock, with a simulation wallet before live trading.',
-            'auth.reg_title_1': 'Start using Bitkub Bot ',
+            'auth.reg_title_1': 'Start using Stupid Bot ',
             'auth.reg_title_accent': 'after admin approval.',
             'auth.reg_sub': 'Create an account in seconds, test strategies on live Bitkub prices, then connect API keys when you are ready.',
             'auth.card_ai_title': 'Groq AI Trader',
@@ -467,7 +467,7 @@
             'auth.password_hint': 'Use at least 8 characters for strong account security.',
             'auth.btn_login': 'Sign In',
             'auth.btn_register': 'Create Account',
-            'auth.no_account': 'New to Bitkub Bot?',
+            'auth.no_account': 'New to Stupid Bot?',
             'auth.create_account': 'Create Account',
             'auth.has_account': 'Already have an account?',
 

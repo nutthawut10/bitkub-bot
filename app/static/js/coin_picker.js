@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bitkub Bot — Modern iOS Liquid Glass Coin Picker (coin_picker.js)
+   Stupid Bot — Modern iOS Liquid Glass Coin Picker (coin_picker.js)
    Auto-upgrades any <select data-coin-picker> into a searchable visual picker
    ========================================================================== */
 

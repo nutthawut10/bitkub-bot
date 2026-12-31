@@ -1,6 +1,6 @@
 {% extends "base.html" %}
-{% block title %}{{ profile.public_name }} (@{{ profile.username }}) — Bitkub Bot{% endblock %}
-{% block meta_description %}{% if profile_private %}โปรไฟล์นี้เป็นส่วนตัว{% else %}{{ profile.public_name }} (@{{ profile.username }}) บนชุมชน Bitkub Bot{% if profile.bio %} — {{ profile.bio }}{% endif %}{% endif %}{% endblock %}
+{% block title %}{{ profile.public_name }} (@{{ profile.username }}) — Stupid Bot{% endblock %}
+{% block meta_description %}{% if profile_private %}โปรไฟล์นี้เป็นส่วนตัว{% else %}{{ profile.public_name }} (@{{ profile.username }}) บนชุมชน Stupid Bot{% if profile.bio %} — {{ profile.bio }}{% endif %}{% endif %}{% endblock %}
 {% block meta_robots %}{% if profile_private %}noindex, nofollow{% else %}{{ seo_robots }}{% endif %}{% endblock %}
 {% block og_type %}profile{% endblock %}
 {% block page_title %}โปรไฟล์สมาชิก{% endblock %}
@@ -340,7 +340,7 @@
                             </span>
                         </div>
                         <div class="text-secondary small mt-1">
-                            @{{ profile.username }}{% if not profile_private %} · {% if joined_date %}เข้าร่วม {{ joined_date }}{% else %}สมาชิก Bitkub Bot{% endif %}{% endif %}
+                            @{{ profile.username }}{% if not profile_private %} · {% if joined_date %}เข้าร่วม {{ joined_date }}{% else %}สมาชิก Stupid Bot{% endif %}{% endif %}
                         </div>
                     </div>
                 </div>
@@ -487,6 +487,14 @@
                         <option value="{{ st }}">{{ st }}</option>
                         {% endfor %}
                     </select>
+                    {% if user_strategies %}
+                    <select id="composer-shared-strategy" class="social-select-compact" aria-label="แนบกลยุทธ์บอทของคุณ">
+                        <option value="">แนบบอท</option>
+                        {% for s in user_strategies %}
+                        <option value="{{ s.id }}">{{ s.strategy_type }} • {{ s.symbol }}</option>
+                        {% endfor %}
+                    </select>
+                    {% endif %}
                     <div class="sentiment-group" role="group" aria-label="มุมมองตลาด">
                         <button type="button" class="sentiment-opt" data-sentiment="BULLISH"><i class="fas fa-arrow-trend-up me-1"></i>ขาขึ้น</button>
                         <button type="button" class="sentiment-opt active" data-sentiment="NEUTRAL">เป็นกลาง</button>
@@ -593,17 +601,33 @@
                     {% endif %}
 
                     {% if post.shared_strategy %}
-                    <div class="shared-strategy-card d-flex flex-wrap align-items-center justify-content-between gap-2">
-                        <div class="min-w-0">
-                            <div class="fw-bold small"><i class="fas fa-robot text-primary me-1"></i>{{ post.shared_strategy.label }}</div>
-                            <div class="text-secondary" style="font-size: 0.74rem;">
-                                {% if post.shared_strategy.dca_amount %}฿{{ "{:,.0f}".format(post.shared_strategy.dca_amount) }} · {% endif %}
-                                {{ post.shared_strategy.summary or 'กลยุทธ์ที่แชร์จากบอทจริง' }}
+                    <div class="shared-strategy-card">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div class="min-w-0">
+                                <div class="fw-bold small"><i class="fas fa-robot text-primary me-1"></i>{{ post.shared_strategy.label }}</div>
+                                <div class="text-secondary" style="font-size: 0.74rem;">
+                                    {% if post.shared_strategy.dca_amount %}฿{{ "{:,.0f}".format(post.shared_strategy.dca_amount) }} · {% endif %}
+                                    {{ post.shared_strategy.summary or 'กลยุทธ์ที่แชร์จากบอทจริง' }}
+                                </div>
+                                <div class="bot-review-meta">{% if post.review_count %}★ {{ '%.1f'|format(post.review_avg) }} · {{ post.review_count }} รีวิว{% else %}ยังไม่มีรีวิว{% endif %}</div>
                             </div>
+                            {% if not is_guest %}
+                            <button type="button" class="ios-btn-secondary ios-btn-sm px-2 py-1 js-clone-bot" data-post-id="{{ post.id }}" style="font-size: 0.73rem;">
+                                <i class="fas fa-copy me-1"></i>ลองกลยุทธ์นี้
+                            </button>
+                            {% endif %}
                         </div>
-                        <a href="{{ url_for('main.bot_control') }}" class="ios-btn-secondary ios-btn-sm px-2 py-1 text-decoration-none" style="font-size: 0.73rem;">
-                            <i class="fas fa-copy me-1"></i>ลองกลยุทธ์นี้
-                        </a>
+                        {% if not is_guest and post.author and not post.author.is_self %}
+                        <form class="bot-review-form js-bot-review" data-post-id="{{ post.id }}">
+                            <select class="social-select-compact" name="rating" aria-label="ให้ดาว">
+                                {% for n in [5,4,3,2,1] %}
+                                <option value="{{ n }}" {% if post.my_review and post.my_review.rating == n %}selected{% endif %}>{{ n }} ดาว</option>
+                                {% endfor %}
+                            </select>
+                            <input type="text" class="social-comment-input" name="comment" maxlength="280" placeholder="รีวิวสั้นๆ" value="{{ post.my_review.comment if post.my_review else '' }}">
+                            <button type="submit" class="ios-btn-primary ios-btn-sm px-3">รีวิว</button>
+                        </form>
+                        {% endif %}
                     </div>
                     {% endif %}
 
@@ -1207,7 +1231,7 @@
         const imgHtml = post.image_url ? `<div class="social-post-img-wrap"><img src="${escapeHtml(post.image_url)}" alt="รูปประกอบโพสต์" loading="lazy" class="js-lightbox-img"></div>` : '';
         const shared = post.shared_strategy;
         const sharedCard = shared
-            ? `<div class="shared-strategy-card d-flex flex-wrap align-items-center justify-content-between gap-2"><div class="min-w-0"><div class="fw-bold small"><i class="fas fa-robot text-primary me-1"></i>${escapeHtml(shared.label || '')}</div><div class="text-secondary" style="font-size:0.74rem;">${shared.dca_amount ? '฿' + Number(shared.dca_amount).toLocaleString() + ' · ' : ''}${escapeHtml(shared.summary || 'กลยุทธ์ที่แชร์จากบอทจริง')}</div></div><a href="/bot" class="ios-btn-secondary ios-btn-sm px-2 py-1 text-decoration-none" style="font-size:0.73rem;"><i class="fas fa-copy me-1"></i>ลองกลยุทธ์นี้</a></div>`
+            ? `<div class="shared-strategy-card"><div class="d-flex flex-wrap align-items-center justify-content-between gap-2"><div class="min-w-0"><div class="fw-bold small"><i class="fas fa-robot text-primary me-1"></i>${escapeHtml(shared.label || '')}</div><div class="text-secondary" style="font-size:0.74rem;">${shared.dca_amount ? '฿' + Number(shared.dca_amount).toLocaleString() + ' · ' : ''}${escapeHtml(shared.summary || 'กลยุทธ์ที่แชร์จากบอทจริง')}</div><div class="bot-review-meta">${post.review_count ? ('★ ' + Number(post.review_avg || 0).toFixed(1) + ' · ' + post.review_count + ' รีวิว') : 'ยังไม่มีรีวิว'}</div></div>${IS_GUEST ? '' : `<button type="button" class="ios-btn-secondary ios-btn-sm px-2 py-1 js-clone-bot" data-post-id="${post.id}" style="font-size:0.73rem;"><i class="fas fa-copy me-1"></i>ลองกลยุทธ์นี้</button>`}</div>${(!IS_GUEST && post.author && !post.author.is_self) ? `<form class="bot-review-form js-bot-review" data-post-id="${post.id}"><select class="social-select-compact" name="rating" aria-label="ให้ดาว">${[5,4,3,2,1].map(n => `<option value="${n}" ${post.my_review && Number(post.my_review.rating) === n ? 'selected' : ''}>${n} ดาว</option>`).join('')}</select><input type="text" class="social-comment-input" name="comment" maxlength="280" placeholder="รีวิวสั้นๆ" value="${escapeHtml((post.my_review && post.my_review.comment) || '')}"><button type="submit" class="ios-btn-primary ios-btn-sm px-3">รีวิว</button></form>` : ''}</div>`
             : '';
         const pinHtml = post.is_pinned ? `<div class="small text-primary fw-semibold mb-2"><i class="fas fa-thumbtack me-1"></i>ปักหมุดแล้ว</div>` : '';
         const reportBtn = (!a.is_self)
@@ -1291,6 +1315,7 @@
                     content: content,
                     symbol_tag: document.getElementById('composer-symbol').value || '',
                     strategy_tag: document.getElementById('composer-strategy').value || '',
+                    shared_strategy_id: (document.getElementById('composer-shared-strategy') || {}).value || '',
                     sentiment: selectedSentiment
                 });
                 const feedList = document.getElementById('social-feed-list');
@@ -1465,6 +1490,20 @@
             return;
         }
 
+        const cloneBtn = e.target.closest('.js-clone-bot');
+        if (cloneBtn) {
+            cloneBtn.disabled = true;
+            try {
+                const data = await apiPost('/api/bots/clone-shared', { post_id: cloneBtn.dataset.postId });
+                showNotice('คัดลอกบอทไปหน้าจัดการบอทแล้ว เปิดเป็นโหมดจำลองไว้ก่อน', 'success');
+                if (data.redirect) window.location.href = data.redirect;
+            } catch (err) {
+                showNotice(err.message, 'danger');
+                cloneBtn.disabled = false;
+            }
+            return;
+        }
+
         const shareBtn = e.target.closest('.js-share-post');
         if (shareBtn) {
             const postId = shareBtn.dataset.postId;
@@ -1557,6 +1596,27 @@
     });
 
     document.addEventListener('submit', async (e) => {
+        const reviewForm = e.target.closest('.js-bot-review');
+        if (reviewForm) {
+            e.preventDefault();
+            const btn = reviewForm.querySelector('button[type="submit"]');
+            if (btn) btn.disabled = true;
+            try {
+                const data = await apiPost(`/api/social/posts/${reviewForm.dataset.postId}/review`, {
+                    rating: reviewForm.rating.value,
+                    comment: reviewForm.comment.value || '',
+                });
+                const card = reviewForm.closest('.shared-strategy-card');
+                const meta = card ? card.querySelector('.bot-review-meta') : null;
+                if (meta) meta.textContent = data.review_count ? (`★ ${Number(data.review_avg || 0).toFixed(1)} · ${data.review_count} รีวิว`) : 'ยังไม่มีรีวิว';
+                showNotice('บันทึกรีวิวแล้ว', 'success');
+            } catch (err) {
+                showNotice(err.message, 'danger');
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+            return;
+        }
         const form = e.target.closest('.js-comment-form');
         if (!form) return;
         e.preventDefault();

@@ -1,5 +1,5 @@
 """
-Standalone High-Scale Level A Worker for Bitkub Bot.
+Standalone High-Scale Level A Worker for Stupid Bot.
 Run this process separately when scaling Web servers with ENABLE_SCHEDULER=0.
 """
 import os
@@ -18,7 +18,7 @@ from app.scheduler import run_scheduler
 def main():
     app = create_app()
     scheduler = run_scheduler(app)
-    print('[worker] Bitkub Bot Scheduler Worker started (Ctrl+C to stop)', flush=True)
+    print('[worker] Stupid Bot Scheduler Worker started (Ctrl+C to stop)', flush=True)
 
     stop_flag = {'stop': False}
 

@@ -115,7 +115,7 @@ def index():
         'smtp_email': get_platform_setting('smtp_email', ''),
         'has_smtp_password': bool(raw_smtp_pw),
         'masked_smtp_password': f"••••••••{raw_smtp_pw[-4:]}" if len(raw_smtp_pw) >= 4 else ('••••••••' if raw_smtp_pw else ''),
-        'smtp_from_name': get_platform_setting('smtp_from_name', 'Bitkub Bot') or 'Bitkub Bot',
+        'smtp_from_name': get_platform_setting('smtp_from_name', 'Stupid Bot') or 'Stupid Bot',
         'smtp_enabled': str(get_platform_setting('smtp_enabled', '0')).strip().lower() in ('1', 'true', 'yes', 'on'),
     }
 
@@ -155,7 +155,7 @@ def index():
 def update_gmail_config():
     smtp_email = (request.form.get('smtp_email') or '').strip().lower()
     smtp_app_password = (request.form.get('smtp_app_password') or '').strip().replace(' ', '')
-    smtp_from_name = (request.form.get('smtp_from_name') or 'Bitkub Bot').strip()[:80] or 'Bitkub Bot'
+    smtp_from_name = (request.form.get('smtp_from_name') or 'Stupid Bot').strip()[:80] or 'Stupid Bot'
     smtp_enabled = '1' if str(request.form.get('smtp_enabled') or '').strip().lower() in ('1', 'true', 'on', 'yes') else '0'
 
     set_platform_setting('smtp_email', smtp_email, is_secret=False)
@@ -180,9 +180,9 @@ def test_gmail_config():
         from app.mailer import send_gmail_html
         res = send_gmail_html(
             to_email,
-            'Bitkub Bot — ทดสอบการเชื่อมต่อ Gmail SMTP สำเร็จ',
-            '<div style="font-family:sans-serif;padding:24px;background:#F7F8FA;"><div style="max-width:480px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;padding:24px;"><h2 style="margin:0 0 8px;color:#0F172A;">Bitkub Bot</h2><p style="color:#526071;margin:0;">การเชื่อมต่อ Gmail SMTP สำหรับส่งรหัสยืนยันอีเมลและรีเซ็ตรหัสผ่านพร้อมใช้งานแล้ว</p></div></div>',
-            text_body='Bitkub Bot — การเชื่อมต่อ Gmail SMTP พร้อมใช้งานแล้ว',
+            'Stupid Bot — ทดสอบการเชื่อมต่อ Gmail SMTP สำเร็จ',
+            '<div style="font-family:sans-serif;padding:24px;background:#F7F8FA;"><div style="max-width:480px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;padding:24px;"><h2 style="margin:0 0 8px;color:#0F172A;">Stupid Bot</h2><p style="color:#526071;margin:0;">การเชื่อมต่อ Gmail SMTP สำหรับส่งรหัสยืนยันอีเมลและรีเซ็ตรหัสผ่านพร้อมใช้งานแล้ว</p></div></div>',
+            text_body='Stupid Bot — การเชื่อมต่อ Gmail SMTP พร้อมใช้งานแล้ว',
         )
         if res.get('ok'):
             flash(f'ส่งอีเมลทดสอบไปยัง {to_email} เรียบร้อยแล้ว', 'success')
@@ -238,12 +238,12 @@ def _notify_approval(user, approved):
         if not is_gmail_configured():
             return
         if approved:
-            subject = 'Bitkub Bot — บัญชีของคุณได้รับอนุมัติแล้ว'
+            subject = 'Stupid Bot — บัญชีของคุณได้รับอนุมัติแล้ว'
             body = f'<p>บัญชี <strong>{user.username}</strong> ได้รับอนุมัติแล้ว เข้าสู่ระบบเพื่อเริ่มใช้งานได้ทันที</p>'
             text = f'บัญชี {user.username} ได้รับอนุมัติแล้ว'
         else:
             note = (user.approval_note or '').strip()
-            subject = 'Bitkub Bot — บัญชียังไม่ได้รับอนุมัติ'
+            subject = 'Stupid Bot — บัญชียังไม่ได้รับอนุมัติ'
             body = f'<p>บัญชี <strong>{user.username}</strong> ยังไม่ได้รับอนุมัติ</p>' + (f'<p>{note}</p>' if note else '')
             text = f'บัญชี {user.username} ยังไม่ได้รับอนุมัติ'
         send_gmail_html(email, subject, body, text_body=text)

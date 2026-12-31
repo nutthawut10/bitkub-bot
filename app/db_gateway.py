@@ -1,7 +1,7 @@
 """
 External API & Gateway client for db.nutthawut.dev (MySQL Studio Pro).
 
-Allows Bitkub Bot (saving.nutthawut.dev) to authenticate with the centralized
+Allows Stupid Bot (saving.nutthawut.dev) to authenticate with the centralized
 db.nutthawut.dev External API & Gateway (/api/v1/external/*) using X-API-Key,
 enabling centralized DB auditing, health telemetry, and gateway SQL/CRUD access.
 """

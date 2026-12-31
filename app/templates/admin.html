@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Admin Console — Bitkub Bot{% endblock %}
+{% block title %}Admin Console — Stupid Bot{% endblock %}
 {% block page_title %}<span data-i18n="admin.title">จัดการระบบ (Admin)</span>{% endblock %}
 
 {% block content %}
@@ -483,7 +483,7 @@
     </section>
 
     <!-- 6. Gmail SMTP Email Verification Setup -->
-    {% set gcfg = gmail_cfg if gmail_cfg is defined else {'smtp_email': '', 'has_smtp_password': False, 'masked_smtp_password': '', 'smtp_from_name': 'Bitkub Bot', 'smtp_enabled': False} %}
+    {% set gcfg = gmail_cfg if gmail_cfg is defined else {'smtp_email': '', 'has_smtp_password': False, 'masked_smtp_password': '', 'smtp_from_name': 'Stupid Bot', 'smtp_enabled': False} %}
     <section id="adminTab_gmail" class="ios-card p-3 p-md-4 mb-4 d-none">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
@@ -517,7 +517,7 @@
 
                     <div>
                         <label for="smtpFromName" class="form-label small fw-semibold text-secondary">ชื่อผู้ส่ง (From Name)</label>
-                        <input type="text" id="smtpFromName" name="smtp_from_name" class="form-control ios-input" value="{{ gcfg.smtp_from_name }}" placeholder="Bitkub Bot">
+                        <input type="text" id="smtpFromName" name="smtp_from_name" class="form-control ios-input" value="{{ gcfg.smtp_from_name }}" placeholder="Stupid Bot">
                     </div>
 
                     <label class="d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded-3 border" style="cursor:pointer;border-color:var(--ios-separator) !important;">
@@ -548,7 +548,7 @@
                     <div class="fw-semibold small mb-2">วิธีสร้าง Google App Password ใน 3 ขั้นตอน</div>
                     <ol class="small text-secondary ps-3 mb-0 d-flex flex-column gap-2" style="line-height:1.55;">
                         <li>เปิด <strong>2-Step Verification</strong> ที่บัญชี Google ของคุณ (myaccount.google.com/security)</li>
-                        <li>ไปที่ <strong>App Passwords</strong> (myaccount.google.com/apppasswords) แล้วตั้งชื่อแอปว่า <code>Bitkub Bot</code></li>
+                        <li>ไปที่ <strong>App Passwords</strong> (myaccount.google.com/apppasswords) แล้วตั้งชื่อแอปว่า <code>Stupid Bot</code></li>
                         <li>คัดลอกรหัส <strong>16 ตัวอักษร</strong> มาวางในช่อง App Password ด้านซ้าย แล้วกดบันทึกและส่งทดสอบ</li>
                     </ol>
                 </div>
@@ -828,7 +828,7 @@
                             </select>
                         </div>
                     </div>
-                    <input type="text" name="release_notes" class="form-control ios-input form-control-sm mb-2" value="{{ pcfg.release_notes or 'เปิดตัว Bitkub Bot 1.0.0 พร้อมบอท 9 กลยุทธ์, SmartTrade, กระเป๋าแยกบอท และผู้ช่วย AI' }}" placeholder="บันทึกประจำรุ่น (ภาษาไทย)">
+                    <input type="text" name="release_notes" class="form-control ios-input form-control-sm mb-2" value="{{ pcfg.release_notes or 'เปิดตัว Stupid Bot 1.0.0 พร้อมบอท 9 กลยุทธ์, SmartTrade, กระเป๋าแยกบอท และผู้ช่วย AI' }}" placeholder="บันทึกประจำรุ่น (ภาษาไทย)">
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
                         <input type="file" name="aab_file" accept=".aab" class="form-control form-control-sm ios-input" style="max-width:260px;">
                         <button type="submit" class="ios-btn-primary ios-btn-sm py-2 px-3 fw-semibold">

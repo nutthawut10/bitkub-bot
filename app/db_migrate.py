@@ -88,6 +88,7 @@ TRADE_SETTINGS_COLUMNS = {
     'ai_confidence_min': ('FLOAT DEFAULT 70.0', 'DOUBLE DEFAULT 70.0'),
     'ai_model': ("VARCHAR(64) DEFAULT 'openai/gpt-oss-120b'", "VARCHAR(64) DEFAULT 'openai/gpt-oss-120b'"),
     'last_ai_reason': ("TEXT DEFAULT ''", 'TEXT'),
+    'custom_rules_json': ("TEXT DEFAULT ''", 'TEXT'),
     'wallet_id': ('INTEGER', 'INT'),
     'max_allocation_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
     'used_allocation_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
@@ -123,6 +124,11 @@ WALLET_ACCOUNT_COLUMNS = {
     'total_deposited_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
     'total_fees_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
     'realized_pnl_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+}
+
+# Columns on social_notification (name -> (sqlite_def, mysql_def))
+SOCIAL_NOTIFICATION_COLUMNS = {
+    'target_url': ("VARCHAR(180) DEFAULT ''", "VARCHAR(180) DEFAULT ''"),
 }
 
 # Columns on social_post (name -> (sqlite_def, mysql_def))
@@ -180,6 +186,7 @@ def ensure_schema(app):
             _add_missing_columns(app, inspector, existing_tables, 'trade_history', TRADE_HISTORY_COLUMNS, is_mysql)
             _add_missing_columns(app, inspector, existing_tables, 'wallet_account', WALLET_ACCOUNT_COLUMNS, is_mysql)
             _add_missing_columns(app, inspector, existing_tables, 'social_post', SOCIAL_POST_COLUMNS, is_mysql)
+            _add_missing_columns(app, inspector, existing_tables, 'social_notification', SOCIAL_NOTIFICATION_COLUMNS, is_mysql)
 
             if is_mysql:
                 with db.engine.begin() as conn:

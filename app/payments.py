@@ -279,4 +279,4 @@ def verify_payment_webhook_signature(raw_body: bytes, signature: str, webhook_se
 @bp.route('/api/payments/webhook', methods=['POST'])
 def payment_webhook():
     """Payments are retired; the product is free after signup."""
-    return jsonify({'ok': False, 'error': 'Payments are disabled. Bitkub Bot is free for members.'}), 410
+    return jsonify({'ok': False, 'error': 'Payments are disabled. Stupid Bot is free for members.'}), 410

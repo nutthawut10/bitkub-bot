@@ -324,6 +324,7 @@ class TradeSettings(db.Model):
     ai_confidence_min = db.Column(db.Float, default=70.0)
     ai_model = db.Column(db.String(64), default='openai/gpt-oss-120b')
     last_ai_reason = db.Column(db.Text, default='')
+    custom_rules_json = db.Column(db.Text, default='')
 
     # Multi-Wallet Vault & Per-Strategy Hard Budget Cap
     wallet_id = db.Column(db.Integer, nullable=True, index=True)
@@ -589,11 +590,29 @@ class SocialNotification(db.Model):
     notif_type = db.Column(db.String(24), nullable=False, default='SYSTEM')  # REACT | COMMENT | FOLLOW | SYSTEM
     post_id = db.Column(db.Integer, nullable=True, index=True)
     message = db.Column(db.String(255), default='')
+    target_url = db.Column(db.String(180), default='')
     is_read = db.Column(db.Boolean, default=False, index=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
 
     user = db.relationship('User', foreign_keys=[user_id], backref=db.backref('social_notifications', lazy=True))
     actor = db.relationship('User', foreign_keys=[actor_id])
+
+
+class BotReview(db.Model):
+    """Member review of a bot strategy shared into the community."""
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'post_id', name='uq_bot_review_user_post'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    post_id = db.Column(db.Integer, db.ForeignKey('social_post.id'), nullable=False, index=True)
+    rating = db.Column(db.Integer, nullable=False, default=5)
+    comment = db.Column(db.String(280), default='')
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+
+    user = db.relationship('User', backref=db.backref('bot_reviews', lazy=True))
+    post = db.relationship('SocialPost', backref=db.backref('bot_reviews', lazy=True, cascade='all, delete-orphan'))
 
 
 class PostBookmark(db.Model):

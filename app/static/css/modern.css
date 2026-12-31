@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bitkub Bot — iOS 18 / 26 Liquid Glass Design System
+   Stupid Bot — iOS 18 / 26 Liquid Glass Design System
    Responsive Desktop Shell + Native iOS Mobile App Experience
    ========================================================================== */
 
@@ -658,11 +658,21 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
     flex-wrap: wrap;
 }
 
-.chart-canvas-wrap {
+.chart-canvas-wrap,
+.st-chart-wrap,
+.bt-chart-box {
     position: relative;
     width: 100%;
     min-height: 250px;
     flex: 1 1 auto;
+}
+.chart-canvas-wrap > canvas,
+.st-chart-wrap > canvas,
+.bt-chart-box > canvas {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: 100%;
 }
 
 .chart-center-label {
@@ -3241,9 +3251,11 @@ html, body {
     .landing-tier-strip {
         padding: 0.65rem 0.75rem;
     }
-    .chart-canvas-wrap {
+    .chart-canvas-wrap,
+    .st-chart-wrap,
+    .bt-chart-box {
         min-height: 200px !important;
-        max-height: 240px !important;
+        max-height: none !important;
     }
 }
 
@@ -5562,4 +5574,84 @@ body.picker-sheet-lock { overflow: hidden; }
 }
 @media (max-width: 379.98px) {
     .dl-copy-btn span { display: none; }
+}
+
+/* Stupid Bot polish: logo, footer, pull-to-refresh, custom rules, charts */
+.brand-logo-img {
+    box-shadow: 0 1px 2px rgba(16, 36, 63, 0.12);
+}
+.app-credit-footer {
+    text-align: center;
+    color: var(--ios-text-tertiary);
+    font-size: 0.72rem;
+    padding: 1.1rem 1rem 5.6rem;
+}
+@media (min-width: 992px) {
+    .app-credit-footer { padding-bottom: 1.4rem; }
+}
+.ptr-indicator {
+    position: fixed;
+    top: 10px;
+    left: 50%;
+    z-index: 1200;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid var(--ios-glass-border);
+    box-shadow: var(--ios-glass-shadow);
+    transform: translate(-50%, 0);
+    pointer-events: none;
+}
+.ptr-indicator.is-visible { display: flex; }
+.ptr-indicator span {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid rgba(31, 95, 168, 0.22);
+    border-top-color: var(--ios-blue);
+}
+.ptr-indicator.is-ready span { animation: ptr-spin 0.7s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+.custom-rule-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) 72px minmax(0, 0.8fr) 72px auto;
+    gap: 0.4rem;
+    align-items: center;
+}
+@media (max-width: 575.98px) {
+    .custom-rule-row { grid-template-columns: 1fr 1fr; }
+}
+.bot-review-meta {
+    margin-top: 0.2rem;
+    font-size: 0.7rem;
+    color: var(--ios-text-secondary);
+}
+.bot-review-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.55rem;
+}
+.bot-review-form .social-comment-input { flex: 1 1 140px; min-width: 0; }
+.chart-canvas-wrap,
+.chart-card,
+.st-chart-wrap,
+.bt-chart-box,
+canvas {
+    max-width: 100%;
+}
+.chart-canvas-wrap,
+.st-chart-wrap,
+.bt-chart-box { overflow: visible; }
+.social-post-img-wrap img,
+.js-lightbox-img {
+    max-width: 100%;
+    height: auto;
+}
+[data-bs-theme="dark"] .ptr-indicator {
+    background: rgba(16, 28, 46, 0.92);
 }

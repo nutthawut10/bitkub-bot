@@ -1,10 +1,10 @@
 @echo off
 cd /d "%~dp0"
-title Bitkub Bot Server
+title Stupid Bot Server
 
 echo.
 echo  ========================================
-echo   Bitkub Bot - Starting...
+echo   Stupid Bot - Starting...
 echo  ========================================
 echo.
 

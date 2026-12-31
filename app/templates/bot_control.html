@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}กลยุทธ์บอท — Bitkub Bot{% endblock %}
+{% block title %}กลยุทธ์บอท — Stupid Bot{% endblock %}
 {% block page_title %}<span data-i18n="nav.bot">บอท</span>{% endblock %}
 
 {% block content %}
@@ -22,7 +22,7 @@
 
     {% set active_cnt = strategies|selectattr('is_active')|list|length %}
     {% set paper_cnt = strategies|selectattr('paper_mode')|list|length %}
-    {% set total_bot_pnl = bot_pnl.total_pnl_thb if (bot_pnl is defined and bot_pnl.total_pnl_thb is defined) else 0.0 %}
+    {% set total_bot_pnl = bot_pnl.totals.total_pnl_thb if (bot_pnl is defined and bot_pnl.totals is defined and bot_pnl.totals.total_pnl_thb is defined) else 0.0 %}
     <div class="bot-kpi-grid mb-3">
         <div class="bot-kpi">
             <span class="bot-kpi-label">บอททั้งหมด</span>
@@ -220,7 +220,7 @@
                             <option value="LLM_AI">Groq AI Trader (วิเคราะห์และตัดสินใจด้วย LLM)</option>
                         </optgroup>
                         <optgroup label="ความเสี่ยงต่ำ • ระยะยาว (Low Risk)">
-                            <option value="DCA">Smart DCA (ออมอัตโนมัติ + ซื้อเพิ่มตอนย่อ)</option>
+                            <option value="DCA" selected>Smart DCA (ออมอัตโนมัติ + ซื้อเพิ่มตอนย่อ)</option>
                             <option value="REBALANCE">Rebalance (เหรียญเดียว / กองทุนหลายเหรียญ)</option>
                             <option value="VALUE_AVG">Value Averaging (สะสมเพิ่มใต้เส้น EMA)</option>
                         </optgroup>
@@ -236,6 +236,9 @@
                         <optgroup label="คลาสสิก / Legacy">
                             <option value="CDC_ACTION_ZONE">CDC Action Zone</option>
                             <option value="MACD_TREND">MACD Trend</option>
+                        </optgroup>
+                        <optgroup label="ออกแบบเอง">
+                            <option value="CUSTOM">Custom Rules (ตั้งกฎซื้อขายเอง)</option>
                         </optgroup>
                     </select>
                 </div>
@@ -501,6 +504,49 @@
                             <option value="openai/gpt-oss-20b">GPT-OSS 20B (เร็ว)</option>
                         </select>
                     </div>
+                </div>
+            </div>
+
+            <!-- Panel: CUSTOM rules -->
+            <div id="panel_CUSTOM" class="strat-panel p-3 p-md-4 rounded-4 mb-4 d-none">
+                <div class="fw-bold small text-primary mb-2"><i class="fas fa-sliders me-2"></i>ออกแบบกฎบอทเอง</div>
+                <p class="text-secondary mb-3" style="font-size:0.78rem;">ตั้งเงื่อนไขซื้อและขายจาก RSI, EMA, ราคา และการเปลี่ยนแปลงของราคา ระบบจะไม่รันโค้ดอิสระ</p>
+                <input type="hidden" name="custom_rules_json" id="custom_rules_json" value="">
+                <div class="row g-3 mb-3">
+                    <div class="col-12 col-sm-6 col-md-4">
+                        <label class="form-label small fw-semibold text-secondary">ขนาดไม้ (บาท)</label>
+                        <input type="number" step="0.01" min="10" name="dca_amount" id="custom_amount_val" value="500" class="form-control ios-input tabular-nums">
+                    </div>
+                    <div class="col-12 col-sm-6 col-md-4">
+                        <label class="form-label small fw-semibold text-secondary">Timeframe</label>
+                        <select name="timeframe" id="custom_tf" class="form-select ios-select">
+                            <option value="15">15 นาที</option>
+                            <option value="60" selected>1 ชั่วโมง</option>
+                            <option value="240">4 ชั่วโมง</option>
+                            <option value="1D">1 วัน</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <label class="form-label small fw-semibold text-secondary">จับคู่เงื่อนไข</label>
+                        <select id="custom_match" class="form-select ios-select">
+                            <option value="ALL">ต้องครบทุกข้อ</option>
+                            <option value="ANY">เข้าข้อใดข้อหนึ่ง</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="custom-rule-block mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <strong class="small">กฎซื้อ</strong>
+                        <button type="button" class="ios-btn-secondary ios-btn-sm" onclick="addCustomRule('buy')">เพิ่มกฎซื้อ</button>
+                    </div>
+                    <div id="custom_buy_rules" class="d-flex flex-column gap-2"></div>
+                </div>
+                <div class="custom-rule-block">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <strong class="small">กฎขาย</strong>
+                        <button type="button" class="ios-btn-secondary ios-btn-sm" onclick="addCustomRule('sell')">เพิ่มกฎขาย</button>
+                    </div>
+                    <div id="custom_sell_rules" class="d-flex flex-column gap-2"></div>
                 </div>
             </div>
 
@@ -945,6 +991,34 @@
                         </div>
                     </div>
 
+                    <!-- Edit CUSTOM -->
+                    <div id="edit_panel_CUSTOM" class="edit-panel p-3 rounded-4 mb-3 d-none risk-box">
+                        <input type="hidden" name="custom_rules_json" id="edit_custom_rules_json" value="">
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-sm-6"><label class="form-label small text-secondary">ขนาดไม้ (THB)</label><input type="number" step="0.01" name="dca_amount" id="edit_custom_amount" class="form-control ios-input"></div>
+                            <div class="col-12 col-sm-6">
+                                <label class="form-label small text-secondary">Timeframe</label>
+                                <select name="timeframe" id="edit_custom_tf" class="form-select ios-select">
+                                    <option value="15">15 Min</option>
+                                    <option value="60">1 Hour</option>
+                                    <option value="240">4 Hours</option>
+                                    <option value="1D">1 Day</option>
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small text-secondary">จับคู่เงื่อนไข</label>
+                                <select id="edit_custom_match" class="form-select ios-select">
+                                    <option value="ALL">ต้องครบทุกข้อ</option>
+                                    <option value="ANY">เข้าข้อใดข้อหนึ่ง</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mb-2"><strong class="small">กฎซื้อ</strong><button type="button" class="ios-btn-secondary ios-btn-sm" onclick="addCustomRule('buy', true)">เพิ่ม</button></div>
+                        <div id="edit_custom_buy_rules" class="d-flex flex-column gap-2 mb-3"></div>
+                        <div class="d-flex justify-content-between align-items-center mb-2"><strong class="small">กฎขาย</strong><button type="button" class="ios-btn-secondary ios-btn-sm" onclick="addCustomRule('sell', true)">เพิ่ม</button></div>
+                        <div id="edit_custom_sell_rules" class="d-flex flex-column gap-2"></div>
+                    </div>
+
                     <!-- Edit LLM_AI -->
                     <div id="edit_panel_LLM_AI" class="edit-panel p-3 rounded-4 mb-3 d-none risk-box">
                         <div class="row g-3">
@@ -1122,6 +1196,7 @@
         BREAKOUT: { risk: 'HIGH', horizon: 'SHORT' },
         MOMENTUM: { risk: 'HIGH', horizon: 'SHORT' },
         LLM_AI: { risk: 'MEDIUM', horizon: 'SHORT' },
+        CUSTOM: { risk: 'MEDIUM', horizon: 'SHORT' },
         CDC_ACTION_ZONE: { risk: 'MEDIUM', horizon: 'LONG' },
         MACD_TREND: { risk: 'MEDIUM', horizon: 'LONG' },
     };
@@ -1310,7 +1385,7 @@
 
     function toggleStratFields(preserveRisk = false) {
         const type = document.getElementById('strategy_type').value;
-        const panels = ['panel_DCA', 'panel_REBALANCE', 'panel_VALUE_AVG', 'panel_GRID', 'panel_TECH', 'panel_CDC', 'panel_LLM_AI'];
+        const panels = ['panel_DCA', 'panel_REBALANCE', 'panel_VALUE_AVG', 'panel_GRID', 'panel_TECH', 'panel_CDC', 'panel_LLM_AI', 'panel_CUSTOM'];
         panels.forEach(id => setPanelEnabled(document.getElementById(id), false));
 
         if (!preserveRisk && STRATEGY_DEFAULTS[type]) {
@@ -1329,6 +1404,13 @@
             setPanelEnabled(document.getElementById('panel_GRID'), true);
         } else if (type === 'LLM_AI') {
             setPanelEnabled(document.getElementById('panel_LLM_AI'), true);
+        } else if (type === 'CUSTOM') {
+            setPanelEnabled(document.getElementById('panel_CUSTOM'), true);
+            if (!document.getElementById('custom_buy_rules').children.length) {
+                addCustomRule('buy');
+                addCustomRule('sell');
+            }
+            syncCustomRulesJson(false);
         } else if (type === 'CDC_ACTION_ZONE') {
             setPanelEnabled(document.getElementById('panel_CDC'), true);
         } else {
@@ -1607,7 +1689,7 @@
         const editCap = document.getElementById('edit_max_alloc');
         if (editCap) editCap.value = btn.dataset.maxAllocation || 0;
 
-        ['edit_panel_DCA', 'edit_panel_REBALANCE', 'edit_panel_GRID', 'edit_panel_TECH', 'edit_panel_LLM_AI'].forEach(id => {
+        ['edit_panel_DCA', 'edit_panel_REBALANCE', 'edit_panel_GRID', 'edit_panel_TECH', 'edit_panel_LLM_AI', 'edit_panel_CUSTOM'].forEach(id => {
             setPanelEnabled(document.getElementById(id), false);
         });
 
@@ -1650,6 +1732,11 @@
             document.getElementById('edit_ai_conf').value = btn.dataset.aiConfidence || 70;
             document.getElementById('edit_ai_tf').value = btn.dataset.timeframe || '60';
             document.getElementById('edit_ai_model').value = btn.dataset.aiModel || 'openai/gpt-oss-120b';
+        } else if (type === 'CUSTOM') {
+            setPanelEnabled(document.getElementById('edit_panel_CUSTOM'), true);
+            document.getElementById('edit_custom_amount').value = btn.dataset.dcaAmount || 500;
+            document.getElementById('edit_custom_tf').value = btn.dataset.timeframe || '60';
+            loadCustomRulesIntoEditor(btn.dataset.customRules || '', true);
         } else {
             setPanelEnabled(document.getElementById('edit_panel_TECH'), true);
             document.getElementById('edit_tech_tf').value = btn.dataset.timeframe || '60';
@@ -1741,6 +1828,92 @@
             });
         });
     }
+
+    const CUSTOM_METRICS = [
+        ['rsi', 'RSI'],
+        ['ema', 'EMA'],
+        ['price', 'ราคา'],
+        ['change_pct', 'เปลี่ยน %'],
+        ['price_vs_ema_pct', 'ราคาเทียบ EMA %'],
+        ['volume_ratio', 'ปริมาณเทียบค่าเฉลี่ย'],
+    ];
+
+    function customRuleRowHtml(rule) {
+        const metric = (rule && rule.metric) || 'rsi';
+        const op = (rule && rule.op) || '<';
+        const value = (rule && rule.value != null) ? rule.value : 30;
+        const period = (rule && rule.period) || 14;
+        const metricOpts = CUSTOM_METRICS.map(([id, label]) => `<option value="${id}" ${id === metric ? 'selected' : ''}>${label}</option>`).join('');
+        return `<div class="custom-rule-row">
+            <select class="form-select ios-select js-rule-metric" aria-label="ตัวชี้วัด">${metricOpts}</select>
+            <select class="form-select ios-select js-rule-op" aria-label="เงื่อนไข">
+                <option value="<" ${op === '<' ? 'selected' : ''}>&lt;</option>
+                <option value="<=" ${op === '<=' ? 'selected' : ''}>&le;</option>
+                <option value=">" ${op === '>' ? 'selected' : ''}>&gt;</option>
+                <option value=">=" ${op === '>=' ? 'selected' : ''}>&ge;</option>
+            </select>
+            <input type="number" step="any" class="form-control ios-input js-rule-value" value="${value}">
+            <input type="number" min="2" max="200" class="form-control ios-input js-rule-period" value="${period}" title="Period">
+            <button type="button" class="ios-btn-secondary ios-btn-sm" onclick="this.parentElement.remove()">ลบ</button>
+        </div>`;
+    }
+
+    function addCustomRule(side, isEdit) {
+        const prefix = isEdit ? 'edit_custom_' : 'custom_';
+        const wrap = document.getElementById(prefix + side + '_rules');
+        if (!wrap) return;
+        wrap.insertAdjacentHTML('beforeend', customRuleRowHtml(side === 'buy' ? { metric: 'rsi', op: '<', value: 30, period: 14 } : { metric: 'rsi', op: '>', value: 70, period: 14 }));
+        syncCustomRulesJson(!!isEdit);
+    }
+
+    function readCustomRules(isEdit) {
+        const prefix = isEdit ? 'edit_custom_' : 'custom_';
+        const collect = (side) => Array.from(document.querySelectorAll('#' + prefix + side + '_rules .custom-rule-row')).map((row) => ({
+            metric: row.querySelector('.js-rule-metric').value,
+            op: row.querySelector('.js-rule-op').value,
+            value: parseFloat(row.querySelector('.js-rule-value').value || '0'),
+            period: parseInt(row.querySelector('.js-rule-period').value || '14', 10),
+            lookback: 1,
+        }));
+        return {
+            match: (document.getElementById(prefix + 'match') || {}).value || 'ALL',
+            buy: collect('buy'),
+            sell: collect('sell'),
+        };
+    }
+
+    function syncCustomRulesJson(isEdit) {
+        const input = document.getElementById(isEdit ? 'edit_custom_rules_json' : 'custom_rules_json');
+        if (input) input.value = JSON.stringify(readCustomRules(isEdit));
+    }
+
+    function loadCustomRulesIntoEditor(raw, isEdit) {
+        let data = { match: 'ALL', buy: [], sell: [] };
+        try { data = raw ? JSON.parse(raw) : data; } catch (e) { data = { match: 'ALL', buy: [], sell: [] }; }
+        const prefix = isEdit ? 'edit_custom_' : 'custom_';
+        const matchEl = document.getElementById(prefix + 'match');
+        if (matchEl) matchEl.value = data.match === 'ANY' ? 'ANY' : 'ALL';
+        ['buy', 'sell'].forEach((side) => {
+            const wrap = document.getElementById(prefix + side + '_rules');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            (data[side] || []).forEach((rule) => wrap.insertAdjacentHTML('beforeend', customRuleRowHtml(rule)));
+        });
+        syncCustomRulesJson(isEdit);
+    }
+
+    document.addEventListener('change', (e) => {
+        if (e.target.closest && (e.target.closest('#panel_CUSTOM') || e.target.closest('#edit_panel_CUSTOM'))) {
+            syncCustomRulesJson(!!e.target.closest('#edit_panel_CUSTOM'));
+        }
+    });
+    document.addEventListener('submit', (e) => {
+        if (e.target && e.target.querySelector && e.target.querySelector('#custom_rules_json, #edit_custom_rules_json')) {
+            const isEdit = !!e.target.querySelector('#edit_custom_rules_json');
+            const typeEl = document.getElementById(isEdit ? 'edit_strategy_type_display' : 'strategy_type');
+            if (typeEl && typeEl.value === 'CUSTOM') syncCustomRulesJson(isEdit);
+        }
+    });
 
     document.addEventListener('DOMContentLoaded', () => {
         toggleStratFields();

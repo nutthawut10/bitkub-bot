@@ -13,7 +13,7 @@ from app import create_app
 from app.scheduler import run_scheduler
 
 app = create_app()
-APP_MARKER = 'Bitkub Bot'
+APP_MARKER = 'Stupid Bot'
 DEFAULT_PORT = 4500
 URL_FILE = os.path.join(ROOT, '.server-url')
 
@@ -60,7 +60,7 @@ def save_url(url):
 
 def print_banner(url):
     print('\n========================================', flush=True)
-    print('  Bitkub Bot is running', flush=True)
+    print('  Stupid Bot is running', flush=True)
     print(f'  >>> {url}/login <<<', flush=True)
     print('  (use 127.0.0.1, NOT localhost, if browser fails)', flush=True)
     print('========================================\n', flush=True)
@@ -82,7 +82,7 @@ def run_server(port):
     # Prefer waitress (stable, no reloader bugs). Fallback to Flask dev server.
     try:
         from waitress import serve
-        threads = int(os.environ.get('WAITRESS_THREADS', '8'))
+        threads = int(os.environ.get('WAITRESS_THREADS', '16'))
         print(f'  Server: Waitress on 0.0.0.0:{port} (threads={threads})\n')
         serve(
             app,
@@ -90,7 +90,7 @@ def run_server(port):
             port=port,
             threads=threads,
             channel_timeout=60,
-            connection_limit=200,
+            connection_limit=400,
             # Nginx terminates TLS on localhost; trust its forwarded proto/host.
             trusted_proxy='127.0.0.1',
             trusted_proxy_headers={'x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host'},
@@ -114,7 +114,7 @@ if __name__ == '__main__':
         url = f'http://127.0.0.1:{port}'
         save_url(url)
         print('\n========================================')
-        print('  Bitkub Bot is ALREADY RUNNING')
+        print('  Stupid Bot is ALREADY RUNNING')
         print(f'  >>> {url}/login <<<')
         print('  Run start.bat to restart the server')
         print('========================================\n')

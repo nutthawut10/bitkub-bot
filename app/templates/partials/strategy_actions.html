@@ -45,7 +45,8 @@
             data-ai-confidence="{{ s.ai_confidence_min or 70 }}"
             data-ai-model="{{ s.ai_model or 'openai/gpt-oss-120b' }}"
             data-wallet-id="{{ s.wallet_id or '' }}"
-            data-max-allocation="{{ s.max_allocation_thb or 0 }}">
+            data-max-allocation="{{ s.max_allocation_thb or 0 }}"
+            data-custom-rules="{{ (s.custom_rules_json or '')|e }}">
         <i class="fas fa-sliders"></i>
         <span>แก้ไข</span>
     </button>

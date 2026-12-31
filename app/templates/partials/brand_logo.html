@@ -1,15 +1,9 @@
 {% macro brand_logo(size=38, uid='bk') -%}
-<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:block;flex-shrink:0;">
-    <defs>
-        <linearGradient id="{{ uid }}_bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#163A66"/>
-            <stop offset="100%" stop-color="#1F5FA8"/>
-        </linearGradient>
-    </defs>
-    <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#{{ uid }}_bg)"/>
-    <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="white" stroke-opacity="0.18" stroke-width="1.5"/>
-    <path d="M16 44L25.5 32.5L32.5 37.5L46 21" stroke="#F4F8FD" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="47" cy="18" r="3.2" fill="#B9D4F0"/>
-</svg>
+<img src="{{ url_for('static', filename='img/logo-512.png') }}?v={{ asset_ver|default('20261231') }}"
+     width="{{ size }}"
+     height="{{ size }}"
+     alt=""
+     class="brand-logo-img"
+     decoding="async"
+     style="display:block;flex-shrink:0;width:{{ size }}px;height:{{ size }}px;border-radius:{{ (size * 0.24)|round(0, 'floor') }}px;object-fit:cover;">
 {%- endmacro %}
-{% if not caller is defined %}{% endif %}

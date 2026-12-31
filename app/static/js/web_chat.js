@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Bitkub Bot — Floating Agentic AI Chatbot Widget (web_chat.js)
+   Stupid Bot — Floating Agentic AI Chatbot Widget (web_chat.js)
    Persistent per-user memory + live tool action receipts + deep links
    ========================================================================== */
 (function () {
@@ -51,7 +51,7 @@
         const title = document.createElement('div');
         title.className = 'fw-semibold mb-1';
         title.style.fontSize = '0.88rem';
-        title.textContent = 'สวัสดีครับ ผมคือผู้ช่วย AI ของ Bitkub Bot';
+        title.textContent = 'สวัสดีครับ ผมคือผู้ช่วย AI ของ Stupid Bot';
 
         const desc = document.createElement('div');
         desc.className = 'text-secondary';
