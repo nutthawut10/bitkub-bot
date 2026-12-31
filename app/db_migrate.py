@@ -11,6 +11,10 @@ DEFAULT_GROQ_API_KEY = os.environ.get('GROQ_API_KEY', '')
 USER_COLUMNS = {
     'is_admin': ('BOOLEAN DEFAULT 0', 'TINYINT(1) DEFAULT 0'),
     'is_active_account': ('BOOLEAN DEFAULT 1', 'TINYINT(1) DEFAULT 1'),
+    'approval_status': ("VARCHAR(16) DEFAULT 'APPROVED'", "VARCHAR(16) DEFAULT 'APPROVED'"),
+    'approval_note': ("VARCHAR(255) DEFAULT ''", "VARCHAR(255) DEFAULT ''"),
+    'approved_at': ('DATETIME', 'DATETIME'),
+    'approved_by_id': ('INTEGER', 'INT'),
     'plan': ("VARCHAR(20) DEFAULT 'TRIAL'", "VARCHAR(20) DEFAULT 'TRIAL'"),
     'plan_expires_at': ('DATETIME', 'DATETIME'),
     'paper_thb': ('FLOAT DEFAULT 100000.0', 'DOUBLE DEFAULT 100000.0'),
@@ -47,7 +51,7 @@ USER_COLUMNS = {
     'email_otp_expires_at': ('DATETIME', 'DATETIME'),
     'email_otp_sent_at': ('DATETIME', 'DATETIME'),
     'terms_accepted_at': ('DATETIME', 'DATETIME'),
-    'credit_balance': ('INTEGER DEFAULT 100', 'INT DEFAULT 100'),
+    'credit_balance': ('INTEGER DEFAULT 0', 'INT DEFAULT 0'),
     'monthly_credit_grant_at': ('DATETIME', 'DATETIME'),
 }
 
@@ -239,6 +243,13 @@ def ensure_schema(app):
                 if u.is_active_account is None:
                     u.is_active_account = True
                     users_updated = True
+                status = (getattr(u, 'approval_status', None) or '').strip().upper()
+                if status not in ('PENDING', 'APPROVED', 'REJECTED'):
+                    u.approval_status = 'APPROVED'
+                    users_updated = True
+                if getattr(u, 'approval_note', None) is None:
+                    u.approval_note = ''
+                    users_updated = True
                 if u.paper_thb is None:
                     u.paper_thb = 100000.0
                     users_updated = True
@@ -293,12 +304,8 @@ def ensure_schema(app):
                 if u.email_verified is None:
                     u.email_verified = True
                     users_updated = True
-                is_privileged = bool(u.is_admin) or (u.plan or '').upper() == 'LIFETIME'
                 if u.credit_balance is None:
-                    u.credit_balance = 500 if is_privileged else 100
-                    users_updated = True
-                elif credit_col_just_added and is_privileged and int(u.credit_balance) < 500:
-                    u.credit_balance = 500
+                    u.credit_balance = 0
                     users_updated = True
                 tok = str(getattr(u, 'webhook_token', None) or '').strip()
                 valid_tok = tok.startswith('tv_') and len(tok) >= 20 and tok not in seen_webhook_tokens

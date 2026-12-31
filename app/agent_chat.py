@@ -484,7 +484,7 @@ def run_agentic_chat(user: User, message: str, channel: str = 'web') -> dict:
         '/smart-trade (3Commas SmartTrade: Market/Limit, Split TP1/TP2/TP3, Trailing TP, SL, Move SL to Breakeven), '
         '/simulation (Paper Studio 100k THB), /wallets (Multi-Wallet Vaults & Hard Budget Caps), '
         '/octobot (TradingView Webhook, Evaluator Matrix, One-Click Profiles, LINE OA), /community & /profile (Social Trading), '
-        '/settings (Fernet API keys, Global Circuit Breaker, Referral). The product is free after signup: no paid plans and no credit purchases. '
+        '/settings (Fernet API keys, Global Circuit Breaker, Referral). The product is free after admin approval: no paid plans and no credit purchases. '
         'Respond ONLY with valid JSON: '
         '{"reply_th": "helpful concise Thai (or English if user wrote English) reply under 700 chars", '
         '"tool_calls": [{"name": "tool_name", "args": {...}}], '

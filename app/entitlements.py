@@ -1,6 +1,6 @@
-"""Free membership access for registered Bitkub Bot users.
+"""Free membership access for admin-approved Bitkub Bot users.
 
-The product is free after signup. Credits, paid tiers, and checkout are retired.
+The product is free after admin approval. Credits, paid tiers, and checkout are retired.
 Operational caps remain only as anti-abuse limits.
 """
 
@@ -129,11 +129,20 @@ def get_user_tier_usage(user) -> dict:
     }
 
 
-def can_create_bot(user, is_paper: bool = False) -> tuple:
+def _access_block_reason(user, action_label: str) -> str:
     if user is None:
-        return False, 'กรุณาเข้าสู่ระบบก่อนสร้างบอท'
+        return f'กรุณาเข้าสู่ระบบก่อน{action_label}'
     if getattr(user, 'is_active_account', True) is False:
-        return False, 'บัญชีนี้ถูกระงับการใช้งาน'
+        return 'บัญชีนี้ถูกระงับการใช้งาน'
+    if not getattr(user, 'can_use_app', True):
+        return 'บัญชีนี้รอแอดมินอนุมัติก่อนใช้งาน'
+    return ''
+
+
+def can_create_bot(user, is_paper: bool = False) -> tuple:
+    blocked = _access_block_reason(user, 'สร้างบอท')
+    if blocked:
+        return False, blocked
 
     paper = bool(is_paper)
     max_allowed = int(MEMBER_LIMITS['max_paper_bots'] if paper else MEMBER_LIMITS['max_live_bots'])
@@ -148,10 +157,9 @@ def can_create_bot(user, is_paper: bool = False) -> tuple:
 
 
 def can_create_smart_trade(user) -> tuple:
-    if user is None:
-        return False, 'กรุณาเข้าสู่ระบบก่อนสร้าง SmartTrade'
-    if getattr(user, 'is_active_account', True) is False:
-        return False, 'บัญชีนี้ถูกระงับการใช้งาน'
+    blocked = _access_block_reason(user, 'สร้าง SmartTrade')
+    if blocked:
+        return False, blocked
 
     max_allowed = int(MEMBER_LIMITS['max_smart_trades'])
     current_count = SmartTrade.query.filter(
@@ -167,10 +175,9 @@ def can_create_smart_trade(user) -> tuple:
 
 
 def can_create_bot_vault(user) -> tuple:
-    if user is None:
-        return False, 'กรุณาเข้าสู่ระบบก่อนสร้าง Bot Vault'
-    if getattr(user, 'is_active_account', True) is False:
-        return False, 'บัญชีนี้ถูกระงับการใช้งาน'
+    blocked = _access_block_reason(user, 'สร้าง Bot Vault')
+    if blocked:
+        return False, blocked
 
     max_allowed = int(MEMBER_LIMITS['max_bot_vaults'])
     current_count = WalletAccount.query.filter_by(user_id=user.id, wallet_type='BOT_VAULT').count()

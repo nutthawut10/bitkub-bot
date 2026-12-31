@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "partials/brand_logo.html" import brand_logo %}
+
+{% block title %}รออนุมัติบัญชี — Bitkub Bot{% endblock %}
+{% block meta_robots %}noindex, nofollow{% endblock %}
+{% block page_title %}รออนุมัติบัญชี{% endblock %}
+
+{% block content %}
+<div class="pending-shell mx-auto">
+    <div class="ios-card pending-card p-4 p-md-5 text-center">
+        <div class="d-inline-flex mb-3">{{ brand_logo(48, 'pending') }}</div>
+        {% if current_user.approval_state == 'REJECTED' %}
+        <div class="ios-pill ios-badge-high mb-3">ไม่ผ่านการอนุมัติ</div>
+        <h1 class="pending-title">บัญชียังไม่ได้รับอนุมัติ</h1>
+        <p class="text-secondary mb-3">แอดมินยังไม่อนุญาตให้บัญชี <strong>{{ current_user.username }}</strong> ใช้งานระบบ</p>
+        {% if current_user.approval_note %}
+        <div class="pending-note">{{ current_user.approval_note }}</div>
+        {% endif %}
+        {% else %}
+        <div class="ios-pill ios-badge-medium mb-3">รอแอดมินอนุมัติ</div>
+        <h1 class="pending-title">สมัครสำเร็จแล้ว รอแอดมินอนุมัติ</h1>
+        <p class="text-secondary mb-3">บัญชี <strong>{{ current_user.username }}</strong> ถูกส่งให้แอดมินตรวจแล้ว เมื่ออนุมัติแล้วจะเข้าใช้งานบอท กระเป๋าเงิน และชุมชนได้ทันที</p>
+        {% endif %}
+
+        <div class="pending-meta">
+            <div>
+                <span>อีเมล</span>
+                <strong>{{ current_user.email or '-' }}</strong>
+            </div>
+            <div>
+                <span>ยืนยันอีเมล</span>
+                <strong>{{ 'ยืนยันแล้ว' if current_user.email_verified else 'ยังไม่ยืนยัน' }}</strong>
+            </div>
+            <div>
+                <span>สมัครเมื่อ</span>
+                <strong>{{ current_user.created_at|bkk_time('%d/%m/%Y %H:%M') if current_user.created_at else '-' }}</strong>
+            </div>
+        </div>
+
+        <div class="pending-actions">
+            <a href="/pending" class="ios-btn-primary px-4">ตรวจสถานะอีกครั้ง</a>
+            <a href="/contact" class="ios-btn-secondary px-4">ติดต่อแอดมิน</a>
+            <a href="{{ url_for('auth.logout') }}" class="ios-btn-secondary px-4">ออกจากระบบ</a>
+        </div>
+    </div>
+</div>
+{% endblock %}

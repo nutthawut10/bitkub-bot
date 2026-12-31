@@ -121,9 +121,20 @@
         return '฿' + p.toLocaleString('en-US', { minimumFractionDigits: 4, maximumFractionDigits: 6 });
     }
 
+    function isMobilePicker() {
+        try {
+            return window.matchMedia('(max-width: 991.98px)').matches;
+        } catch (_) {
+            return (window.innerWidth || 0) < 992;
+        }
+    }
+
     function closeAllPickers(exceptWrapper) {
         document.querySelectorAll('.coin-picker.open').forEach((el) => {
-            if (el !== exceptWrapper) el.classList.remove('open');
+            if (el !== exceptWrapper) {
+                el.classList.remove('open');
+                if (typeof el._coinUnmount === 'function') el._coinUnmount();
+            }
         });
     }
 
@@ -261,11 +272,21 @@
                     renderTrigger();
                     wrapper.classList.remove('open');
                     trigger.setAttribute('aria-expanded', 'false');
+                    unmountSheet();
                 });
 
                 list.appendChild(row);
             });
         }
+
+        let sheetBackdrop = null;
+        function unmountSheet() {
+            dropdown.classList.remove('is-sheet');
+            if (dropdown.parentElement === document.body) wrapper.appendChild(dropdown);
+            if (sheetBackdrop && sheetBackdrop.parentElement) sheetBackdrop.remove();
+            document.body.classList.remove('picker-sheet-lock');
+        }
+        wrapper._coinUnmount = unmountSheet;
 
         trigger.addEventListener('click', function (e) {
             e.preventDefault();
@@ -273,10 +294,28 @@
             closeAllPickers(wrapper);
             wrapper.classList.toggle('open', willOpen);
             trigger.setAttribute('aria-expanded', String(willOpen));
-            if (willOpen) {
-                searchInput.value = '';
-                searchInput.placeholder = window.I18N ? window.I18N.t('picker.search_ph', 'ค้นหาเหรียญ...') : 'ค้นหาเหรียญ...';
-                renderList('');
+            if (!willOpen) {
+                unmountSheet();
+                return;
+            }
+            searchInput.value = '';
+            searchInput.placeholder = window.I18N ? window.I18N.t('picker.search_ph', 'ค้นหาเหรียญ...') : 'ค้นหาเหรียญ...';
+            renderList('');
+            if (isMobilePicker()) {
+                if (!sheetBackdrop) {
+                    sheetBackdrop = document.createElement('div');
+                    sheetBackdrop.className = 'coin-sheet-backdrop';
+                    sheetBackdrop.addEventListener('click', function () {
+                        wrapper.classList.remove('open');
+                        trigger.setAttribute('aria-expanded', 'false');
+                        unmountSheet();
+                    });
+                }
+                document.body.appendChild(sheetBackdrop);
+                document.body.appendChild(dropdown);
+                dropdown.classList.add('is-sheet');
+                document.body.classList.add('picker-sheet-lock');
+            } else {
                 setTimeout(() => searchInput.focus(), 30);
             }
         });
@@ -289,6 +328,7 @@
             if (e.key === 'Escape') {
                 wrapper.classList.remove('open');
                 trigger.setAttribute('aria-expanded', 'false');
+                unmountSheet();
                 trigger.focus();
             } else if (e.key === 'Enter') {
                 const firstOpt = list.querySelector('.coin-picker-option');
@@ -322,7 +362,7 @@
     }
 
     document.addEventListener('click', function (e) {
-        if (!e.target.closest('.coin-picker')) {
+        if (!e.target.closest('.coin-picker') && !e.target.closest('.coin-picker-dropdown') && !e.target.closest('.coin-sheet-backdrop')) {
             closeAllPickers(null);
         }
     });

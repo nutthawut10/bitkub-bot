@@ -464,8 +464,8 @@ def api_tradingview_webhook(token):
     user = User.query.filter_by(webhook_token=token).first()
     if not user:
         return jsonify({'ok': False, 'error': 'Invalid webhook token'}), 401
-    if not getattr(user, 'is_active_account', True):
-        return jsonify({'ok': False, 'error': 'Account is disabled'}), 403
+    if not getattr(user, 'can_use_app', getattr(user, 'is_active_account', True)):
+        return jsonify({'ok': False, 'error': 'Account is disabled or waiting for approval'}), 403
     from app.auth import check_rate_limit
     if not check_rate_limit('tv_webhook', f'user:{user.id}', limit=30, window_sec=60):
         return jsonify({'ok': False, 'error': 'Webhook rate limit exceeded'}), 429

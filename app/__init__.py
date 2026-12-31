@@ -109,6 +109,16 @@ def create_app(config_class=Config):
                 if _is_json_request():
                     return jsonify({'error': 'Session expired. Please login again.'}), 401
                 return redirect(url_for('auth.login'))
+            if not getattr(current_user, 'is_admin', False) and not getattr(current_user, 'can_use_app', True):
+                allowed = (
+                    request.path in ('/pending', '/logout', '/contact', '/privacy', '/terms')
+                    or request.path.startswith('/static/')
+                    or request.path.startswith('/verify-email')
+                )
+                if not allowed:
+                    if _is_json_request():
+                        return jsonify({'ok': False, 'error': 'บัญชีนี้รอแอดมินอนุมัติก่อนใช้งาน'}), 403
+                    return redirect(url_for('auth.pending_approval'))
         return None
 
     @app.before_request
@@ -164,6 +174,11 @@ def create_app(config_class=Config):
 
         if request.path.startswith('/static/'):
             response.headers.setdefault('Cache-Control', 'public, max-age=604800')
+        try:
+            from app.seo import apply_seo_headers
+            apply_seo_headers(response)
+        except Exception:
+            pass
         return response
 
     @app.template_filter('bkk_time')

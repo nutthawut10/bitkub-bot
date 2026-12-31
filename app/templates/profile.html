@@ -1,6 +1,27 @@
 {% extends "base.html" %}
 {% block title %}{{ profile.public_name }} (@{{ profile.username }}) — Bitkub Bot{% endblock %}
+{% block meta_description %}{% if profile_private %}โปรไฟล์นี้เป็นส่วนตัว{% else %}{{ profile.public_name }} (@{{ profile.username }}) บนชุมชน Bitkub Bot{% if profile.bio %} — {{ profile.bio }}{% endif %}{% endif %}{% endblock %}
+{% block meta_robots %}{% if profile_private %}noindex, nofollow{% else %}{{ seo_robots }}{% endif %}{% endblock %}
+{% block og_type %}profile{% endblock %}
 {% block page_title %}โปรไฟล์สมาชิก{% endblock %}
+{% block json_ld %}
+{{ super() }}
+{% if not profile_private %}
+<script type="application/ld+json">{{ {
+    '@context': 'https://schema.org',
+    '@type': 'ProfilePage',
+    'name': profile.public_name,
+    'url': seo_canonical,
+    'mainEntity': {
+        '@type': 'Person',
+        'name': profile.public_name,
+        'alternateName': profile.username,
+        'description': profile.bio or '',
+        'url': seo_canonical
+    }
+}|tojson }}</script>
+{% endif %}
+{% endblock %}
 
 {% block head_extra %}
 <style>

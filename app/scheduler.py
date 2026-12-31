@@ -72,6 +72,7 @@ def _run_user_strategy_group(app, user_id, strategy_ids):
     with app.app_context():
         try:
             u_obj = db.session.get(User, user_id)
+            can_use = bool(getattr(u_obj, 'can_use_app', False)) if u_obj is not None else False
             has_plan = bool(u_obj.has_active_plan) if u_obj is not None else False
             rebalance_strategies = []
 
@@ -80,6 +81,13 @@ def _run_user_strategy_group(app, user_id, strategy_ids):
                 if not strat or not strat.is_active:
                     continue
                 try:
+                    if not can_use:
+                        logger.info(
+                            "Skipping strategy id=%s (user_id=%s): account not approved or inactive",
+                            getattr(strat, 'id', None),
+                            user_id,
+                        )
+                        continue
                     if not bool(getattr(strat, 'paper_mode', False)) and not has_plan:
                         logger.info(
                             "Skipping live strategy id=%s (user_id=%s): plan expired",

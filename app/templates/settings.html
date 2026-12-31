@@ -512,15 +512,15 @@
                             <div class="d-flex align-items-center gap-2 min-w-0">
                                 <div class="sec-icon-badge flex-shrink-0"><i class="fas fa-gift"></i></div>
                                 <div class="min-w-0">
-                                    <h6 class="fw-bold mb-0" data-i18n="settings.referral_title">ชวนเพื่อนรับฟรี +15 วัน</h6>
-                                    <small class="text-secondary" data-i18n="settings.referral_desc">เพื่อนสมัครผ่านลิงก์คุณ รับวันใช้งานเพิ่ม +15 วันทั้งคู่</small>
+                                    <h6 class="fw-bold mb-0" data-i18n="settings.referral_title">ชวนเพื่อนมาใช้ด้วยกัน</h6>
+                                    <small class="text-secondary" data-i18n="settings.referral_desc">แชร์ลิงก์ให้เพื่อนสมัคร หลังแอดมินอนุมัติแล้วใช้ได้ฟรีทั้งเว็บ</small>
                                 </div>
                             </div>
-                            <span class="ios-pill fw-semibold flex-shrink-0" style="font-size:0.7rem;background:rgba(15,23,42,0.06);color:var(--ios-text);">+15 วัน</span>
+                            <span class="ios-pill fw-semibold flex-shrink-0" style="font-size:0.7rem;background:rgba(15,23,42,0.06);color:var(--ios-text);">{{ invited_count|default(0) }} คน</span>
                         </div>
 
                         {% set ref_code = (current_user.referral_code if current_user.referral_code is defined and current_user.referral_code else current_user.username) %}
-                        {% set ref_url = 'https://saving.nutthawut.dev/register?ref=' ~ ref_code %}
+                        {% set ref_url = request.url_root.rstrip('/') ~ '/register?ref=' ~ ref_code %}
                         <div class="mb-2">
                             <label for="referralLinkInput" class="form-label small fw-semibold text-secondary mb-1">ลิงก์แนะนำเพื่อนส่วนตัวของคุณ</label>
                             <div class="input-group">
@@ -533,11 +533,21 @@
                         <div class="small text-secondary">
                             รหัสแนะนำของคุณ: <strong class="text-body font-monospace">{{ ref_code }}</strong>
                         </div>
+                        {% if invited_friends %}
+                        <div class="mt-3 d-flex flex-column gap-1">
+                            {% for friend in invited_friends %}
+                            <div class="d-flex justify-content-between gap-2 small">
+                                <span class="text-truncate">@{{ friend.username }}</span>
+                                <span class="text-secondary">{{ 'อนุมัติแล้ว' if friend.can_use_app else ('รออนุมัติ' if friend.approval_state == 'PENDING' else 'ยังไม่เปิดใช้') }}</span>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
                     </div>
 
                     <div class="p-2 px-3 rounded-3 small text-secondary" style="background: rgba(15,23,42,0.04);">
                         <i class="fas fa-circle-info me-1"></i>
-                        ไม่จำกัดจำนวนเพื่อน — ทุกการสมัครใหม่ผ่านลิงก์ของคุณจะบวกวันใช้งานให้อัตโนมัติทันที
+                        ระบบชวนเพื่อนใช้ติดตามว่าใครสมัครผ่านลิงก์คุณ ทั้งเว็บใช้ฟรีหลังแอดมินอนุมัติ
                     </div>
                 </div>
             </div>
@@ -731,7 +741,7 @@ async function uploadSettingsAvatar(input) {
     function copyReferralLink() {
         const el = document.getElementById('referralLinkInput');
         if (el && navigator.clipboard) navigator.clipboard.writeText(el.value);
-        if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast('คัดลอกลิงก์แนะนำเพื่อนแล้ว! แชร์ให้เพื่อนรับฟรี +15 วัน', 'success');
+        if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast('คัดลอกลิงก์ชวนเพื่อนแล้ว', 'success');
     }
 
     function setAppTheme(theme) {

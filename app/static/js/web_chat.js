@@ -27,6 +27,23 @@
         container.scrollTop = container.scrollHeight;
     }
 
+    function isMobileChatUi() {
+        try {
+            if (window.matchMedia && window.matchMedia('(max-width: 991.98px), (pointer: coarse)').matches) {
+                return true;
+            }
+        } catch (_) {}
+        return (window.innerWidth || 0) < 992;
+    }
+
+    function blurChatFocus(input) {
+        if (input && typeof input.blur === 'function') input.blur();
+        const active = document.activeElement;
+        if (active && active !== document.body && typeof active.blur === 'function') {
+            active.blur();
+        }
+    }
+
     function createEmptyWelcome() {
         const wrap = document.createElement('div');
         wrap.className = 'web-chat-welcome';
@@ -157,6 +174,16 @@
             launcher.setAttribute('aria-expanded', 'true');
             if (launcherMob) launcherMob.setAttribute('aria-expanded', 'true');
             loadHistory();
+            // On phones, opening chat must not pop the keyboard. Users tap the field when they want to type.
+            if (isMobileChatUi()) {
+                if (typeof window.__resetChatInputFocusLock === 'function') window.__resetChatInputFocusLock();
+                if (input) input.setAttribute('readonly', 'readonly');
+                blurChatFocus(input);
+                requestAnimationFrame(() => blurChatFocus(input));
+                setTimeout(() => blurChatFocus(input), 80);
+                return;
+            }
+            if (input) input.removeAttribute('readonly');
             setTimeout(() => { if (input) input.focus(); }, 120);
         }
 
@@ -165,6 +192,7 @@
             panel.setAttribute('aria-hidden', 'true');
             launcher.setAttribute('aria-expanded', 'false');
             if (launcherMob) launcherMob.setAttribute('aria-expanded', 'false');
+            blurChatFocus(input);
         }
 
         launcher.addEventListener('click', function () {
@@ -243,7 +271,7 @@
                 if (sendBtn) sendBtn.disabled = false;
                 if (input) {
                     input.disabled = false;
-                    input.focus();
+                    if (!isMobileChatUi()) input.focus();
                 }
                 scrollToBottom(messagesEl);
             }
@@ -257,6 +285,24 @@
         }
 
         if (input) {
+            let allowChatInputFocus = false;
+            window.__resetChatInputFocusLock = function () { allowChatInputFocus = false; };
+            const unlockChatInput = function () {
+                allowChatInputFocus = true;
+                input.removeAttribute('readonly');
+            };
+            input.addEventListener('pointerdown', unlockChatInput);
+            input.addEventListener('touchstart', unlockChatInput, { passive: true });
+            input.addEventListener('click', function () {
+                unlockChatInput();
+                input.focus();
+            });
+            input.addEventListener('focus', function () {
+                if (isMobileChatUi() && !allowChatInputFocus) {
+                    input.setAttribute('readonly', 'readonly');
+                    input.blur();
+                }
+            });
             input.addEventListener('keydown', function (e) {
                 if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();

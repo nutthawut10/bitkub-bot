@@ -13,8 +13,10 @@ from app.models import (
     PlatformSetting,
     ContentReport,
     SocialPost,
+    AuditLog,
     get_platform_setting,
     set_platform_setting,
+    log_audit_event,
 )
 
 bp = Blueprint('admin', __name__, url_prefix='/admin')
@@ -46,14 +48,19 @@ def index():
     pending_orders = [o for o in orders if o.status == 'PENDING']
     unread_messages = [m for m in messages if m.status == 'NEW']
 
+    pending_users = [u for u in users if getattr(u, 'approval_state', 'APPROVED') == 'PENDING']
+    rejected_users = [u for u in users if getattr(u, 'approval_state', 'APPROVED') == 'REJECTED']
     stats = {
         'total_users': len(users),
-        'active_plans': sum(1 for u in users if getattr(u, 'has_active_plan', False)),
+        'active_plans': sum(1 for u in users if getattr(u, 'can_use_app', False)),
         'suspended_users': sum(1 for u in users if not getattr(u, 'is_active_account', True)),
+        'pending_users': len(pending_users),
+        'rejected_users': len(rejected_users),
         'total_revenue_thb': sum(float(o.amount_thb or 0) for o in paid_orders),
         'active_bots': sum(1 for b in all_bots if b.is_active),
         'pending_payments': len(pending_orders),
         'unread_messages': len(unread_messages),
+        'open_reports': sum(1 for r in ContentReport.query.filter_by(status='OPEN').all()),
     }
 
     raw_groq = get_platform_setting('groq_api_key', '')
@@ -94,10 +101,13 @@ def index():
     playstore_cfg['has_local_aab'] = _os.path.exists(local_aab_path)
     playstore_cfg['local_aab_mb'] = round(_os.path.getsize(local_aab_path) / (1024 * 1024), 2) if playstore_cfg['has_local_aab'] else 0.0
 
+    audit_logs = AuditLog.query.order_by(AuditLog.created_at.desc()).limit(40).all()
+
     return render_template(
         'admin.html',
         stats=stats,
         users=users,
+        pending_users=pending_users,
         user_map=user_map,
         bot_counts=bot_counts,
         orders=orders,
@@ -107,6 +117,7 @@ def index():
         platform_cfg=platform_cfg,
         gmail_cfg=gmail_cfg,
         playstore_cfg=playstore_cfg,
+        audit_logs=audit_logs,
     )
 
 
@@ -181,31 +192,127 @@ def adjust_user_credits(user_id):
     return redirect(url_for('admin.index'))
 
 
+def _admin_redirect(tab='users'):
+    return redirect(url_for('admin.index') + f'#{tab}')
+
+
+def _pause_user_bots(user_id):
+    TradeSettings.query.filter_by(user_id=user_id, is_active=True).update({'is_active': False})
+
+
+def _notify_approval(user, approved):
+    email = (getattr(user, 'email', '') or '').strip()
+    if not email:
+        return
+    try:
+        from app.mailer import is_gmail_configured, send_gmail_html
+        if not is_gmail_configured():
+            return
+        if approved:
+            subject = 'Bitkub Bot — บัญชีของคุณได้รับอนุมัติแล้ว'
+            body = f'<p>บัญชี <strong>{user.username}</strong> ได้รับอนุมัติแล้ว เข้าสู่ระบบเพื่อเริ่มใช้งานได้ทันที</p>'
+            text = f'บัญชี {user.username} ได้รับอนุมัติแล้ว'
+        else:
+            note = (user.approval_note or '').strip()
+            subject = 'Bitkub Bot — บัญชียังไม่ได้รับอนุมัติ'
+            body = f'<p>บัญชี <strong>{user.username}</strong> ยังไม่ได้รับอนุมัติ</p>' + (f'<p>{note}</p>' if note else '')
+            text = f'บัญชี {user.username} ยังไม่ได้รับอนุมัติ'
+        send_gmail_html(email, subject, body, text_body=text)
+    except Exception:
+        pass
+
+
+def _approve_user(user, admin_id):
+    from datetime import datetime
+    user.approval_status = 'APPROVED'
+    user.approval_note = ''
+    user.approved_at = datetime.utcnow()
+    user.approved_by_id = admin_id
+    user.is_active_account = True
+
+
+@bp.route('/users/bulk-approve', methods=['POST'])
+@admin_required
+def bulk_approve_users():
+    ids = request.form.getlist('user_ids')
+    approved = 0
+    for raw in ids:
+        try:
+            uid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        user = db.session.get(User, uid)
+        if user is None or user.is_admin:
+            continue
+        _approve_user(user, current_user.id)
+        approved += 1
+        log_audit_event(current_user.id, 'ADMIN_APPROVE', f'user={user.username}', request.remote_addr or '', commit=False)
+        _notify_approval(user, True)
+    db.session.commit()
+    flash(f'อนุมัติสมาชิกแล้ว {approved} บัญชี', 'success' if approved else 'info')
+    return _admin_redirect('approvals')
+
+
 @bp.route('/users/<int:user_id>/update', methods=['POST'])
 @admin_required
 def update_user(user_id):
     user = User.query.get_or_404(user_id)
     action = (request.form.get('action') or '').strip()
+    tab = (request.form.get('tab') or 'users').strip() or 'users'
 
     if action in ('set_plan', 'extend_days'):
         flash('ระบบนี้ใช้งานฟรีสำหรับสมาชิก ไม่มีแพ็กเกจหรือวันหมดอายุ', 'info')
-        return redirect(url_for('admin.index'))
+        return _admin_redirect(tab)
+
+    elif action == 'approve':
+        if user.is_admin:
+            flash('บัญชีแอดมินใช้งานได้อยู่แล้ว', 'info')
+            return _admin_redirect(tab)
+        _approve_user(user, current_user.id)
+        db.session.commit()
+        log_audit_event(current_user.id, 'ADMIN_APPROVE', f'user={user.username}', request.remote_addr or '')
+        _notify_approval(user, True)
+        flash(f'อนุมัติ {user.username} แล้ว สมาชิกเข้าใช้งานได้ทันที', 'success')
+        return _admin_redirect('approvals' if tab == 'approvals' else tab)
+
+    elif action == 'reject':
+        if user.id == current_user.id or user.is_admin:
+            flash('ไม่สามารถปฏิเสธบัญชีนี้ได้', 'warning')
+            return _admin_redirect(tab)
+        user.approval_status = 'REJECTED'
+        user.approval_note = (request.form.get('approval_note') or '').strip()[:255]
+        user.approved_at = None
+        user.approved_by_id = current_user.id
+        _pause_user_bots(user.id)
+        user.session_version = int(getattr(user, 'session_version', 1) or 1) + 1
+        db.session.commit()
+        log_audit_event(current_user.id, 'ADMIN_REJECT', f'user={user.username}', request.remote_addr or '')
+        _notify_approval(user, False)
+        flash(f'ปฏิเสธ {user.username} แล้ว', 'success')
+        return _admin_redirect('approvals' if tab == 'approvals' else tab)
 
     elif action == 'toggle_active':
         if user.id == current_user.id:
             flash('ไม่สามารถระงับบัญชีตัวเองได้', 'warning')
-            return redirect(url_for('admin.index'))
+            return _admin_redirect(tab)
         user.is_active_account = not bool(user.is_active_account)
+        if not user.is_active_account:
+            _pause_user_bots(user.id)
+            user.session_version = int(getattr(user, 'session_version', 1) or 1) + 1
         db.session.commit()
+        log_audit_event(current_user.id, 'ADMIN_TOGGLE_ACTIVE', f'user={user.username} active={user.is_active_account}', request.remote_addr or '')
         state = 'เปิดใช้งาน' if user.is_active_account else 'ระงับบัญชี'
         flash(f'{state} {user.username} แล้ว', 'success')
 
     elif action == 'toggle_admin':
         if user.id == current_user.id:
             flash('ไม่สามารถถอดสิทธิ์ Admin ของตัวเองได้', 'warning')
-            return redirect(url_for('admin.index'))
+            return _admin_redirect(tab)
         user.is_admin = not bool(user.is_admin)
+        if user.is_admin:
+            _approve_user(user, current_user.id)
         db.session.commit()
+        log_audit_event(current_user.id, 'ADMIN_TOGGLE_ADMIN', f'user={user.username} admin={user.is_admin}', request.remote_addr or '')
         flash(f'อัปเดตสิทธิ์ Admin ของ {user.username} แล้ว', 'success')
 
     elif action == 'reset_paper':
@@ -218,7 +325,22 @@ def update_user(user_id):
             db.session.commit()
         flash(f'รีเซ็ตพอร์ตจำลอง ฿100,000 ของ {user.username} แล้ว', 'success')
 
-    return redirect(url_for('admin.index'))
+    elif action == 'pause_bots':
+        _pause_user_bots(user.id)
+        db.session.commit()
+        log_audit_event(current_user.id, 'ADMIN_PAUSE_BOTS', f'user={user.username}', request.remote_addr or '')
+        flash(f'หยุดบอททั้งหมดของ {user.username} แล้ว', 'success')
+
+    elif action == 'force_logout':
+        if user.id == current_user.id:
+            flash('ไม่สามารถบังคับออกจากระบบของตัวเองจากหน้านี้ได้', 'warning')
+            return _admin_redirect(tab)
+        user.session_version = int(getattr(user, 'session_version', 1) or 1) + 1
+        db.session.commit()
+        log_audit_event(current_user.id, 'ADMIN_FORCE_LOGOUT', f'user={user.username}', request.remote_addr or '')
+        flash(f'บังคับให้ {user.username} เข้าสู่ระบบใหม่แล้ว', 'success')
+
+    return _admin_redirect(tab)
 
 
 @bp.route('/payments/<int:order_id>/<decision>', methods=['POST'])

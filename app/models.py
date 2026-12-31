@@ -120,6 +120,10 @@ class User(UserMixin, db.Model):
     # SaaS & Simulation Wallet fields
     is_admin = db.Column(db.Boolean, default=False)
     is_active_account = db.Column(db.Boolean, default=True)
+    approval_status = db.Column(db.String(16), default='APPROVED', index=True)  # PENDING | APPROVED | REJECTED
+    approval_note = db.Column(db.String(255), default='')
+    approved_at = db.Column(db.DateTime, nullable=True)
+    approved_by_id = db.Column(db.Integer, nullable=True)
     plan = db.Column(db.String(20), default='MEMBER')  # MEMBER (legacy: TRIAL, PRO_MONTHLY, LIFETIME, FREE)
     plan_expires_at = db.Column(db.DateTime, nullable=True)
     paper_thb = db.Column(db.Float, default=100000.0)
@@ -187,9 +191,30 @@ class User(UserMixin, db.Model):
         return bool(True if self.is_active_account is None else self.is_active_account)
 
     @property
+    def approval_state(self) -> str:
+        if self.is_admin:
+            return 'APPROVED'
+        status = (self.approval_status or 'APPROVED').strip().upper()
+        if status in ('PENDING', 'APPROVED', 'REJECTED'):
+            return status
+        return 'APPROVED'
+
+    @property
+    def is_approved(self) -> bool:
+        return self.approval_state == 'APPROVED'
+
+    @property
+    def is_pending_approval(self) -> bool:
+        return self.approval_state == 'PENDING'
+
+    @property
+    def can_use_app(self) -> bool:
+        return bool(self.is_active and self.is_approved)
+
+    @property
     def has_active_plan(self) -> bool:
-        """Registered active accounts have full free access."""
-        return bool(True if self.is_active_account is None else self.is_active_account)
+        """Approved active accounts have full free access."""
+        return bool(self.can_use_app)
 
     @property
     def plan_days_left(self) -> int:

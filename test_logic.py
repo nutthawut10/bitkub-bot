@@ -1691,9 +1691,11 @@ class TestGoalPhaseSecurityRiskAndSaaS(unittest.TestCase):
             self.assertIsNotNone(new_u)
             self.assertEqual(new_u.referred_by_id, ref_id)
             self.assertEqual(new_u.plan, 'MEMBER')
-            self.assertTrue(new_u.has_active_plan)
+            self.assertEqual(new_u.approval_status, 'PENDING')
+            self.assertFalse(new_u.has_active_plan)
             self.assertEqual(new_u.plan_days_left, 0)
             self.assertEqual(ref_u.plan_expires_at, base_exp)
+            self.assertEqual(int(new_u.credit_balance or 0), 0)
 
 
 class TestWave3IsolationSecurityAndTradingFixes(unittest.TestCase):
@@ -3094,6 +3096,190 @@ class TestMultiCoinVaultHoldingsAndFundSnapshot(unittest.TestCase):
             self.assertAlmostEqual(wallet_holding_qty(vault, 'ADA_THB'), 200.0, places=8)
             vault = db.session.get(WalletAccount, vault.id)
             self.assertEqual(vault.held_symbol, 'MULTI')
+
+
+class TestSeoCrawlerSupport(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            public_user = User(username='seo_public', display_name='SEO Public', is_public_profile=True)
+            public_user.set_password('StrongPass123!')
+            private_user = User(username='seo_private', display_name='SEO Private', is_public_profile=False)
+            private_user.set_password('StrongPass123!')
+            db.session.add_all([public_user, private_user])
+            db.session.commit()
+            self.public_id = public_user.id
+            self.private_id = private_user.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def test_guest_home_is_indexable_and_login_canonical_points_home(self):
+        client = self.app.test_client()
+        home = client.get('/')
+        self.assertEqual(home.status_code, 200)
+        html = home.get_data(as_text=True)
+        self.assertIn('บอทเทรด Bitkub', html)
+        self.assertIn('rel="canonical"', html)
+        self.assertIn('application/ld+json', html)
+        self.assertNotIn('Pro Monthly', html)
+        self.assertNotIn('Lifetime Access', html)
+        self.assertIn('"price": "0"', html)
+        self.assertIn('index, follow', html)
+        self.assertEqual(home.headers.get('X-Robots-Tag', ''), 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1')
+
+        login = client.get('/login')
+        self.assertEqual(login.status_code, 200)
+        login_html = login.get_data(as_text=True)
+        self.assertIn('href="http://localhost/"', login_html)
+
+    def test_robots_sitemap_and_llms_cover_major_crawlers(self):
+        client = self.app.test_client()
+        robots = client.get('/robots.txt')
+        self.assertEqual(robots.status_code, 200)
+        body = robots.get_data(as_text=True)
+        for agent in ('Googlebot', 'Bingbot', 'facebookexternalhit', 'Twitterbot', 'GPTBot', 'ClaudeBot', 'PerplexityBot', 'Applebot'):
+            self.assertIn(f'User-agent: {agent}', body)
+        self.assertIn('Disallow: /dashboard', body)
+        self.assertIn('Disallow: /api/', body)
+        self.assertIn('Sitemap: http://localhost/sitemap.xml', body)
+        self.assertIn('/llms.txt', body)
+
+        sitemap = client.get('/sitemap.xml')
+        self.assertEqual(sitemap.status_code, 200)
+        xml = sitemap.get_data(as_text=True)
+        self.assertIn('<loc>http://localhost/</loc>', xml)
+        self.assertIn('<loc>http://localhost/register</loc>', xml)
+        self.assertIn('<loc>http://localhost/community</loc>', xml)
+        self.assertIn('<loc>http://localhost/privacy</loc>', xml)
+        self.assertIn('<loc>http://localhost/u/seo_public</loc>', xml)
+        self.assertNotIn('/u/seo_private', xml)
+
+        llms = client.get('/llms.txt')
+        self.assertEqual(llms.status_code, 200)
+        self.assertIn('Sitemap: http://localhost/sitemap.xml', llms.get_data(as_text=True))
+
+    def test_private_app_and_private_profile_are_noindex(self):
+        client = self.app.test_client()
+        dash = client.get('/dashboard', follow_redirects=False)
+        self.assertEqual(dash.status_code, 302)
+        self.assertIn('noindex', dash.headers.get('X-Robots-Tag', ''))
+
+        private = client.get('/u/seo_private')
+        self.assertEqual(private.status_code, 200)
+        self.assertIn('noindex', private.headers.get('X-Robots-Tag', ''))
+        self.assertIn('noindex, nofollow', private.get_data(as_text=True))
+
+        public = client.get('/u/seo_public')
+        self.assertEqual(public.status_code, 200)
+        self.assertIn('index, follow', public.headers.get('X-Robots-Tag', ''))
+        self.assertIn('ProfilePage', public.get_data(as_text=True))
+
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(self.public_id)
+            sess['_fresh'] = True
+        signed_in = client.get('/dashboard')
+        self.assertEqual(signed_in.status_code, 200)
+        self.assertIn('noindex', signed_in.headers.get('X-Robots-Tag', ''))
+        self.assertIn('noindex, nofollow', signed_in.get_data(as_text=True))
+
+
+class TestAdminApprovalAndFreeReferral(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            admin = User(username='approve_admin', email='admin@example.com', email_verified=True, is_admin=True, approval_status='APPROVED')
+            admin.set_password('AdminPass123!')
+            member = User(username='old_member', email='old@example.com', email_verified=True, approval_status='APPROVED', referral_code='KBINVITE')
+            member.set_password('StrongPass123!')
+            db.session.add_all([admin, member])
+            db.session.commit()
+            self.admin_id = admin.id
+            self.member_id = member.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _client(self, user_id):
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'approve-csrf'
+        return client
+
+    def test_new_member_waits_for_admin_then_uses_site_free(self):
+        guest = self.app.test_client()
+        with guest.session_transaction() as sess:
+            sess['_csrf_token'] = 'approve-csrf'
+        reg = guest.post('/register', data={
+            'csrf_token': 'approve-csrf',
+            'username': 'newbie1',
+            'email': 'newbie1@example.com',
+            'password': 'StrongPass123!',
+            'confirm_password': 'StrongPass123!',
+            'accept_terms': '1',
+            'referral_code': 'KBINVITE',
+        }, follow_redirects=False)
+        self.assertEqual(reg.status_code, 302)
+
+        with self.app.app_context():
+            newbie = User.query.filter_by(username='newbie1').first()
+            self.assertIsNotNone(newbie)
+            self.assertEqual(newbie.approval_status, 'PENDING')
+            self.assertEqual(newbie.referred_by_id, self.member_id)
+            self.assertEqual(int(newbie.credit_balance or 0), 0)
+            newbie_id = newbie.id
+
+        pending_client = self._client(newbie_id)
+        dash = pending_client.get('/dashboard', follow_redirects=False)
+        self.assertEqual(dash.status_code, 302)
+        self.assertIn('/pending', dash.headers.get('Location', ''))
+        pending_page = pending_client.get('/pending')
+        self.assertEqual(pending_page.status_code, 200)
+        pending_html = pending_page.get_data(as_text=True)
+        self.assertIn('รอแอดมินอนุมัติ', pending_html)
+        self.assertNotIn('ios-tab-bar', pending_html)
+        self.assertNotIn('webChatLauncher', pending_html)
+
+        admin = self._client(self.admin_id)
+        admin_page = admin.get('/admin/')
+        self.assertEqual(admin_page.status_code, 200)
+        admin_html = admin_page.get_data(as_text=True)
+        self.assertIn('คิวอนุมัติสมาชิกใหม่', admin_html)
+        self.assertIn('newbie1', admin_html)
+
+        approve = admin.post(f'/admin/users/{newbie_id}/update', data={
+            'csrf_token': 'approve-csrf',
+            'action': 'approve',
+            'tab': 'approvals',
+        }, follow_redirects=False)
+        self.assertEqual(approve.status_code, 302)
+
+        with self.app.app_context():
+            newbie = db.session.get(User, newbie_id)
+            self.assertEqual(newbie.approval_status, 'APPROVED')
+            self.assertTrue(newbie.can_use_app)
+
+        opened = pending_client.get('/dashboard', follow_redirects=False)
+        self.assertEqual(opened.status_code, 200)
+
+    def test_settings_referral_keeps_invite_without_credit_reward(self):
+        client = self._client(self.member_id)
+        page = client.get('/settings')
+        self.assertEqual(page.status_code, 200)
+        html = page.get_data(as_text=True)
+        self.assertIn('ชวนเพื่อนมาใช้ด้วยกัน', html)
+        self.assertIn('KBINVITE', html)
+        self.assertNotIn('+15 วัน', html)
+        self.assertIn('ใช้ติดตามว่าใครสมัครผ่านลิงก์คุณ', html)
 
 
 if __name__ == '__main__':

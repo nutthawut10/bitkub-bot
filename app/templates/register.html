@@ -2,6 +2,7 @@
 {% from "partials/brand_logo.html" import brand_logo %}
 
 {% block title %}สมัครสมาชิกฟรี — Bitkub Bot{% endblock %}
+{% block meta_description %}สมัคร Bitkub Bot ฟรี หลังแอดมินอนุมัติใช้บอทเทรดคริปโต Smart DCA, Grid, Rebalance, SmartTrade และผู้ช่วย AI ได้ พร้อมพอร์ตจำลอง ฿100,000{% endblock %}
 {% block page_title %}สมัครสมาชิก{% endblock %}
 
 {% block content %}
@@ -11,7 +12,7 @@
             <div class="auth-card-head">
                 <div class="auth-card-logo">{{ brand_logo(44, 'reg') }}</div>
                 <h2 class="auth-card-title" data-i18n="auth.register_title">สร้างบัญชีใหม่</h2>
-                <p class="auth-card-sub" data-i18n="auth.register_sub">สมัครฟรี ใช้ได้ทุกฟีเจอร์ พร้อมพอร์ตจำลอง ฿100,000</p>
+                <p class="auth-card-sub" data-i18n="auth.register_sub">สมัครฟรี รอแอดมินอนุมัติ แล้วใช้ได้ทุกฟีเจอร์</p>
             </div>
 
             <form method="POST" action="{{ url_for('auth.register') }}" id="registerForm" autocomplete="on" class="auth-form">
@@ -120,7 +121,7 @@
 
         <h1 class="landing-headline">
             <span data-i18n="auth.reg_title_1">เริ่มต้นใช้งาน</span><br>
-            <span class="accent-gradient" data-i18n="auth.reg_title_accent">ได้ทันทีหลังสมัคร</span>
+            <span class="accent-gradient" data-i18n="auth.reg_title_accent">หลังแอดมินอนุมัติ</span>
         </h1>
 
         <p class="landing-subtitle" data-i18n="auth.reg_sub">
@@ -160,7 +161,7 @@
         <div class="landing-tier-strip">
             <div class="auth-free-copy">
                 <strong>ไม่มีค่าสมาชิก</strong>
-                <span>ทุกฟีเจอร์เปิดให้ใช้หลังสมัครสมาชิก</span>
+                <span>ทุกฟีเจอร์เปิดให้ใช้หลังแอดมินอนุมัติ</span>
             </div>
             <div class="auth-story-links">
                 <a href="/community">ชุมชน</a>

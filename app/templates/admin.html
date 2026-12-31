@@ -5,104 +5,162 @@
 {% block content %}
 <div class="admin-shell mx-auto" style="max-width: 1280px;">
 
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
-            <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em;" data-i18n="admin.title">ศูนย์จัดการระบบ (Admin)</h2>
-            <p class="text-secondary small mb-0" data-i18n="admin.subtitle">จัดการสมาชิก กล่องข้อความ และการตั้งค่าระบบ</p>
+            <h2 class="fw-bold mb-1" style="letter-spacing: -0.02em;">ศูนย์จัดการระบบ</h2>
+            <p class="text-secondary small mb-0">อนุมัติสมาชิกใหม่ก่อน แล้วค่อยจัดการคน ข้อความ และตั้งค่าระบบ ทั้งเว็บใช้ฟรีหลังอนุมัติ</p>
         </div>
         <span class="ios-pill bg-primary-subtle text-primary small fw-semibold">
-            <i class="fas fa-crown me-1"></i>Admin: {{ current_user.username }}
+            <i class="fas fa-crown me-1"></i>{{ current_user.username }}
         </span>
     </div>
 
-    <!-- 1. Overview KPIs -->
-    <section class="admin-stat-grid mb-4">
-        <div class="ios-card p-3">
-            <div class="text-secondary small" data-i18n="admin.total_users">ผู้ใช้ทั้งหมด</div>
-            <div class="fs-4 fw-bold tabular-nums">{{ stats.total_users }}</div>
-        </div>
-        <div class="ios-card p-3">
-            <div class="text-secondary small" data-i18n="admin.active_plans">สมาชิกใช้งานอยู่</div>
-            <div class="fs-4 fw-bold tabular-nums text-success">{{ stats.active_plans }}</div>
-        </div>
-        <div class="ios-card p-3">
-            <div class="text-secondary small">สมาชิกที่ถูกระงับ</div>
-            <div class="fs-4 fw-bold tabular-nums text-primary">{{ stats.suspended_users }}</div>
-        </div>
-        <div class="ios-card p-3">
-            <div class="text-secondary small" data-i18n="admin.active_bots">บอทกำลังทำงาน</div>
-            <div class="fs-4 fw-bold tabular-nums">{{ stats.active_bots }}</div>
-        </div>
-        <div class="ios-card p-3">
-            <div class="text-secondary small">รายงานชุมชน</div>
-            <div class="fs-4 fw-bold tabular-nums">{{ (reports|length) if reports is defined else 0 }}</div>
-        </div>
-        <div class="ios-card p-3">
-            <div class="text-secondary small" data-i18n="admin.unread_msg">ข้อความใหม่</div>
+    <section class="admin-stat-grid mb-3">
+        <button type="button" class="ios-card p-3 admin-kpi" onclick="switchAdminTab('approvals')">
+            <div class="text-secondary small">รออนุมัติ</div>
+            <div class="fs-4 fw-bold tabular-nums text-primary">{{ stats.pending_users }}</div>
+        </button>
+        <button type="button" class="ios-card p-3 admin-kpi" onclick="switchAdminTab('users')">
+            <div class="text-secondary small">ใช้งานได้</div>
+            <div class="fs-4 fw-bold tabular-nums">{{ stats.active_plans }}</div>
+        </button>
+        <button type="button" class="ios-card p-3 admin-kpi" onclick="switchAdminTab('users')">
+            <div class="text-secondary small">ถูกระงับ</div>
+            <div class="fs-4 fw-bold tabular-nums">{{ stats.suspended_users }}</div>
+        </button>
+        <button type="button" class="ios-card p-3 admin-kpi" onclick="switchAdminTab('inbox')">
+            <div class="text-secondary small">ข้อความใหม่</div>
             <div class="fs-4 fw-bold tabular-nums">{{ stats.unread_messages }}</div>
+        </button>
+        <button type="button" class="ios-card p-3 admin-kpi" onclick="switchAdminTab('reports')">
+            <div class="text-secondary small">รายงานเปิด</div>
+            <div class="fs-4 fw-bold tabular-nums">{{ stats.open_reports }}</div>
+        </button>
+        <div class="ios-card p-3">
+            <div class="text-secondary small">บอทกำลังทำงาน</div>
+            <div class="fs-4 fw-bold tabular-nums">{{ stats.active_bots }}</div>
         </div>
     </section>
 
-    <!-- Admin Section Tabs -->
-    <div class="ios-segmented mb-4 admin-tabs overflow-auto" id="adminTabs" style="max-width: 100%;">
-        <button type="button" class="ios-segmented-btn active text-nowrap px-3" onclick="switchAdminTab('users', this)">
-            <i class="fas fa-users me-1"></i>ผู้ใช้ ({{ users|length }})
-        </button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('payments', this)">
-            <i class="fas fa-box-archive me-1"></i>ประวัติเดิม ({{ orders|length }})
-        </button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('inbox', this)">
-            <i class="fas fa-inbox me-1"></i>ข้อความ ({{ messages|length }})
-        </button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('reports', this)">
-            <i class="fas fa-flag me-1"></i>รายงานชุมชน ({{ (reports|length) if reports is defined else 0 }})
-        </button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('platform', this)">
-            <i class="fas fa-gear me-1"></i>ตั้งค่าระบบ
-        </button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('gmail', this)">
-            <i class="fas fa-envelope me-1"></i>ตั้งค่า Gmail SMTP
-        </button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('playstore', this)">
-            <i class="fab fa-google-play me-1"></i>Google Play API
-        </button>
+    <div class="ios-segmented mb-3 admin-tabs overflow-auto" id="adminTabs" style="max-width: 100%;">
+        <button type="button" class="ios-segmented-btn active text-nowrap px-3" onclick="switchAdminTab('approvals', this)">รออนุมัติ ({{ stats.pending_users }})</button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('users', this)">สมาชิก ({{ users|length }})</button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('inbox', this)">ข้อความ ({{ stats.unread_messages }})</button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('reports', this)">รายงาน ({{ stats.open_reports }})</button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('platform', this)">ประกาศ / AI</button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('gmail', this)">อีเมล</button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('playstore', this)">แอป</button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('audit', this)">บันทึก</button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('payments', this)">ประวัติเดิม</button>
     </div>
 
+    <section id="adminTab_approvals" class="ios-card p-3 p-md-4 mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+                <h6 class="fw-bold mb-1">คิวอนุมัติสมาชิกใหม่</h6>
+                <p class="text-secondary small mb-0">สมาชิกใหม่ยังใช้เว็บไม่ได้ จนกว่าจะกดอนุมัติ</p>
+            </div>
+        </div>
+        {% if pending_users %}
+        <form method="POST" action="{{ url_for('admin.bulk_approve_users') }}" id="bulkApproveForm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <label class="small fw-semibold mb-0"><input type="checkbox" id="approveSelectAll" class="form-check-input me-1"> เลือกทั้งหมด</label>
+                <button type="submit" class="ios-btn-primary ios-btn-sm px-3">อนุมัติที่เลือก</button>
+            </div>
+            <div class="admin-user-cards">
+                {% for u in pending_users %}
+                <article class="admin-user-card">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <label class="d-flex align-items-start gap-2 min-w-0 mb-0">
+                            <input type="checkbox" class="form-check-input mt-1 approve-check" name="user_ids" value="{{ u.id }}">
+                            <span class="min-w-0">
+                                <span class="fw-bold d-block text-truncate">{{ u.username }}</span>
+                                <span class="text-secondary small d-block text-truncate">{{ u.email or 'ไม่มีอีเมล' }}</span>
+                                <span class="text-secondary small d-block">สมัคร {{ u.created_at|bkk_time('%d/%m/%Y %H:%M') if u.created_at else '-' }} · อีเมล {{ 'ยืนยันแล้ว' if u.email_verified else 'ยังไม่ยืนยัน' }}{% if u.referred_by_id %} · ชวนโดย {{ user_map.get(u.referred_by_id, '#' ~ u.referred_by_id) }}{% endif %}</span>
+                            </span>
+                        </label>
+                    </div>
+                    <input type="text" class="form-control ios-input form-control-sm mt-2" name="approval_note" form="rejectForm{{ u.id }}" maxlength="255" placeholder="เหตุผลถ้าปฏิเสธ (ไม่บังคับ)">
+                    <div class="admin-user-actions admin-approve-actions">
+                        <button type="submit" form="approveForm{{ u.id }}" class="ios-btn-primary ios-btn-sm w-100">อนุมัติ</button>
+                        <button type="submit" form="rejectForm{{ u.id }}" class="ios-btn-secondary ios-btn-sm w-100">ปฏิเสธ</button>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+        </form>
+        {% for u in pending_users %}
+        <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" id="approveForm{{ u.id }}" class="d-none">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="approve">
+            <input type="hidden" name="tab" value="approvals">
+        </form>
+        <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" id="rejectForm{{ u.id }}" class="d-none">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="reject">
+            <input type="hidden" name="tab" value="approvals">
+        </form>
+        {% endfor %}
+        {% else %}
+        <div class="text-center py-4 text-secondary">ไม่มีสมาชิกที่รออนุมัติ</div>
+        {% endif %}
+    </section>
+
     <!-- 2. User Management -->
-    <section id="adminTab_users" class="ios-card p-3 p-md-4 mb-4">
-        <h6 class="fw-bold mb-3"><i class="fas fa-users text-primary me-2"></i>จัดการผู้ใช้งาน (Multi-User)</h6>
+    <section id="adminTab_users" class="ios-card p-3 p-md-4 mb-4 d-none">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h6 class="fw-bold mb-0">สมาชิกทั้งหมด</h6>
+            <input type="search" id="adminUserSearch" class="form-control ios-input" placeholder="ค้นหาชื่อหรืออีเมล" style="max-width: 240px;">
+        </div>
+        <div class="admin-filter-row mb-3" id="adminUserFilters">
+            <button type="button" class="ios-pill active" data-filter="all">ทั้งหมด</button>
+            <button type="button" class="ios-pill" data-filter="pending">รออนุมัติ</button>
+            <button type="button" class="ios-pill" data-filter="active">ใช้งาน</button>
+            <button type="button" class="ios-pill" data-filter="suspended">ระงับ</button>
+            <button type="button" class="ios-pill" data-filter="rejected">ปฏิเสธ</button>
+            <button type="button" class="ios-pill" data-filter="admin">แอดมิน</button>
+        </div>
         <div class="admin-user-cards d-md-none">
             {% for u in users %}
-            <article class="admin-user-card">
+            {% set state = u.approval_state %}
+            <article class="admin-user-card admin-user-item" data-search="{{ (u.username ~ ' ' ~ (u.email or ''))|lower }}" data-state="{{ 'admin' if u.is_admin else ('suspended' if not u.is_active_account else state|lower) }}">
                 <div class="d-flex justify-content-between align-items-start gap-2">
                     <div class="min-w-0">
-                        <div class="fw-bold text-truncate">#{{ u.id }} {{ u.username }}</div>
+                        <div class="fw-bold text-truncate">{{ u.username }}</div>
+                        <div class="text-secondary small text-truncate">{{ u.email or '-' }}</div>
                         <div class="d-flex flex-wrap gap-1 mt-1">
                             {% if u.is_admin %}<span class="ios-pill bg-primary-subtle text-primary" style="font-size:0.65rem;">ADMIN</span>{% endif %}
-                            <span class="ios-pill {{ 'ios-badge-low' if u.is_active_account else 'ios-badge-high' }}">{{ 'ปกติ' if u.is_active_account else 'ระงับ' }}</span>
+                            <span class="ios-pill {{ 'ios-badge-low' if u.can_use_app else ('ios-badge-medium' if state == 'PENDING' else 'ios-badge-high') }}">
+                                {{ 'ใช้งานได้' if u.can_use_app else ('รออนุมัติ' if state == 'PENDING' else ('ปฏิเสธ' if state == 'REJECTED' else 'ระงับ')) }}
+                            </span>
                         </div>
                     </div>
                     <div class="text-end small text-secondary tabular-nums">
                         <div>{{ bot_counts.get(u.id, 0) }} บอท</div>
-                        <div>฿{{ "{:,.0f}".format(u.paper_thb or 0) }}</div>
                     </div>
                 </div>
                 <div class="admin-user-actions">
+                    {% if state == 'PENDING' or state == 'REJECTED' %}
                     <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="m-0">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <input type="hidden" name="action" value="reset_paper">
-                        <button type="submit" class="ios-btn-secondary ios-btn-sm w-100">รีเซ็ตจำลอง</button>
+                        <input type="hidden" name="action" value="approve">
+                        <input type="hidden" name="tab" value="users">
+                        <button type="submit" class="ios-btn-primary ios-btn-sm w-100">อนุมัติ</button>
+                    </form>
+                    {% endif %}
+                    <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="m-0">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="action" value="pause_bots">
+                        <input type="hidden" name="tab" value="users">
+                        <button type="submit" class="ios-btn-secondary ios-btn-sm w-100">หยุดบอท</button>
                     </form>
                     {% if u.id != current_user.id %}
                     <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="m-0">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="action" value="toggle_active">
+                        <input type="hidden" name="tab" value="users">
                         <button type="submit" class="ios-btn-secondary ios-btn-sm w-100">{{ 'ระงับบัญชี' if u.is_active_account else 'ปลดระงับ' }}</button>
-                    </form>
-                    <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="m-0">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <input type="hidden" name="action" value="toggle_admin">
-                        <button type="submit" class="ios-btn-secondary ios-btn-sm w-100">{{ 'ถอดแอดมิน' if u.is_admin else 'ตั้งแอดมิน' }}</button>
                     </form>
                     {% endif %}
                 </div>
@@ -122,38 +180,63 @@
                 </thead>
                 <tbody>
                     {% for u in users %}
-                    <tr>
+                    {% set state = u.approval_state %}
+                    <tr class="admin-user-item" data-search="{{ (u.username ~ ' ' ~ (u.email or ''))|lower }}" data-state="{{ 'admin' if u.is_admin else ('suspended' if not u.is_active_account else state|lower) }}">
                         <td>
                             <div class="fw-bold d-flex align-items-center gap-1">
-                                <span>#{{ u.id }} {{ u.username }}</span>
+                                <span>{{ u.username }}</span>
                                 {% if u.is_admin %}<span class="ios-pill bg-primary-subtle text-primary" style="font-size: 0.65rem;">ADMIN</span>{% endif %}
                             </div>
+                            <div class="text-secondary small">{{ u.email or '-' }}</div>
                         </td>
                         <td class="text-center tabular-nums">{{ bot_counts.get(u.id, 0) }}</td>
                         <td class="text-end tabular-nums small">฿{{ "{:,.0f}".format(u.paper_thb or 0) }}</td>
                         <td>
-                            <span class="ios-pill {{ 'ios-badge-low' if u.is_active_account else 'ios-badge-high' }}">
-                                {{ 'ปกติ' if u.is_active_account else 'ระงับ' }}
+                            <span class="ios-pill {{ 'ios-badge-low' if u.can_use_app else ('ios-badge-medium' if state == 'PENDING' else 'ios-badge-high') }}">
+                                {{ 'ใช้งานได้' if u.can_use_app else ('รออนุมัติ' if state == 'PENDING' else ('ปฏิเสธ' if state == 'REJECTED' else 'ระงับ')) }}
                             </span>
                         </td>
                         <td class="text-end">
                             <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                                {% if state != 'APPROVED' %}
+                                <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="action" value="approve">
+                                    <input type="hidden" name="tab" value="users">
+                                    <button type="submit" class="btn btn-outline-primary btn-sm py-0 px-2" style="font-size: 0.72rem;">อนุมัติ</button>
+                                </form>
+                                {% endif %}
+                                <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="action" value="pause_bots">
+                                    <input type="hidden" name="tab" value="users">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.72rem;">หยุดบอท</button>
+                                </form>
                                 <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="action" value="reset_paper">
+                                    <input type="hidden" name="tab" value="users">
                                     <button type="submit" class="btn btn-outline-info btn-sm py-0 px-2" style="font-size: 0.72rem;" title="รีเซ็ตพอร์ตจำลอง ฿100k">Sim</button>
                                 </form>
                                 {% if u.id != current_user.id %}
                                 <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="action" value="toggle_active">
+                                    <input type="hidden" name="tab" value="users">
                                     <button type="submit" class="btn btn-outline-{{ 'danger' if u.is_active_account else 'success' }} btn-sm py-0 px-2" style="font-size: 0.72rem;">
                                         {{ 'ระงับ' if u.is_active_account else 'ปลด' }}
                                     </button>
                                 </form>
                                 <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="action" value="force_logout">
+                                    <input type="hidden" name="tab" value="users">
+                                    <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.72rem;">ออกระบบ</button>
+                                </form>
+                                <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="action" value="toggle_admin">
+                                    <input type="hidden" name="tab" value="users">
                                     <button type="submit" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.72rem;" title="สลับสิทธิ์ Admin" aria-label="สลับสิทธิ์ Admin">
                                         <i class="fas fa-shield-halved"></i>
                                     </button>
@@ -598,24 +681,66 @@
             </div>
         </div>
     </section>
+
+    <section id="adminTab_audit" class="ios-card p-3 p-md-4 mb-4 d-none">
+        <h6 class="fw-bold mb-3">บันทึกการทำงานล่าสุด</h6>
+        <div class="admin-user-cards">
+            {% for log in audit_logs %}
+            <article class="admin-user-card">
+                <div class="d-flex justify-content-between gap-2">
+                    <div class="min-w-0">
+                        <div class="fw-semibold small">{{ log.action }}</div>
+                        <div class="text-secondary small text-truncate">{{ log.detail or '-' }}</div>
+                    </div>
+                    <div class="text-secondary small text-nowrap">{{ log.created_at|bkk_time('%d/%m %H:%M') if log.created_at else '-' }}</div>
+                </div>
+            </article>
+            {% else %}
+            <div class="text-center py-4 text-secondary">ยังไม่มีบันทึก</div>
+            {% endfor %}
+        </div>
+    </section>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
+    const ADMIN_TABS = ['approvals', 'users', 'payments', 'inbox', 'reports', 'platform', 'gmail', 'playstore', 'audit'];
     function switchAdminTab(tab, btn) {
         document.querySelectorAll('#adminTabs .ios-segmented-btn').forEach(b => b.classList.remove('active'));
-        if (btn) btn.classList.add('active');
-        ['users', 'payments', 'inbox', 'reports', 'platform', 'gmail', 'playstore'].forEach(t => {
+        const targetBtn = btn || document.querySelector(`#adminTabs button[onclick*="'${tab}'"]`);
+        if (targetBtn) targetBtn.classList.add('active');
+        ADMIN_TABS.forEach(t => {
             document.getElementById(`adminTab_${t}`)?.classList.toggle('d-none', t !== tab);
+        });
+        if (history.replaceState) history.replaceState(null, '', '#' + tab);
+    }
+    function filterAdminUsers() {
+        const q = (document.getElementById('adminUserSearch')?.value || '').trim().toLowerCase();
+        const active = document.querySelector('#adminUserFilters .ios-pill.active');
+        const filter = active ? active.dataset.filter : 'all';
+        document.querySelectorAll('.admin-user-item').forEach(el => {
+            const hay = el.dataset.search || '';
+            const state = el.dataset.state || '';
+            const matchQ = !q || hay.indexOf(q) !== -1;
+            const matchF = filter === 'all' || state === filter || (filter === 'active' && state === 'approved');
+            el.classList.toggle('d-none', !(matchQ && matchF));
         });
     }
     document.addEventListener('DOMContentLoaded', () => {
         const h = (window.location.hash || '').replace('#', '');
-        if (['users', 'payments', 'inbox', 'reports', 'platform', 'gmail', 'playstore'].includes(h)) {
-            const btn = document.querySelector(`#adminTabs button[onclick*="'${h}'"]`);
-            switchAdminTab(h, btn);
-        }
+        switchAdminTab(ADMIN_TABS.includes(h) ? h : 'approvals');
+        document.getElementById('adminUserSearch')?.addEventListener('input', filterAdminUsers);
+        document.querySelectorAll('#adminUserFilters .ios-pill').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('#adminUserFilters .ios-pill').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                filterAdminUsers();
+            });
+        });
+        document.getElementById('approveSelectAll')?.addEventListener('change', function () {
+            document.querySelectorAll('.approve-check').forEach(box => { box.checked = this.checked; });
+        });
     });
 </script>
 {% endblock %}

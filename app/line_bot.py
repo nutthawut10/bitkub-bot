@@ -1258,7 +1258,7 @@ def _resolve_user_for_line(source_user_id: str):
     if not source_user_id:
         return None
     u = User.query.filter_by(line_user_id=source_user_id).first()
-    if u and getattr(u, 'is_active_account', True) is not False:
+    if u and getattr(u, 'can_use_app', getattr(u, 'is_active_account', True) is not False):
         return u
     return None
 

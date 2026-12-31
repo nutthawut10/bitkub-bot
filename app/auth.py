@@ -26,6 +26,12 @@ OTP_RESEND_COOLDOWN_SEC = 60
 PASSWORD_POLICY_MESSAGE = 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร และประกอบด้วยตัวอักษรภาษาอังกฤษกับตัวเลข'
 
 
+def _home_url_for(user):
+    if user is not None and not getattr(user, 'is_admin', False) and not getattr(user, 'can_use_app', True):
+        return url_for('auth.pending_approval')
+    return url_for('main.dashboard')
+
+
 def password_policy_error(password: str) -> str:
     value = password or ''
     if len(value) < MIN_PASSWORD_LENGTH or not re.search(r'[A-Za-z]', value) or not re.search(r'\d', value):
@@ -144,7 +150,7 @@ def _is_safe_redirect_url(target: str) -> bool:
 @bp.route('/login', methods=['GET', 'POST'])
 def login():
     if current_user.is_authenticated:
-        return redirect(url_for('main.dashboard'))
+        return redirect(_home_url_for(current_user))
 
     if request.method == 'POST':
         ip_key = f'ip:{_client_ip()}'
@@ -187,9 +193,11 @@ def login():
         log_audit_event(user.id, 'LOGIN_SUCCESS', f'username={username}', _client_ip())
 
         next_page = request.args.get('next') or request.form.get('next')
-        if next_page and _is_safe_redirect_url(next_page):
+        if getattr(user, 'can_use_app', True) and next_page and _is_safe_redirect_url(next_page):
             return redirect(next_page)
-        return redirect(url_for('main.dashboard'))
+        if not getattr(user, 'can_use_app', True):
+            flash('บัญชีของคุณรอแอดมินอนุมัติก่อน จึงจะใช้งานระบบได้', 'info')
+        return redirect(_home_url_for(user))
 
     return render_template('login.html')
 
@@ -197,7 +205,7 @@ def login():
 @bp.route('/register', methods=['GET', 'POST'])
 def register():
     if current_user.is_authenticated:
-        return redirect(url_for('main.dashboard'))
+        return redirect(_home_url_for(current_user))
 
     if request.method == 'POST':
         ip_key = f'reg:{_client_ip()}'
@@ -253,6 +261,8 @@ def register():
             terms_accepted_at=now,
             is_admin=False,
             is_active_account=True,
+            approval_status='PENDING',
+            approval_note='',
             plan='MEMBER',
             plan_expires_at=None,
             paper_thb=100000.0,
@@ -276,10 +286,10 @@ def register():
 
         if gmail_ready:
             session['pending_verify_uid'] = user.id
-            flash(f'สมัครสมาชิกสำเร็จ! เราได้ส่งรหัส OTP 6 หลักและลิงก์ยืนยันไปยัง {_mask_email(email)} แล้ว', 'success')
+            flash(f'สมัครสมาชิกสำเร็จ! ยืนยันอีเมลที่ {_mask_email(email)} แล้วรอแอดมินอนุมัติก่อนใช้งาน', 'success')
             return redirect(url_for('auth.verify_email'))
 
-        flash('สมัครสมาชิกสำเร็จ ใช้งานได้ฟรีทุกฟีเจอร์ พร้อมพอร์ตจำลอง ฿100,000 กรุณาเข้าสู่ระบบ', 'success')
+        flash('สมัครสมาชิกสำเร็จ กรุณาเข้าสู่ระบบ แล้วรอแอดมินอนุมัติก่อนใช้งาน', 'success')
         return redirect(url_for('auth.login'))
 
     return render_template('register.html')
@@ -304,7 +314,7 @@ def verify_email():
     if bool(user.email_verified):
         session.pop('pending_verify_uid', None)
         flash('อีเมลของคุณได้รับการยืนยันเรียบร้อยแล้ว', 'success')
-        return redirect(url_for('main.dashboard') if current_user.is_authenticated else url_for('auth.login'))
+        return redirect(_home_url_for(user) if current_user.is_authenticated else url_for('auth.login'))
 
     now = datetime.utcnow()
     cooldown_left = 0
@@ -351,8 +361,11 @@ def verify_email():
             session['_csrf_token'] = secrets.token_hex(32)
             session['_sv'] = int(getattr(user, 'session_version', 1) or 1)
 
-        flash('ยืนยันอีเมลสำเร็จ! ยินดีต้อนรับสู่ Bitkub Bot', 'success')
-        return redirect(url_for('main.dashboard'))
+        if getattr(user, 'can_use_app', True):
+            flash('ยืนยันอีเมลสำเร็จ! ยินดีต้อนรับสู่ Bitkub Bot', 'success')
+        else:
+            flash('ยืนยันอีเมลสำเร็จ บัญชีของคุณรอแอดมินอนุมัติก่อนใช้งาน', 'success')
+        return redirect(_home_url_for(user))
 
     return render_template(
         'verify_email.html',
@@ -389,7 +402,7 @@ def verify_email_token(token):
     session.pop('pending_verify_uid', None)
     flash('ยืนยันอีเมลสำเร็จเรียบร้อยแล้ว!', 'success')
     if current_user.is_authenticated:
-        return redirect(url_for('main.dashboard'))
+        return redirect(_home_url_for(current_user))
     return redirect(url_for('auth.login'))
 
 
@@ -457,10 +470,18 @@ def _reset_serializer():
     return URLSafeTimedSerializer(current_app.config['SECRET_KEY'])
 
 
+@bp.route('/pending')
+@login_required
+def pending_approval():
+    if getattr(current_user, 'can_use_app', False) or getattr(current_user, 'is_admin', False):
+        return redirect(url_for('main.dashboard'))
+    return render_template('pending.html')
+
+
 @bp.route('/forgot-password', methods=['GET', 'POST'])
 def forgot_password():
     if current_user.is_authenticated:
-        return redirect(url_for('main.dashboard'))
+        return redirect(_home_url_for(current_user))
 
     if request.method == 'POST':
         ip = _client_ip()
@@ -504,7 +525,7 @@ def forgot_password():
 @bp.route('/reset-password/<token>', methods=['GET', 'POST'])
 def reset_password(token):
     if current_user.is_authenticated:
-        return redirect(url_for('main.dashboard'))
+        return redirect(_home_url_for(current_user))
 
     try:
         payload = _reset_serializer().loads(token, salt='password-reset-v1', max_age=900)

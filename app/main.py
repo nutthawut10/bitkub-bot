@@ -27,7 +27,7 @@ bp = Blueprint('main', __name__)
 def _compute_asset_version() -> str:
     base_dir = os.path.dirname(os.path.abspath(__file__))
     mtimes = []
-    for rel in ('static/css/modern.css', 'static/js/app.js', 'static/js/i18n.js'):
+    for rel in ('static/css/modern.css', 'static/js/app.js', 'static/js/i18n.js', 'static/js/web_chat.js', 'static/js/modern_select.js', 'static/js/coin_picker.js'):
         p = os.path.join(base_dir, rel)
         try:
             mtimes.append(int(os.path.getmtime(p)))
@@ -49,17 +49,18 @@ def inject_social_globals():
     except Exception:
         unread = 0
     ua = (request.headers.get('User-Agent') or '') if request else ''
-    credit_bal = 0
+    admin_pending_count = 0
     try:
-        if current_user.is_authenticated:
-            credit_bal = int(getattr(current_user, 'credit_balance', 0) or 0)
+        if current_user.is_authenticated and getattr(current_user, 'is_admin', False):
+            admin_pending_count = User.query.filter_by(approval_status='PENDING').count()
     except Exception:
-        credit_bal = 0
+        admin_pending_count = 0
     return {
         'social_unread_count': unread,
-        'user_credit_balance': credit_bal,
+        'user_credit_balance': 0,
         'asset_ver': _ASSET_VER,
         'is_ios_app': ('BitkubBotIOS' in ua),
+        'admin_pending_count': admin_pending_count,
     }
 
 DEFAULT_SYMBOLS = [
@@ -620,7 +621,7 @@ def health():
 def index():
     if current_user.is_authenticated:
         return redirect(url_for('main.dashboard'))
-    return redirect(url_for('auth.login'))
+    return render_template('login.html')
 
 
 @bp.route('/dashboard')
@@ -1252,11 +1253,19 @@ def settings():
     raw_key = current_user.bitkub_api_key or ''
     masked_key = f"{raw_key[:4]}••••••••{raw_key[-4:]}" if len(raw_key) > 8 else ('••••••••' if raw_key else '')
     has_api_keys = bool(current_user.bitkub_api_key and current_user.bitkub_api_secret)
+    invited_friends = (
+        User.query.filter_by(referred_by_id=current_user.id)
+        .order_by(User.created_at.desc())
+        .limit(20)
+        .all()
+    )
 
     return render_template(
         'settings.html',
         has_api_keys=has_api_keys,
         masked_key=masked_key,
+        invited_friends=invited_friends,
+        invited_count=User.query.filter_by(referred_by_id=current_user.id).count(),
     )
 
 
