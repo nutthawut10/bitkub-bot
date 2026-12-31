@@ -634,13 +634,9 @@ def terms_of_service():
 
 
 def _download_page_context(tester_result=None, tester_email=''):
-    import os
     from app.playstore_api import get_playstore_config
 
     cfg = get_playstore_config()
-    apk_path = os.path.join(current_app.root_path, '..', 'mobile', 'dist', 'bitkub-bot-release.apk')
-    apk_available = os.path.isfile(apk_path)
-    apk_size_mb = round(os.path.getsize(apk_path) / (1024 * 1024), 2) if apk_available else 0.0
     prefill_email = tester_email
     prefill_name = ''
     if current_user.is_authenticated:
@@ -648,8 +644,6 @@ def _download_page_context(tester_result=None, tester_email=''):
         prefill_name = getattr(current_user, 'display_name', '') or getattr(current_user, 'username', '') or ''
     return {
         'playstore': cfg,
-        'apk_available': apk_available,
-        'apk_size_mb': apk_size_mb,
         'tester_result': tester_result,
         'tester_email': prefill_email,
         'tester_name': prefill_name,
@@ -795,20 +789,10 @@ def download_tester_status():
 
 @bp.route('/download/android.apk')
 def download_android_apk():
-    import os
-    from flask import send_file, abort
+    from app.playstore_api import get_playstore_config
 
-    apk_path = os.path.abspath(
-        os.path.join(current_app.root_path, '..', 'mobile', 'dist', 'bitkub-bot-release.apk')
-    )
-    if not os.path.isfile(apk_path):
-        abort(404)
-    return send_file(
-        apk_path,
-        mimetype='application/vnd.android.package-archive',
-        as_attachment=True,
-        download_name='bitkub-bot-release.apk',
-    )
+    cfg = get_playstore_config()
+    return redirect(cfg.get('opt_in_url') or 'https://play.google.com/apps/testing/com.quehome.bitkubbot')
 
 
 @bp.route('/health')

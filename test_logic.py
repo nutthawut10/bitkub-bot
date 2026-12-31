@@ -3379,6 +3379,13 @@ class TestAndroidTesterSignup(unittest.TestCase):
         self.assertIn('name="email"', html)
         self.assertIn('/download/tester', html)
         self.assertIn('ไม่ต้องล็อกอิน', html)
+        self.assertIn('ติดตั้งผ่าน Google Play', html)
+        self.assertNotIn('/download/android.apk', html)
+        self.assertNotIn('APK', html)
+
+        apk = guest.get('/download/android.apk', follow_redirects=False)
+        self.assertIn(apk.status_code, (301, 302, 303, 307, 308))
+        self.assertIn('play.google.com', apk.headers.get('Location', ''))
 
         pending = self._user(self.pending_id)
         pending_page = pending.get('/download')

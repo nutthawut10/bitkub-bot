@@ -3347,6 +3347,14 @@ html, body {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+.ios-more-tile-wide {
+    grid-column: 1 / -1;
+}
+.ios-mob-glass-btn.active {
+    background: rgba(var(--bs-primary-rgb), 0.14);
+    color: var(--ios-blue);
+    border-color: rgba(var(--bs-primary-rgb), 0.28);
+}
 
 /* ==========================================================================
    Loading Skeletons (.ios-skeleton / .ios-skeleton-line)
@@ -5306,72 +5314,160 @@ body.picker-sheet-lock { overflow: hidden; }
     }
 }
 
+.download-compact {
+    max-width: 560px;
+    padding: 0.35rem 0 1.25rem;
+}
+.dl-notice {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.7rem 0.85rem;
+    margin-bottom: 0.75rem;
+    border-radius: 14px;
+    border: 1px solid var(--ios-separator);
+    background: var(--ios-glass-bg);
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+.android-tester-card,
+.dl-install {
+    padding: 1rem 0.95rem 1.05rem;
+    margin-bottom: 0.75rem;
+}
 .android-tester-card {
     scroll-margin-top: 5.5rem;
 }
+.dl-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.7rem;
+    margin-bottom: 0.8rem;
+}
+.dl-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.35rem;
+    color: var(--ios-blue);
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+.dl-head h1 {
+    margin: 0 0 0.2rem;
+    font-size: clamp(1.18rem, 4.6vw, 1.42rem);
+    letter-spacing: -0.03em;
+    line-height: 1.2;
+    font-weight: 800;
+}
+.dl-head p {
+    margin: 0;
+    color: var(--ios-text-secondary, #5b6b80);
+    font-size: 0.82rem;
+    line-height: 1.45;
+}
+.dl-copy-btn {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-height: 34px;
+    padding: 0.35rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid var(--ios-separator);
+    background: var(--ios-glass-bg-subtle);
+    color: var(--ios-text);
+    font-size: 0.74rem;
+    font-weight: 700;
+}
 .android-tester-steps {
     list-style: none;
-    margin: 0;
+    margin: 0 0 0.85rem;
     padding: 0;
     display: grid;
-    gap: 0.55rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.4rem;
 }
 .android-tester-steps li {
     display: flex;
-    align-items: flex-start;
-    gap: 0.7rem;
-    padding: 0.7rem 0.8rem;
-    border-radius: 14px;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    padding: 0.45rem 0.5rem;
+    border-radius: 12px;
     background: var(--ios-glass-bg-subtle);
     border: 1px solid var(--ios-separator);
 }
 .android-tester-steps span {
-    flex: 0 0 1.55rem;
-    width: 1.55rem;
-    height: 1.55rem;
+    flex: 0 0 1.3rem;
+    width: 1.3rem;
+    height: 1.3rem;
     border-radius: 999px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     background: rgba(31, 95, 168, 0.12);
     color: var(--ios-blue);
-    font-size: 0.78rem;
-    font-weight: 700;
+    font-size: 0.7rem;
+    font-weight: 800;
 }
 .android-tester-steps strong {
     display: block;
-    font-size: 0.86rem;
-}
-.android-tester-steps small {
-    display: block;
-    color: var(--ios-text-secondary, #5b6b80);
-    font-size: 0.76rem;
-    line-height: 1.45;
+    min-width: 0;
+    font-size: 0.72rem;
+    line-height: 1.2;
 }
 .android-tester-result {
-    padding: 0.9rem 1rem;
-    border-radius: 16px;
+    padding: 0.75rem 0.85rem;
+    margin-bottom: 0.8rem;
+    border-radius: 14px;
     border: 1px solid var(--ios-separator);
     background: rgba(31, 95, 168, 0.08);
 }
 .android-tester-result.is-miss {
     background: rgba(180, 120, 20, 0.08);
 }
+.dl-fields {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.6rem;
+}
+.dl-fields .form-label,
+.android-tester-status .form-label {
+    margin-bottom: 0.28rem;
+    color: var(--ios-text-secondary, #5b6b80);
+    font-size: 0.74rem;
+    font-weight: 700;
+}
+.dl-fields .ios-input,
+.android-tester-status .ios-input {
+    min-height: 42px;
+    font-size: 0.9rem;
+}
 .android-tester-submit {
-    min-height: 46px;
+    min-height: 44px;
+    margin-top: 0.75rem;
+    font-weight: 700;
+}
+.android-tester-status {
+    margin-top: 0.9rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--ios-separator);
 }
 .android-tester-status-row {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.45rem;
 }
 .android-tester-status-row .ios-input {
-    flex: 1 1 180px;
+    flex: 1 1 auto;
     min-width: 0;
 }
 .android-tester-status-row .ios-btn-secondary {
     flex: 0 0 auto;
+    min-width: 4.4rem;
     min-height: 42px;
+    padding-inline: 0.85rem;
 }
 .tester-hp {
     position: absolute;
@@ -5380,21 +5476,90 @@ body.picker-sheet-lock { overflow: hidden; }
     height: 1px;
     overflow: hidden;
 }
+.dl-install-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.7rem;
+    margin-bottom: 0.75rem;
+}
+.dl-install-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+}
+.dl-install-brand .fw-bold {
+    font-size: 0.92rem;
+    line-height: 1.2;
+}
+.dl-install-brand .text-secondary {
+    font-size: 0.74rem;
+}
+.dl-store-link {
+    flex: 0 0 auto;
+    color: var(--ios-blue);
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+.dl-install-actions .ios-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    width: 100%;
+    min-height: 44px;
+    font-weight: 700;
+}
+.dl-install-note {
+    margin: 0.55rem 0 0;
+    color: var(--ios-text-secondary, #5b6b80);
+    font-size: 0.74rem;
+    line-height: 1.45;
+}
+.dl-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.7rem;
+    color: var(--ios-text-secondary, #5b6b80);
+    font-size: 0.76rem;
+}
+.dl-foot a {
+    color: var(--ios-blue);
+    font-weight: 700;
+    text-decoration: none;
+}
 .admin-tester-actions {
     grid-template-columns: 1fr;
 }
-@media (min-width: 768px) {
-    .android-tester-steps {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (min-width: 640px) {
+    .android-tester-card,
+    .dl-install {
+        padding: 1.15rem 1.15rem 1.2rem;
+    }
+    .dl-fields {
+        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    }
+    .dl-fields-full {
+        grid-column: 1 / -1;
     }
 }
-@media (max-width: 575.98px) {
-    .android-tester-status-row .ios-btn-secondary {
-        width: 100%;
-    }
-    .download-shell .ios-btn-primary,
-    .download-shell .ios-btn-secondary {
-        width: 100%;
+@media (max-width: 419.98px) {
+    .android-tester-steps li {
+        flex-direction: column;
+        align-items: center;
         justify-content: center;
+        text-align: center;
+        gap: 0.22rem;
+        padding: 0.42rem 0.28rem;
     }
+    .android-tester-steps strong {
+        font-size: 0.68rem;
+        white-space: normal;
+    }
+}
+@media (max-width: 379.98px) {
+    .dl-copy-btn span { display: none; }
 }
