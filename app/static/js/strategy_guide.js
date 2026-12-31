@@ -31,8 +31,8 @@
                 <svg viewBox="0 0 420 180" class="sg-svg" aria-label="Groq AI Trader Animation">
                     <defs>
                         <linearGradient id="sgAiGlow" x1="0" y1="0" x2="1" y2="1">
-                            <stop offset="0%" stop-color="#007AFF"/>
-                            <stop offset="100%" stop-color="#00D4FF"/>
+                            <stop offset="0%" stop-color="#1F5FA8"/>
+                            <stop offset="100%" stop-color="#6BA8E0"/>
                         </linearGradient>
                     </defs>
                     <!-- Left Candles being scanned -->
@@ -42,9 +42,9 @@
                     <rect x="94" y="92" width="12" height="26" rx="3" fill="#FF453A" class="sg-candle" style="animation-delay:0.4s"/>
                     <rect x="114" y="68" width="12" height="44" rx="3" fill="#30D158" class="sg-candle" style="animation-delay:0.6s"/>
                     <!-- Neural scan lines -->
-                    <path d="M130,86 L186,62 M130,96 L186,92 M130,108 L186,122" stroke="#00D4FF" stroke-width="1.8" stroke-dasharray="4 3" class="sg-flow-arrow"/>
+                    <path d="M130,86 L186,62 M130,96 L186,92 M130,108 L186,122" stroke="#6BA8E0" stroke-width="1.8" stroke-dasharray="4 3" class="sg-flow-arrow"/>
                     <!-- Central AI Neural Core -->
-                    <circle cx="212" cy="92" r="32" fill="rgba(0,122,255,0.16)" class="sg-pulse-ring"/>
+                    <circle cx="212" cy="92" r="32" fill="rgba(31,95,168,0.16)" class="sg-pulse-ring"/>
                     <circle cx="212" cy="92" r="24" fill="url(#sgAiGlow)"/>
                     <text x="212" y="96" fill="#ffffff" font-size="11" font-weight="800" text-anchor="middle" font-family="Prompt, sans-serif">AI</text>
                     <text x="212" y="138" class="sg-label" text-anchor="middle">CONFIDENCE 87%</text>
@@ -82,15 +82,15 @@
                 <svg viewBox="0 0 420 180" class="sg-svg" aria-label="Smart DCA Animation">
                     <defs>
                         <linearGradient id="sgDcaFill" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stop-color="#007AFF" stop-opacity="0.28"/>
-                            <stop offset="100%" stop-color="#007AFF" stop-opacity="0"/>
+                            <stop offset="0%" stop-color="#1F5FA8" stop-opacity="0.28"/>
+                            <stop offset="100%" stop-color="#1F5FA8" stop-opacity="0"/>
                         </linearGradient>
                     </defs>
                     <g class="sg-grid-lines">
                         <line x1="20" y1="40" x2="400" y2="40"/><line x1="20" y1="90" x2="400" y2="90"/><line x1="20" y1="140" x2="400" y2="140"/>
                     </g>
                     <path d="M25,115 C75,115 95,68 135,78 C175,88 195,138 235,132 C275,126 305,64 345,58 C375,54 390,42 400,38 L400,160 L25,160 Z" fill="url(#sgDcaFill)"/>
-                    <path class="sg-draw-line" d="M25,115 C75,115 95,68 135,78 C175,88 195,138 235,132 C275,126 305,64 345,58 C375,54 390,42 400,38" fill="none" stroke="#007AFF" stroke-width="3" stroke-linecap="round"/>
+                    <path class="sg-draw-line" d="M25,115 C75,115 95,68 135,78 C175,88 195,138 235,132 C275,126 305,64 345,58 C375,54 390,42 400,38" fill="none" stroke="#1F5FA8" stroke-width="3" stroke-linecap="round"/>
                     <!-- Periodic DCA dots -->
                     <circle cx="75" cy="96" r="5" fill="#30D158" class="sg-pulse-dot" style="animation-delay:0.2s"/>
                     <text x="75" y="84" class="sg-label" text-anchor="middle">BUY</text>
@@ -131,11 +131,11 @@
                     <!-- Target dashed markers -->
                     <line x1="65" y1="65" x2="125" y2="65" stroke="#F7931A" stroke-dasharray="4 3" stroke-width="1.5"/>
                     <line x1="175" y1="88" x2="235" y2="88" stroke="#627EEA" stroke-dasharray="4 3" stroke-width="1.5"/>
-                    <line x1="285" y1="108" x2="345" y2="108" stroke="#007AFF" stroke-dasharray="4 3" stroke-width="1.5"/>
+                    <line x1="285" y1="108" x2="345" y2="108" stroke="#1F5FA8" stroke-dasharray="4 3" stroke-width="1.5"/>
                     <!-- Animated Bars -->
                     <rect x="75" y="45" width="40" height="100" rx="8" fill="#F7931A" class="sg-rebal-bar-1"/>
                     <rect x="185" y="102" width="40" height="43" rx="8" fill="#627EEA" class="sg-rebal-bar-2"/>
-                    <rect x="295" y="108" width="40" height="37" rx="8" fill="#007AFF" class="sg-rebal-bar-3"/>
+                    <rect x="295" y="108" width="40" height="37" rx="8" fill="#1F5FA8" class="sg-rebal-bar-3"/>
                     <!-- Flow Arrow -->
                     <path d="M122,52 Q155,30 182,72" fill="none" stroke="#30D158" stroke-width="2.5" stroke-dasharray="5 3" class="sg-flow-arrow"/>
                     <text x="155" y="32" class="sg-label-green" text-anchor="middle">SELL → BUY</text>
@@ -173,7 +173,7 @@
                     <!-- Overheated & Discount zones -->
                     <rect x="25" y="25" width="370" height="65" fill="rgba(255,159,10,0.06)"/>
                     <rect x="25" y="90" width="370" height="68" fill="rgba(48,209,88,0.07)"/>
-                    <path class="sg-draw-line" d="M25,65 C80,35 125,45 160,92 C195,142 235,148 270,115 C305,82 340,48 395,55" fill="none" stroke="#007AFF" stroke-width="3" stroke-linecap="round"/>
+                    <path class="sg-draw-line" d="M25,65 C80,35 125,45 160,92 C195,142 235,148 270,115 C305,82 340,48 395,55" fill="none" stroke="#1F5FA8" stroke-width="3" stroke-linecap="round"/>
                     <circle cx="95" cy="48" r="5" fill="#FF9F0A"/>
                     <text x="95" y="37" class="sg-label-amber" text-anchor="middle">PAUSE</text>
                     <circle cx="215" cy="136" r="10" fill="#30D158" class="sg-pulse-dot"/>
@@ -245,7 +245,7 @@
                     <!-- Slow EMA 50 -->
                     <path d="M25,130 C110,126 190,114 275,92 C330,78 365,68 395,62" fill="none" stroke="#FF9F0A" stroke-width="2.5" stroke-dasharray="6 3"/>
                     <!-- Fast EMA 20 -->
-                    <path class="sg-draw-line" d="M25,148 C95,142 135,122 175,108 C220,92 265,58 315,44 C350,34 375,38 395,46" fill="none" stroke="#007AFF" stroke-width="3.2" stroke-linecap="round"/>
+                    <path class="sg-draw-line" d="M25,148 C95,142 135,122 175,108 C220,92 265,58 315,44 C350,34 375,38 395,46" fill="none" stroke="#1F5FA8" stroke-width="3.2" stroke-linecap="round"/>
                     <!-- Golden Cross highlight -->
                     <circle cx="164" cy="112" r="14" fill="rgba(48,209,88,0.2)" class="sg-pulse-ring"/>
                     <circle cx="164" cy="112" r="6" fill="#30D158"/>
@@ -285,7 +285,7 @@
                     <line x1="30" y1="138" x2="390" y2="138" stroke="#30D158" stroke-width="1.4" stroke-dasharray="4 3"/>
                     <text x="34" y="31" class="sg-label-red">SELL GRID</text>
                     <text x="34" y="153" class="sg-label-green">BUY GRID</text>
-                    <path class="sg-draw-line" d="M35,104 L90,68 L145,138 L200,68 L255,104 L310,36 L365,104" fill="none" stroke="#007AFF" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+                    <path class="sg-draw-line" d="M35,104 L90,68 L145,138 L200,68 L255,104 L310,36 L365,104" fill="none" stroke="#1F5FA8" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
                     <circle cx="90" cy="68" r="5" fill="#FF453A" class="sg-pulse-dot"/>
                     <circle cx="145" cy="138" r="5" fill="#30D158" class="sg-pulse-dot" style="animation-delay:0.4s"/>
                     <circle cx="200" cy="68" r="5" fill="#FF453A" class="sg-pulse-dot" style="animation-delay:0.8s"/>

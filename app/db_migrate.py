@@ -30,7 +30,7 @@ USER_COLUMNS = {
     'created_at': ('DATETIME', 'DATETIME'),
     'display_name': ("VARCHAR(80) DEFAULT ''", "VARCHAR(80) DEFAULT ''"),
     'bio': ("VARCHAR(280) DEFAULT ''", "VARCHAR(280) DEFAULT ''"),
-    'avatar_color': ("VARCHAR(24) DEFAULT '#007AFF'", "VARCHAR(24) DEFAULT '#007AFF'"),
+    'avatar_color': ("VARCHAR(24) DEFAULT '#1F5FA8'", "VARCHAR(24) DEFAULT '#1F5FA8'"),
     'avatar_url': ("VARCHAR(255) DEFAULT ''", "VARCHAR(255) DEFAULT ''"),
     'cover_theme': ("VARCHAR(32) DEFAULT 'ocean'", "VARCHAR(32) DEFAULT 'ocean'"),
     'cover_url': ("VARCHAR(255) DEFAULT ''", "VARCHAR(255) DEFAULT ''"),
@@ -233,6 +233,7 @@ def ensure_schema(app):
 
             # Backfill legacy users with NULL defaults
             users_updated = False
+            seen_webhook_tokens = set()
             for u in User.query.all():
                 if u.is_active_account is None:
                     u.is_active_account = True
@@ -253,7 +254,7 @@ def ensure_schema(app):
                     u.bio = ''
                     users_updated = True
                 if not u.avatar_color:
-                    u.avatar_color = '#007AFF'
+                    u.avatar_color = '#1F5FA8'
                     users_updated = True
                 if not u.cover_theme:
                     u.cover_theme = 'ocean'
@@ -298,6 +299,17 @@ def ensure_schema(app):
                 elif credit_col_just_added and is_privileged and int(u.credit_balance) < 500:
                     u.credit_balance = 500
                     users_updated = True
+                tok = str(getattr(u, 'webhook_token', None) or '').strip()
+                valid_tok = tok.startswith('tv_') and len(tok) >= 20 and tok not in seen_webhook_tokens
+                if not valid_tok:
+                    for _ in range(8):
+                        candidate = 'tv_' + secrets.token_hex(16)
+                        if candidate not in seen_webhook_tokens:
+                            u.webhook_token = candidate
+                            tok = candidate
+                            users_updated = True
+                            break
+                seen_webhook_tokens.add(tok)
 
             # Promote user id=1 to admin + LIFETIME if no admin exists yet
             has_admin = User.query.filter_by(is_admin=True).first() is not None
@@ -312,6 +324,22 @@ def ensure_schema(app):
 
             if users_updated:
                 db.session.commit()
+
+            try:
+                inspector = inspect(db.engine)
+                if 'user' in inspector.get_table_names():
+                    existing_idx = {ix['name'] for ix in inspector.get_indexes('user')}
+                    unique_names = {uq.get('name') for uq in inspector.get_unique_constraints('user')}
+                    if 'uq_user_webhook_token' not in existing_idx and 'uq_user_webhook_token' not in unique_names:
+                        is_mysql = db.engine.dialect.name.startswith('mysql')
+                        with db.engine.begin() as conn:
+                            if is_mysql:
+                                conn.execute(text('CREATE UNIQUE INDEX `uq_user_webhook_token` ON `user` (`webhook_token`)'))
+                            else:
+                                conn.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS "uq_user_webhook_token" ON "user" ("webhook_token")'))
+                        app.logger.info('Created unique index uq_user_webhook_token')
+            except Exception as exc:
+                app.logger.warning(f'Unique webhook_token index skipped: {exc}')
 
             # Seed encrypted default Groq API key if not already set
             if db.session.get(PlatformSetting, 'groq_api_key') is None:

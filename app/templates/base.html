@@ -8,11 +8,11 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Bitkub Bot">
-    <meta name="theme-color" content="#F7F8FA">
+    <meta name="theme-color" content="#F3F7FC">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
     <title>{% block title %}Bitkub Bot — ระบบบอทเทรดคริปโต AI อัตโนมัติบน Bitkub{% endblock %}</title>
-    {% set seo_desc %}{% block meta_description %}ระบบบอทเทรดคริปโตอัตโนมัติบน Bitkub พร้อม Groq AI วิเคราะห์ตลาด, กองทุน Rebalance หลายเหรียญ, Smart DCA, Grid Bot และพอร์ตจำลอง ฿100,000 ทดลองใช้ฟรี 2 เดือน{% endblock %}{% endset %}
+    {% set seo_desc %}{% block meta_description %}ระบบบอทเทรดคริปโตอัตโนมัติบน Bitkub พร้อม Groq AI วิเคราะห์ตลาด, กองทุน Rebalance หลายเหรียญ, Smart DCA, Grid Bot และพอร์ตจำลอง ฿100,000 ใช้งานฟรีหลังสมัครสมาชิก{% endblock %}{% endset %}
     <meta name="description" content="{{ seo_desc|trim }}">
     <meta name="keywords" content="Bitkub Bot, บอทเทรด Bitkub, DCA Bitkub, Grid Bot, Rebalance คริปโต, Groq AI Trading, เทรดคริปโตอัตโนมัติ">
     <link rel="canonical" href="{{ request.base_url }}">
@@ -64,8 +64,8 @@
     }
     </script>
 
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='favg' x1='4' y1='4' x2='60' y2='60' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%230F172A'/%3E%3Cstop offset='55%25' stop-color='%230071E3'/%3E%3Cstop offset='100%25' stop-color='%230EA5E9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='url(%23favg)'/%3E%3Cpath d='M16 44L25.5 32.5L32.5 37.5L46 21' fill='none' stroke='%23FFFFFF' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M47 13L48.7 17.3L53 19L48.7 20.7L47 25L45.3 20.7L41 19L45.3 17.3L47 13Z' fill='%2364FFDA'/%3E%3C/svg%3E">
-    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='atig' x1='4' y1='4' x2='60' y2='60' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%230F172A'/%3E%3Cstop offset='55%25' stop-color='%230071E3'/%3E%3Cstop offset='100%25' stop-color='%230EA5E9'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='url(%23atig)'/%3E%3Cpath d='M16 44L25.5 32.5L32.5 37.5L46 21' fill='none' stroke='%23FFFFFF' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M47 13L48.7 17.3L53 19L48.7 20.7L47 25L45.3 20.7L41 19L45.3 17.3L47 13Z' fill='%2364FFDA'/%3E%3C/svg%3E">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='favg' x1='6' y1='4' x2='58' y2='60' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23163A66'/%3E%3Cstop offset='100%25' stop-color='%231F5FA8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='url(%23favg)'/%3E%3Cpath d='M16 44L25.5 32.5L32.5 37.5L46 21' fill='none' stroke='%23F4F8FD' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='47' cy='18' r='3.2' fill='%23B9D4F0'/%3E%3C/svg%3E">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='atig' x1='6' y1='4' x2='58' y2='60' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23163A66'/%3E%3Cstop offset='100%25' stop-color='%231F5FA8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='16' fill='url(%23atig)'/%3E%3Cpath d='M16 44L25.5 32.5L32.5 37.5L46 21' fill='none' stroke='%23F4F8FD' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='47' cy='18' r='3.2' fill='%23B9D4F0'/%3E%3C/svg%3E">
     <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -84,7 +84,7 @@
                 : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
             document.documentElement.setAttribute('data-bs-theme', theme);
             var meta = document.querySelector('meta[name="theme-color"]');
-            if (meta) meta.setAttribute('content', theme === 'dark' ? '#0B0D11' : '#F7F8FA');
+            if (meta) meta.setAttribute('content', theme === 'dark' ? '#0A1220' : '#F3F7FC');
             var savedLang = localStorage.getItem('bitkub_lang');
             document.documentElement.setAttribute('lang', savedLang === 'en' ? 'en' : 'th');
         })();
@@ -98,7 +98,7 @@
     {% set user_plan = (current_user.plan if current_user.is_authenticated and current_user.plan is defined and current_user.plan else 'TRIAL') %}
     {% set user_days = (current_user.plan_days_left if current_user.is_authenticated and current_user.plan_days_left is defined else 0) %}
     {% set user_display_name = (current_user.display_name if current_user.is_authenticated and current_user.display_name is defined and current_user.display_name else (current_user.username if current_user.is_authenticated else '')) %}
-    {% set user_avatar_color = (current_user.avatar_color if current_user.is_authenticated and current_user.avatar_color is defined and current_user.avatar_color else '#1652F0') %}
+    {% set user_avatar_color = (current_user.avatar_color if current_user.is_authenticated and current_user.avatar_color is defined and current_user.avatar_color else '#1F5FA8') %}
     {% set user_avatar_url = (current_user.avatar_url if current_user.is_authenticated and current_user.avatar_url is defined and current_user.avatar_url else '') %}
     {% set user_initials = (user_display_name[:2]|upper if user_display_name else 'U') %}
 
@@ -106,14 +106,14 @@
         'แดชบอร์ด' if endpoint == 'main.dashboard' else
         'ชุมชนเทรด' if req_path.startswith('/community') else
         'SmartTrade' if req_path.startswith('/smart-trade') else
-        'เครดิต & โควตา' if req_path.startswith('/credits') else
-        'บอท & กลยุทธ์' if endpoint == 'main.bot_control' else
+        'ใช้งานฟรี' if req_path.startswith('/credits') else
+        'บอท' if endpoint == 'main.bot_control' else
         'กระเป๋าเงิน' if endpoint == 'main.wallets_page' else
         'พอร์ตจำลอง' if endpoint == 'simulation.simulation_page' else
         'OctoBot Hub' if endpoint == 'octobot.octobot_hub' else
         'โปรไฟล์' if req_path == '/profile' or req_path.startswith('/u/') else
         'ตั้งค่า' if endpoint == 'main.settings' else
-        'แพ็กเกจ' if req_path.startswith('/pricing') else
+        'ใช้งานฟรี' if req_path.startswith('/pricing') else
         'ติดต่อเรา' if req_path.startswith('/contact') else
         'แอป Android' if req_path.startswith('/download') else
         'แอดมิน' if req_path.startswith('/admin') else
@@ -164,7 +164,7 @@
                 </nav>
                 {% else %}
                 <nav class="d-none d-md-inline-flex align-items-center gap-2 ms-1" aria-label="Public Navigation">
-                    <a class="ios-pill {% if req_path.startswith('/pricing') %}active{% endif %}" href="/pricing" data-i18n="nav.pricing">แพ็กเกจ</a>
+                    <a class="ios-pill {% if req_path.startswith('/community') %}active{% endif %}" href="/community" data-i18n="nav.community_short">ชุมชน</a>
                     <a class="ios-pill {% if req_path.startswith('/contact') %}active{% endif %}" href="/contact" data-i18n="nav.contact">ติดต่อ</a>
                 </nav>
                 {% endif %}
@@ -189,12 +189,6 @@
                 </button>
 
                 {% if current_user.is_authenticated %}
-                    {% set nav_credits = user_credit_balance if user_credit_balance is defined else (current_user.credit_balance if current_user.credit_balance is defined and current_user.credit_balance is not none else 0) %}
-                    <a href="/credits" class="ios-pill tabular-nums text-decoration-none d-none d-xl-inline-flex" style="font-size:0.74rem;padding:0.24rem 0.65rem;" title="เครดิต AI คงเหลือ">
-                        <i class="fas fa-coins text-secondary" style="font-size:0.7rem;"></i>
-                        <span>{{ "{:,}".format(nav_credits) }} Cr</span>
-                    </a>
-
                     <!-- Social Notifications Bell Dropdown (Desktop) -->
                     {% set unread_notifs = social_unread_count if social_unread_count is defined else 0 %}
                     <div class="dropdown">
@@ -234,7 +228,7 @@
                     {% if endpoint == 'auth.register' %}
                         <a class="ios-btn-secondary ios-btn-sm" href="{{ url_for('auth.login') }}" data-i18n="nav.sign_in">เข้าสู่ระบบ</a>
                     {% else %}
-                        <a class="ios-btn-primary ios-btn-sm" href="{{ url_for('auth.register') }}" data-i18n="nav.get_started">เริ่มฟรี 2 เดือน</a>
+                        <a class="ios-btn-primary ios-btn-sm" href="{{ url_for('auth.register') }}" data-i18n="nav.get_started">สมัครฟรี</a>
                     {% endif %}
                 {% endif %}
             </div>
@@ -265,6 +259,13 @@
                     </svg>
                     <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                    </svg>
+                </button>
+
+                <button type="button" class="ios-mob-glass-btn web-chat-launcher-mob" id="webChatLauncherMob" aria-controls="webAgentChatPanel" aria-expanded="false" aria-label="เปิดผู้ช่วย AI Bitkub Bot" title="ผู้ช่วย AI Bitkub Bot">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                        <path d="M9 10h.01M12 10h.01M15 10h.01"></path>
                     </svg>
                 </button>
 
@@ -402,23 +403,6 @@
             <span data-i18n="nav.my_profile">โปรไฟล์ของฉัน</span>
         </a>
 
-        <a href="/pricing" class="ios-sidebar-link {% if req_path.startswith('/pricing') %}active{% endif %}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-            </svg>
-            <span data-i18n="nav.pricing">แพ็กเกจ</span>
-        </a>
-
-        <a href="/credits" class="ios-sidebar-link {% if req_path.startswith('/credits') %}active{% endif %}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="9"></circle>
-                <path d="M14.5 9.5a3 3 0 0 0-5 2.5c0 2 5 1.5 5 3.5a3 3 0 0 1-5 1.5"></path>
-                <line x1="12" y1="7" x2="12" y2="17"></line>
-            </svg>
-            <span class="flex-grow-1">เครดิต AI</span>
-            <span class="tabular-nums text-secondary" style="font-size:0.72rem;font-weight:600;">{{ "{:,}".format(user_credit_balance if user_credit_balance is defined else (current_user.credit_balance if current_user.credit_balance is defined and current_user.credit_balance is not none else 0)) }} Cr</span>
-        </a>
-
         <a href="{{ url_for('main.settings') }}" class="ios-sidebar-link {% if endpoint == 'main.settings' %}active{% endif %}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="3"></circle>
@@ -463,19 +447,8 @@
                     <div class="fw-semibold text-truncate" style="font-size:0.82rem;line-height:1.25;">{{ user_display_name }}</div>
                     <div class="d-flex align-items-center gap-1 mt-1">
                         <span class="plan-badge" style="font-size:0.65rem;padding:0.12rem 0.45rem;">
-                            {% if user_plan == 'LIFETIME' %}
-                                <span data-i18n="plan.lifetime">LIFETIME</span>
-                            {% elif user_plan == 'PRO_MONTHLY' %}
-                                <span data-i18n="plan.pro">PRO</span>
-                            {% elif user_plan == 'TRIAL' %}
-                                <span data-i18n="plan.trial">ทดลองฟรี</span>
-                            {% else %}
-                                <span data-i18n="plan.free">ฟรี</span>
-                            {% endif %}
+                            <span data-i18n="plan.free">สมาชิกฟรี</span>
                         </span>
-                        {% if user_days > 0 and user_plan != 'LIFETIME' %}
-                        <span class="tabular-nums" style="font-size:0.66rem;color:var(--ios-text-tertiary);">{{ user_days }}d</span>
-                        {% endif %}
                     </div>
                 </div>
             </a>
@@ -607,15 +580,7 @@
                 <div class="fw-semibold text-truncate" style="font-size:0.88rem;">{{ user_display_name }}</div>
                 <div class="d-flex align-items-center gap-1 mt-1">
                     <span class="plan-badge" style="font-size:0.65rem;padding:0.12rem 0.45rem;">
-                        {% if user_plan == 'LIFETIME' %}
-                            <span data-i18n="plan.lifetime">LIFETIME</span>
-                        {% elif user_plan == 'PRO_MONTHLY' %}
-                            <span data-i18n="plan.pro">PRO</span>
-                        {% elif user_plan == 'TRIAL' %}
-                            <span data-i18n="plan.trial">ทดลองฟรี</span>
-                        {% else %}
-                            <span data-i18n="plan.free">ฟรี</span>
-                        {% endif %}
+                        <span data-i18n="plan.free">สมาชิกฟรี</span>
                     </span>
                     <span style="font-size:0.72rem;color:var(--ios-text-secondary);" data-i18n="nav.my_profile">โปรไฟล์ของฉัน</span>
                 </div>
@@ -662,22 +627,6 @@
                     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
                 </svg>
                 <span data-i18n="nav.settings">ตั้งค่า API</span>
-            </a>
-
-            <a href="/pricing" class="ios-more-tile {% if req_path.startswith('/pricing') %}active{% endif %}">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
-                </svg>
-                <span data-i18n="nav.pricing">แพ็กเกจ</span>
-            </a>
-
-            <a href="/credits" class="ios-more-tile {% if req_path.startswith('/credits') %}active{% endif %}">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="9"></circle>
-                    <line x1="12" y1="7" x2="12" y2="17"></line>
-                    <path d="M14.5 9.5a3 3 0 0 0-5 2.5c0 2 5 1.5 5 3.5a3 3 0 0 1-5 1.5"></path>
-                </svg>
-                <span>เครดิต ({{ "{:,}".format(user_credit_balance if user_credit_balance is defined else (current_user.credit_balance if current_user.credit_balance is defined and current_user.credit_balance is not none else 0)) }} Cr)</span>
             </a>
 
             <a href="/download" class="ios-more-tile {% if req_path.startswith('/download') %}active{% endif %}" data-hide-in-native-app>

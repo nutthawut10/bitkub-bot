@@ -50,7 +50,7 @@
 ## 🇬🇧 English
 
 ### Overview
-**Bitkub Bot** is a full-stack, multi-tenant crypto trading automation platform built specifically for **Bitkub (THB Spot)** with a calm, institutional Fintech interface (Light & Dark mode, Desktop `1440px+`, Mobile `390px`, and true Galaxy Z Fold 7 `344px` cover screen support). Every user gets strictly isolated API credentials (Fernet AES encrypted), dedicated per-bot vaults, free ฿100,000 Paper Simulation, Groq LLM AI market intelligence, and a unified Agentic AI Assistant across both the Web App and LINE Official Account.
+**Bitkub Bot** is a full-stack, multi-tenant crypto trading automation platform built specifically for **Bitkub (THB Spot)** with a calm, institutional Fintech interface (Light & Dark mode, Desktop `1440px+`, Mobile `390px`, and true Galaxy Z Fold 7 `344px` cover screen support). The product is free after signup: no monthly plans, credits, or checkout. Every user gets strictly isolated API credentials (Fernet AES encrypted), dedicated per-bot vaults, free ฿100,000 Paper Simulation, Groq LLM AI market intelligence, and a unified Agentic AI Assistant across both the Web App and LINE Official Account.
 
 ### Core Features
 
@@ -88,7 +88,7 @@
 ## 🇹🇭 ภาษาไทย
 
 ### ภาพรวมระบบ
-**Bitkub Bot** คือแพลตฟอร์มบอทเทรดคริปโตอัตโนมัติระดับ Production สำหรับกระดาน **Bitkub (THB Spot)** ที่ออกแบบด้วย Design System สไตล์ Fintech เรียบหรูเป็นหนึ่งเดียวทั้งเว็บ (รองรับทั้ง Light/Dark Mode, Desktop `1440px+`, มือถือ `390px` และหน้าจอนอก Galaxy Z Fold 7 `344px`) รองรับหลายผู้ใช้งานแบบแยกบัญชีอิสระ 100% เข้ารหัส API Key ด้วย Fernet AES พร้อมพอร์ตจำลองฟรี ฿100,000, Groq AI วิเคราะห์ตลาด, แชทบอท Agentic ทั้งบนเว็บและ LINE OA
+**Bitkub Bot** คือแพลตฟอร์มบอทเทรดคริปโตอัตโนมัติระดับ Production สำหรับกระดาน **Bitkub (THB Spot)** ที่ออกแบบด้วย Design System สไตล์ Fintech เรียบหรูเป็นหนึ่งเดียวทั้งเว็บ (รองรับทั้ง Light/Dark Mode, Desktop `1440px+`, มือถือ `390px` และหน้าจอนอก Galaxy Z Fold 7 `344px`) ใช้งานฟรีหลังสมัครสมาชิก ไม่มีแพ็กเกจรายเดือน ระบบเครดิต หรือการชำระเงิน รองรับหลายผู้ใช้งานแบบแยกบัญชีอิสระ 100% เข้ารหัส API Key ด้วย Fernet AES พร้อมพอร์ตจำลองฟรี ฿100,000, Groq AI วิเคราะห์ตลาด, แชทบอท Agentic ทั้งบนเว็บและ LINE OA
 
 ### ฟีเจอร์หลักครบวงจร
 
@@ -186,7 +186,7 @@ python run.py
 ```
 Access the app at `http://127.0.0.1:4500` (or behind Nginx HTTPS at `https://saving.nutthawut.dev`).
 
-### 4. Run Full Unit Test Suite (74 Tests)
+### 4. Run Full Unit Test Suite (84 Tests)
 ```bash
 python -m unittest test_logic.py -v
 ```
@@ -194,7 +194,7 @@ python -m unittest test_logic.py -v
 ---
 
 ## 🔒 Security & Multi-User Isolation Highlights
-- **Per-User Encryption:** Bitkub API Keys, Secrets, Telegram Bot Tokens, and Discord Webhooks are Fernet-encrypted per user (`app/crypto_utils.py`).
+- **Per-User Encryption:** Bitkub API Keys, Secrets, Telegram Bot Tokens, and Discord Webhooks are Fernet-encrypted per user (`app/models.py`).
 - **One-Time LINE Linking:** Users link LINE via a 10-minute `LNK-XXXXXX` code generated after web login; global LINE OA & Rich Menu configuration is strictly admin-only.
 - **Session & Reset Safety:** Password reset tokens are single-use (bound to `password_hash` fingerprint) and changing passwords increments `session_version` to revoke other active sessions.
 - **Strict Tenant Isolation:** Every bot, SmartTrade, vault, transfer, price alert, chat message, and social action enforces `user_id == current_user.id` ownership checks.

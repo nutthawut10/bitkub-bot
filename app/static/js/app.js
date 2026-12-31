@@ -25,7 +25,7 @@
         // Update theme-color meta tag for iOS status bar
         const metaTheme = document.querySelector('meta[name="theme-color"]');
         if (metaTheme) {
-            metaTheme.setAttribute('content', theme === 'dark' ? '#0B0D12' : '#F5F6F8');
+            metaTheme.setAttribute('content', theme === 'dark' ? '#0A1220' : '#F3F7FC');
         }
 
         // Update all theme toggle buttons (desktop + mobile)
@@ -47,29 +47,229 @@
         applyTheme(current === 'dark' ? 'light' : 'dark');
     }
 
+    const CHART_FONT = "'Prompt', -apple-system, BlinkMacSystemFont, sans-serif";
+
+    function isDarkTheme() {
+        return (document.documentElement.getAttribute('data-bs-theme') || 'light') === 'dark';
+    }
+
+    function chartIsTH() {
+        return !window.I18N || window.I18N.getLang() !== 'en';
+    }
+
     function getChartPalette() {
-        const isDark = (document.documentElement.getAttribute('data-bs-theme') || 'light') === 'dark';
+        const isDark = isDarkTheme();
         return {
             isDark,
-            text: isDark ? '#e2e8f0' : '#1e293b',
-            muted: isDark ? '#94a3b8' : '#64748b',
-            grid: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.07)',
-            tooltipBg: isDark ? 'rgba(15, 23, 42, 0.92)' : 'rgba(255, 255, 255, 0.95)',
-            tooltipBorder: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.1)',
+            font: CHART_FONT,
+            text: isDark ? '#E8F0FA' : '#10243F',
+            muted: isDark ? '#9BB0C8' : '#4A6280',
+            grid: isDark ? 'rgba(107, 168, 224, 0.14)' : 'rgba(31, 95, 168, 0.10)',
+            tooltipBg: isDark ? 'rgba(14, 23, 40, 0.96)' : 'rgba(255, 255, 255, 0.97)',
+            tooltipBorder: isDark ? 'rgba(107, 168, 224, 0.24)' : 'rgba(31, 95, 168, 0.16)',
+            surface: isDark ? '#121C2E' : '#FFFFFF',
+            blue: isDark ? '#6BA8E0' : '#1F5FA8',
+            navy: isDark ? '#8BBBE8' : '#163A66',
+            green: isDark ? '#7DAB90' : '#2F6B4F',
+            red: isDark ? '#F87171' : '#B91C1C',
+            orange: isDark ? '#F59E0B' : '#B45309',
             colors: [
-                '#007AFF', // iOS Blue
-                '#30D158', // iOS Green
-                '#5E5CE6', // iOS Indigo
-                '#FF9F0A', // iOS Orange
-                '#BF5AF2', // iOS Purple
-                '#64D2FF', // iOS Teal
-                '#FF375F', // iOS Pink
-                '#FFD60A', // iOS Yellow
-                '#32ADE6', // iOS Cyan
-                '#AC8E68'  // iOS Warm Gray
+                '#1F5FA8', '#2F74B8', '#3D5A80', '#0EA5E9', '#2F6B4F',
+                '#B45309', '#7C3AED', '#BE185D', '#0F766E', '#64748B'
             ]
         };
     }
+
+    function formatCompactTHB(value) {
+        const n = Number(value || 0);
+        if (Math.abs(n) >= 1000000) return '฿' + (n / 1000000).toFixed(2) + 'M';
+        if (Math.abs(n) >= 1000) return '฿' + (n / 1000).toFixed(1) + 'k';
+        return '฿' + n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+    }
+
+    function chartPlugins() {
+        return (typeof ChartDataLabels !== 'undefined') ? [ChartDataLabels] : [];
+    }
+
+    function chartTooltip(pal, callbacks) {
+        return {
+            backgroundColor: pal.tooltipBg,
+            titleColor: pal.text,
+            bodyColor: pal.text,
+            borderColor: pal.tooltipBorder,
+            borderWidth: 1,
+            padding: 10,
+            cornerRadius: 12,
+            displayColors: true,
+            titleFont: { family: pal.font, size: 12, weight: '600' },
+            bodyFont: { family: pal.font, size: 12 },
+            callbacks: callbacks || {}
+        };
+    }
+
+    function chartLegend(pal, display) {
+        return {
+            display: display !== false,
+            position: 'top',
+            align: 'start',
+            labels: {
+                color: pal.text,
+                boxWidth: 10,
+                boxHeight: 10,
+                padding: 12,
+                usePointStyle: true,
+                pointStyle: 'circle',
+                font: { family: pal.font, size: 11, weight: '600' }
+            }
+        };
+    }
+
+    function chartScales(pal, opts) {
+        opts = opts || {};
+        const yTick = opts.yTick || function (v) {
+            return '฿' + Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 });
+        };
+        return {
+            x: {
+                grid: { display: false },
+                border: { display: false },
+                ticks: {
+                    color: pal.muted,
+                    maxTicksLimit: opts.maxXTicks || 6,
+                    maxRotation: 0,
+                    autoSkip: true,
+                    font: { size: 10, family: pal.font }
+                },
+                title: opts.xTitle ? {
+                    display: true,
+                    text: opts.xTitle,
+                    color: pal.muted,
+                    font: { size: 11, weight: '600', family: pal.font },
+                    padding: { top: 6 }
+                } : { display: false }
+            },
+            y: {
+                grid: { color: pal.grid, drawTicks: false },
+                border: { display: false },
+                ticks: {
+                    color: pal.muted,
+                    font: { size: 10, family: pal.font },
+                    callback: yTick,
+                    padding: 6
+                },
+                title: opts.yTitle ? {
+                    display: true,
+                    text: opts.yTitle,
+                    color: pal.muted,
+                    font: { size: 11, weight: '600', family: pal.font }
+                } : { display: false }
+            }
+        };
+    }
+
+    function lastIndexWithValue(data) {
+        for (let i = (data || []).length - 1; i >= 0; i--) {
+            if (data[i] != null && data[i] !== '') return i;
+        }
+        return -1;
+    }
+
+    function lastValueLabel(pal, formatter, color) {
+        return {
+            display: function (ctx) {
+                return ctx.dataIndex === lastIndexWithValue(ctx.dataset.data);
+            },
+            align: 'left',
+            anchor: 'end',
+            offset: 6,
+            clamp: true,
+            clip: false,
+            backgroundColor: color || pal.blue,
+            color: '#FFFFFF',
+            borderRadius: 6,
+            padding: { top: 3, bottom: 3, left: 6, right: 6 },
+            font: { family: pal.font, weight: '700', size: 10 },
+            formatter: formatter
+        };
+    }
+
+    function sparseValueLabels(pal, formatter, step) {
+        return {
+            align: 'top',
+            offset: 6,
+            clamp: true,
+            color: pal.text,
+            font: { family: pal.font, weight: '600', size: 10 },
+            display: function (ctx) {
+                const len = (ctx.dataset.data || []).length;
+                const stride = step || Math.max(1, Math.ceil(len / 6));
+                return ctx.dataIndex === 0 || ctx.dataIndex === len - 1 || (ctx.dataIndex % stride === 0);
+            },
+            formatter: formatter
+        };
+    }
+
+    function markerLabels(kind, pal) {
+        const th = chartIsTH();
+        const text = kind === 'BUY' ? (th ? 'ซื้อ' : 'BUY') : (th ? 'ขาย' : 'SELL');
+        return {
+            display: function (ctx) {
+                const data = ctx.dataset.data || [];
+                if (data[ctx.dataIndex] == null) return false;
+                const idxs = [];
+                data.forEach(function (v, i) { if (v != null) idxs.push(i); });
+                if (idxs.length <= 6) return true;
+                const pos = idxs.indexOf(ctx.dataIndex);
+                const stride = Math.ceil(idxs.length / 6);
+                return pos === 0 || pos === idxs.length - 1 || (pos % stride === 0);
+            },
+            align: kind === 'BUY' ? 'bottom' : 'top',
+            offset: 4,
+            clamp: true,
+            color: kind === 'BUY' ? pal.green : pal.red,
+            font: { family: pal.font, weight: '700', size: 9 },
+            formatter: function () { return text; }
+        };
+    }
+
+    function donutLabels(pal, sumData) {
+        return {
+            color: '#FFFFFF',
+            font: { weight: '700', size: 11, family: pal.font },
+            textAlign: 'center',
+            textStrokeColor: 'rgba(16, 36, 63, 0.35)',
+            textStrokeWidth: 2,
+            display: function (ctx) {
+                return sumData > 0 && (ctx.dataset.data[ctx.dataIndex] / sumData) >= 0.07;
+            },
+            formatter: function (value, ctx) {
+                return ctx.chart.data.labels[ctx.dataIndex] + '\n' + ((value / sumData) * 100).toFixed(1) + '%';
+            }
+        };
+    }
+
+    function makeAreaGradient(ctx, height, rgb, alphaTop) {
+        const g = ctx.createLinearGradient(0, 0, 0, height || 280);
+        g.addColorStop(0, 'rgba(' + rgb + ', ' + (alphaTop || 0.28) + ')');
+        g.addColorStop(1, 'rgba(' + rgb + ', 0)');
+        return g;
+    }
+
+    const chartKit = {
+        font: CHART_FONT,
+        isDark: isDarkTheme,
+        isTH: chartIsTH,
+        plugins: chartPlugins,
+        tooltip: chartTooltip,
+        legend: chartLegend,
+        scales: chartScales,
+        lastLabel: lastValueLabel,
+        sparseLabels: sparseValueLabels,
+        markerLabel: markerLabels,
+        donutLabel: donutLabels,
+        gradient: makeAreaGradient,
+        compactTHB: formatCompactTHB
+    };
 
     function formatTHB(value, decimals = 2) {
         const num = Number(value) || 0;
@@ -249,6 +449,7 @@
         setTheme: applyTheme,
         toggleTheme,
         getChartPalette,
+        chart: chartKit,
         formatTHB,
         toast: showToast,
         confirm: confirmModal,
@@ -327,7 +528,13 @@
                 const listEls = document.querySelectorAll('[data-social-notif-list]');
                 const badgeEls = document.querySelectorAll('[data-social-notif-badge]');
                 const data = await apiFetch('/api/social/notifications', { silent: true });
-                const items = (data && (data.notifications || data.items)) || [];
+                if (!data || data.ok === false || !Array.isArray(data.notifications)) {
+                    listEls.forEach((listEl) => {
+                        listEl.innerHTML = '<div class="p-3 text-center text-secondary small">โหลดการแจ้งเตือนไม่สำเร็จ</div>';
+                    });
+                    return;
+                }
+                const items = data.notifications;
                 const emptyTxt = window.I18N ? window.I18N.t('notif.empty', 'ยังไม่มีการแจ้งเตือน') : 'ยังไม่มีการแจ้งเตือน';
                 listEls.forEach((listEl) => {
                     if (!items.length) {

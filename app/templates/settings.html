@@ -7,7 +7,7 @@
 
     <!-- Per-User Identity & Isolation Banner -->
     {% set s_display = current_user.display_name or current_user.username %}
-    {% set s_color = current_user.avatar_color or '#1652F0' %}
+    {% set s_color = current_user.avatar_color or '#1F5FA8' %}
     {% set s_avatar_url = (current_user.avatar_url if current_user.avatar_url is defined and current_user.avatar_url else '') %}
     {% set s_initials = (s_display[:2]|upper if s_display else 'U') %}
     {% set s_plan = (current_user.plan or 'TRIAL')|upper %}
@@ -22,7 +22,7 @@
                 <div class="min-w-0">
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <h4 class="fw-bold mb-0 text-truncate" style="letter-spacing:-0.02em;">{{ s_display }}</h4>
-                        <span class="ios-pill fw-semibold" style="font-size:0.68rem;background:rgba(15,23,42,0.06);color:var(--ios-text);">{{ s_plan }}</span>
+                        <span class="ios-pill fw-semibold" style="font-size:0.68rem;background:rgba(31,95,168,0.10);color:var(--ios-blue);">สมาชิกฟรี</span>
                         {% if current_user.is_admin %}
                         <span class="ios-pill fw-semibold" style="font-size:0.68rem;background:rgba(15,23,42,0.06);color:var(--ios-text-secondary);"><i class="fas fa-shield-halved me-1"></i>Admin</span>
                         {% endif %}
@@ -285,12 +285,12 @@
                         </div>
                         <div class="row g-2">
                             <div class="col-12 col-sm-6">
-                                <label for="new_pw" class="form-label small fw-semibold text-secondary mb-1">รหัสผ่านใหม่ (≥ 6 ตัว)</label>
-                                <input type="password" id="new_pw" name="new_password" minlength="6" class="form-control ios-input" autocomplete="new-password" required>
+                                <label for="new_pw" class="form-label small fw-semibold text-secondary mb-1">รหัสผ่านใหม่ (≥ 8 ตัว มีตัวอักษรและตัวเลข)</label>
+                                <input type="password" id="new_pw" name="new_password" minlength="8" class="form-control ios-input" autocomplete="new-password" required>
                             </div>
                             <div class="col-12 col-sm-6">
                                 <label for="cfm_pw" class="form-label small fw-semibold text-secondary mb-1">ยืนยันรหัสผ่านใหม่</label>
-                                <input type="password" id="cfm_pw" name="confirm_password" minlength="6" class="form-control ios-input" autocomplete="new-password" required>
+                                <input type="password" id="cfm_pw" name="confirm_password" minlength="8" class="form-control ios-input" autocomplete="new-password" required>
                             </div>
                         </div>
                         <button type="submit" class="ios-btn-primary py-2 fw-semibold mt-2">

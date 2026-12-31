@@ -1026,8 +1026,8 @@ def check_daily_circuit_breaker(user_id):
                 return False, f'Daily circuit breaker active: realized loss {loss_pct:.2f}% >= {max_loss_pct:.1f}% limit'
         return True, ''
     except Exception as exc:
-        logger.debug("Circuit breaker check skipped: %s", exc)
-        return True, ''
+        logger.warning("Circuit breaker check failed; blocking BUY: %s", exc)
+        return False, 'Daily circuit breaker check failed'
 
 
 def _get_assigned_wallet(strategy):
@@ -1097,8 +1097,10 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
                     _log_guard_block(strategy, block_reason)
                     return False
                 amt = capped_thb
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Wallet/budget cap check failed; blocking LIVE BUY: %s", exc)
+                _log_guard_block(strategy, 'Wallet/budget cap check failed')
+                return False
         elif is_dedicated_vault:
             if assigned_wallet.is_locked:
                 _log_guard_block(strategy, f'Dedicated vault "{assigned_wallet.name}" is locked')

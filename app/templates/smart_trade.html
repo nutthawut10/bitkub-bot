@@ -86,7 +86,7 @@
     <!-- 1. Header + KPI Summary Strip -->
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <div class="min-w-0">
-            <h4 class="fw-semibold mb-0 ls-tight" data-i18n="smart.title">SmartTrade Terminal</h4>
+            <h4 class="fw-semibold mb-0 ls-tight page-hero-desktop-only" data-i18n="smart.title">SmartTrade Terminal</h4>
             <small class="text-secondary" data-i18n="smart.subtitle">ตั้งซื้อ-ขายพร้อม Split TP 3 ไม้, Trailing TP และเลื่อน SL เป็นจุดคุ้มทุนอัตโนมัติ</small>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -255,11 +255,11 @@
 
                     <!-- Trailing TP + Stop Loss + Breakeven -->
                     <div class="row g-2 mb-3">
-                        <div class="col-6">
+                        <div class="col-12 col-sm-6">
                             <label for="stTrailingTp" class="form-label small fw-semibold text-secondary mb-1">Trailing TP (%)</label>
                             <input type="number" step="0.2" min="0" max="30" id="stTrailingTp" value="0" class="form-control ios-input tabular-nums" placeholder="0 = ปิด">
                         </div>
-                        <div class="col-6">
+                        <div class="col-12 col-sm-6">
                             <label for="stSlPct" class="form-label small fw-semibold text-danger mb-1">Stop-Loss (%)</label>
                             <input type="number" step="0.5" min="0" max="80" id="stSlPct" value="3" class="form-control ios-input tabular-nums" placeholder="0 = ปิด">
                         </div>
@@ -298,7 +298,7 @@
     <!-- 3. Active SmartTrades & History Monitor -->
     <section class="ios-card p-3 p-md-4 mb-4">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-            <div class="ios-segmented" style="width: auto;">
+            <div class="ios-segmented st-list-tabs" style="width: auto;">
                 <button type="button" class="ios-segmented-btn active px-3 py-1" onclick="switchStListTab('active', this)">
                     <span data-i18n="smart.active_title">กำลังทำงาน</span> (<span id="stTabActiveCnt">{{ active_trades|length }}</span>)
                 </button>
@@ -446,12 +446,13 @@
             {
                 label: data.symbol || 'Price',
                 data: prices,
-                borderColor: '#007AFF',
-                backgroundColor: 'rgba(0,122,255,0.10)',
+                borderColor: '#1F5FA8',
+                backgroundColor: 'rgba(31,95,168,0.12)',
                 fill: true,
                 borderWidth: 2.2,
                 tension: 0.25,
-                pointRadius: 0
+                pointRadius: 0,
+                datalabels: { display: false }
             }
         ];
 
@@ -463,7 +464,8 @@
                 borderDash: [5, 5],
                 borderWidth: 1.4,
                 pointRadius: 0,
-                fill: false
+                fill: false,
+                datalabels: { display: false }
             });
             tps.forEach((tp, idx) => {
                 datasets.push({
@@ -473,7 +475,8 @@
                     borderDash: [4, 4],
                     borderWidth: 1.3,
                     pointRadius: 0,
-                    fill: false
+                    fill: false,
+                    datalabels: { display: false }
                 });
             });
             if (slPct > 0) {
@@ -484,14 +487,20 @@
                     borderDash: [4, 4],
                     borderWidth: 1.4,
                     pointRadius: 0,
-                    fill: false
+                    fill: false,
+                    datalabels: { display: false }
                 });
             }
         }
 
         if (stChartInstance) stChartInstance.destroy();
+        const kit = window.IOSUI && window.IOSUI.chart;
+        if (datasets[0] && kit && window.IOSUI.getChartPalette) {
+            datasets[0].datalabels = kit.lastLabel(window.IOSUI.getChartPalette(), (v) => '฿' + Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 }), '#1F5FA8');
+        }
         stChartInstance = new Chart(canvas.getContext('2d'), {
             type: 'line',
+            plugins: typeof ChartDataLabels !== 'undefined' ? [ChartDataLabels] : [],
             data: { labels, datasets },
             options: {
                 responsive: true,
@@ -503,7 +512,6 @@
                         position: 'top',
                         labels: { color: textColor, boxWidth: 10, padding: 8, font: { size: 10 } }
                     },
-                    datalabels: { display: false }
                 },
                 scales: {
                     x: { grid: { display: false }, ticks: { color: textColor, maxTicksLimit: 6, font: { size: 10 } } },

@@ -13,9 +13,8 @@ from flask_login import current_user, login_required, login_user, logout_user
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app import db
-from app.entitlements import grant_credits
 from app.mailer import is_gmail_configured, send_password_reset_email, send_verification_email
-from app.models import CreditTransaction, User, log_audit_event
+from app.models import User, log_audit_event
 
 bp = Blueprint('auth', __name__)
 
@@ -24,6 +23,14 @@ EMAIL_PATTERN = re.compile(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$')
 MIN_PASSWORD_LENGTH = 8
 OTP_EXPIRE_MINUTES = 30
 OTP_RESEND_COOLDOWN_SEC = 60
+PASSWORD_POLICY_MESSAGE = 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร และประกอบด้วยตัวอักษรภาษาอังกฤษกับตัวเลข'
+
+
+def password_policy_error(password: str) -> str:
+    value = password or ''
+    if len(value) < MIN_PASSWORD_LENGTH or not re.search(r'[A-Za-z]', value) or not re.search(r'\d', value):
+        return PASSWORD_POLICY_MESSAGE
+    return ''
 
 
 def _hash_otp(otp_code: str, user_id: int) -> str:
@@ -212,8 +219,9 @@ def register():
             flash('กรุณากรอกอีเมลที่ถูกต้อง', 'warning')
             return redirect(url_for('auth.register'))
 
-        if len(password) < MIN_PASSWORD_LENGTH or not re.search(r'[A-Za-z]', password) or not re.search(r'\d', password):
-            flash('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร และประกอบด้วยตัวอักษรภาษาอังกฤษกับตัวเลข', 'warning')
+        pw_error = password_policy_error(password)
+        if pw_error:
+            flash(pw_error, 'warning')
             return redirect(url_for('auth.register'))
 
         if confirm_password is not None and password != confirm_password:
@@ -237,7 +245,6 @@ def register():
         now = datetime.utcnow()
         ref_input = (request.form.get('referral_code') or request.args.get('ref') or '').strip().upper()[:16]
         referrer = User.query.filter_by(referral_code=ref_input).first() if ref_input else None
-        trial_days = 75 if referrer else 60
 
         user = User(
             username=username,
@@ -246,54 +253,24 @@ def register():
             terms_accepted_at=now,
             is_admin=False,
             is_active_account=True,
-            plan='TRIAL',
-            plan_expires_at=now + timedelta(days=trial_days),
+            plan='MEMBER',
+            plan_expires_at=None,
             paper_thb=100000.0,
             paper_holdings_json='{}',
+            webhook_token='tv_' + secrets.token_hex(16),
             referral_code=f'KB{secrets.token_hex(4).upper()}',
             referred_by_id=referrer.id if referrer else None,
-            credit_balance=100,
+            credit_balance=0,
             created_at=now,
         )
         user.set_password(password)
         db.session.add(user)
         db.session.flush()
 
-        db.session.add(
-            CreditTransaction(
-                user_id=user.id,
-                tx_type='SIGNUP_BONUS',
-                amount=100,
-                balance_after=100,
-                ref_id=f'SIGNUP-{user.id}',
-                description='โบนัสเครดิตต้อนรับสมาชิกใหม่ (+100 Cr)',
-                created_at=now,
-            )
-        )
-
-        if referrer is not None and not referrer.is_admin and (referrer.plan or '').upper() != 'LIFETIME':
-            base_dt = referrer.plan_expires_at if (referrer.plan_expires_at and referrer.plan_expires_at > now) else now
-            referrer.plan_expires_at = base_dt + timedelta(days=15)
-
         gmail_ready = is_gmail_configured()
         _issue_email_verification(user, send_now=gmail_ready)
 
         db.session.commit()
-        if referrer is not None:
-            grant_credits(
-                referrer.id,
-                50,
-                'REFERRAL_BONUS',
-                description=f'โบนัสชวนเพื่อน ({user.username}) +50 Cr',
-                ref_id=f'REF-{user.id}',
-            )
-            grant_credits(
-                user.id,
-                50,
-                'REFERRAL_BONUS',
-                description=f'โบนัสสมัครผ่านรหัสแนะนำของ {referrer.username} +50 Cr',
-                ref_id=f'REF-BY-{referrer.id}',
-            )
         _register_limiter.record(ip_key)
         log_audit_event(user.id, 'REGISTER', f'email={email} ref={ref_input or "-"}', _client_ip())
 
@@ -302,10 +279,7 @@ def register():
             flash(f'สมัครสมาชิกสำเร็จ! เราได้ส่งรหัส OTP 6 หลักและลิงก์ยืนยันไปยัง {_mask_email(email)} แล้ว', 'success')
             return redirect(url_for('auth.verify_email'))
 
-        if referrer:
-            flash('Registration successful! 75-day Free Trial (+15 referral bonus days!) & 100,000 THB simulation wallet activated. Please login.', 'success')
-        else:
-            flash('Registration successful! 60-day Free Trial & 100,000 THB simulation wallet activated. Please login.', 'success')
+        flash('สมัครสมาชิกสำเร็จ ใช้งานได้ฟรีทุกฟีเจอร์ พร้อมพอร์ตจำลอง ฿100,000 กรุณาเข้าสู่ระบบ', 'success')
         return redirect(url_for('auth.login'))
 
     return render_template('register.html')
@@ -553,8 +527,9 @@ def reset_password(token):
     if request.method == 'POST':
         password = request.form.get('password') or ''
         confirm = request.form.get('confirm_password') or ''
-        if len(password) < MIN_PASSWORD_LENGTH:
-            flash(f'Password must be at least {MIN_PASSWORD_LENGTH} characters long.', 'warning')
+        pw_error = password_policy_error(password)
+        if pw_error:
+            flash(pw_error, 'warning')
             return render_template('forgot_password.html', mode='reset', token=token)
         if password != confirm:
             flash('Passwords do not match.', 'warning')

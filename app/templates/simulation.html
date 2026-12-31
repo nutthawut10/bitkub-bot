@@ -26,7 +26,7 @@
             </div>
 
             <div class="d-flex align-items-center gap-2 flex-wrap">
-                <label class="d-inline-flex align-items-center gap-1 small text-secondary mb-0 me-1" style="cursor:pointer;">
+                <label class="d-inline-flex align-items-center gap-1 small text-secondary mb-0 me-1 text-nowrap" style="cursor:pointer;">
                     <input type="checkbox" class="ios-toggle" id="simAutoPoll" checked style="transform:scale(0.82);">
                     <span style="font-size:0.74rem;">สด 10วิ</span>
                 </label>
@@ -154,11 +154,11 @@
     <!-- 4. Dynamic Workspace Tabs: Holdings | Open Orders | Trade History | Charts -->
     <section class="ios-card p-3 p-md-4 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <div class="bt-lab-tabs" id="simBottomTabs">
-                <button type="button" class="active" data-stab="holdings" onclick="switchSimTab('holdings', this)">เหรียญที่ถือ (<span id="tabHoldCnt">0</span>)</button>
-                <button type="button" data-stab="orders" onclick="switchSimTab('orders', this)">Limit ค้างอยู่ (<span id="tabOrdCnt">0</span>)</button>
-                <button type="button" data-stab="trades" onclick="switchSimTab('trades', this)">ประวัติเทรด</button>
-                <button type="button" data-stab="charts" onclick="switchSimTab('charts', this)">กราฟพอร์ตจำลอง</button>
+            <div class="bt-lab-tabs sim-bottom-tabs" id="simBottomTabs">
+                <button type="button" class="active" data-stab="holdings" onclick="switchSimTab('holdings', this)">ถือครอง (<span id="tabHoldCnt">0</span>)</button>
+                <button type="button" data-stab="orders" onclick="switchSimTab('orders', this)">Limit (<span id="tabOrdCnt">0</span>)</button>
+                <button type="button" data-stab="trades" onclick="switchSimTab('trades', this)">ประวัติ</button>
+                <button type="button" data-stab="charts" onclick="switchSimTab('charts', this)">กราฟ</button>
             </div>
             <button type="button" class="ios-btn-secondary ios-btn-sm px-3" onclick="fetchSimState(true)">
                 <i class="fas fa-rotate me-1"></i>อัปเดตสด
@@ -175,7 +175,7 @@
                         <th class="text-end d-none d-md-table-cell">ต้นทุนเฉลี่ย</th>
                         <th class="text-end d-none d-md-table-cell">ราคาสด Bitkub</th>
                         <th class="text-end">มูลค่า (฿)</th>
-                        <th class="text-end">กำไร/ขาดทุน</th>
+                        <th class="text-end">กำไร</th>
                         <th class="text-end">จัดการ</th>
                     </tr>
                 </thead>
@@ -373,7 +373,7 @@ function renderVaults(vaults, totalCash) {
     document.getElementById('simVaultGrid').innerHTML = vaults.map(v => {
         const pct = totalCash > 0 ? (v.balance_thb / totalCash * 100).toFixed(0) : 0;
         return `
-        <div class="col-6 col-xl-3">
+        <div class="col-12 col-sm-6 col-xl-3">
             <div class="p-3 rounded-4 h-100 d-flex flex-column justify-content-between" style="background: rgba(120,120,128,0.07); border-top: 3px solid ${esc(v.color)};">
                 <div>
                     <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
@@ -624,7 +624,7 @@ function loadSimChart(sym) {
             pctEl.className = 'ios-pill tabular-nums fw-bold ' + (pct >= 0 ? 'ios-badge-low' : 'ios-badge-high');
 
             if (simLiveChart) { simLiveChart.destroy(); simLiveChart = null; }
-            const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            const dark = (window.IOSUI && window.IOSUI.chart && window.IOSUI.chart.isDark) ? window.IOSUI.chart.isDark() : (document.documentElement.getAttribute('data-bs-theme') === 'dark');
             const textColor = dark ? '#F5F5F7' : '#1C1C1E';
             const mutedColor = dark ? '#8E8E93' : '#6E6E73';
             const gridColor = dark ? 'rgba(255,255,255,0.08)' : 'rgba(60,60,67,0.09)';
@@ -634,16 +634,19 @@ function loadSimChart(sym) {
             grad.addColorStop(0, pct >= 0 ? 'rgba(52,199,89,0.25)' : 'rgba(255,59,48,0.22)');
             grad.addColorStop(1, 'rgba(52,199,89,0)');
 
+            const hasDataLabels = typeof ChartDataLabels !== 'undefined';
+            const kit = window.IOSUI && window.IOSUI.chart;
             simLiveChart = new Chart(ctx, {
                 type: 'line',
+                plugins: hasDataLabels ? [ChartDataLabels] : [],
                 data: {
                     labels: data.labels,
                     datasets: [
-                        { label: 'ราคา (THB)', data: data.prices, borderColor: lineColor, backgroundColor: grad, fill: true, borderWidth: 2.3, tension: 0.25, pointRadius: 0, datalabels: { display: false } },
-                        { label: 'EMA 20', data: data.ema20, borderColor: '#007AFF', borderWidth: 1.4, fill: false, tension: 0.25, pointRadius: 0, datalabels: { display: false } },
+                        { label: 'ราคา (THB)', data: data.prices, borderColor: lineColor, backgroundColor: grad, fill: true, borderWidth: 2.3, tension: 0.25, pointRadius: 0, datalabels: kit ? kit.lastLabel(window.IOSUI.getChartPalette(), (v) => '฿' + Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 }), lineColor) : { display: false } },
+                        { label: 'EMA 20', data: data.ema20, borderColor: '#1F5FA8', borderWidth: 1.4, fill: false, tension: 0.25, pointRadius: 0, datalabels: { display: false } },
                         { label: 'EMA 50', data: data.ema50, borderColor: '#FF9500', borderDash: [4, 4], borderWidth: 1.4, fill: false, tension: 0.25, pointRadius: 0, datalabels: { display: false } },
-                        { label: 'BUY', data: data.buy_markers, borderColor: '#34C759', backgroundColor: '#34C759', pointStyle: 'triangle', pointRadius: 7, showLine: false, datalabels: { display: false } },
-                        { label: 'SELL', data: data.sell_markers, borderColor: '#FF3B30', backgroundColor: '#FF3B30', pointStyle: 'rectRot', pointRadius: 6, showLine: false, datalabels: { display: false } }
+                        { label: 'BUY', data: data.buy_markers, borderColor: '#34C759', backgroundColor: '#34C759', pointStyle: 'triangle', pointRadius: 7, showLine: false, datalabels: kit ? kit.markerLabel('BUY', window.IOSUI.getChartPalette()) : { display: false } },
+                        { label: 'SELL', data: data.sell_markers, borderColor: '#FF3B30', backgroundColor: '#FF3B30', pointStyle: 'rectRot', pointRadius: 6, showLine: false, datalabels: kit ? kit.markerLabel('SELL', window.IOSUI.getChartPalette()) : { display: false } }
                     ]
                 },
                 options: {
@@ -661,7 +664,7 @@ function loadSimChart(sym) {
 
 function renderPortfolioCharts() {
     if (!simState || typeof Chart === 'undefined') return;
-    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const dark = (window.IOSUI && window.IOSUI.chart && window.IOSUI.chart.isDark) ? window.IOSUI.chart.isDark() : (document.documentElement.getAttribute('data-bs-theme') === 'dark');
     const textColor = dark ? '#F5F5F7' : '#1C1C1E';
     const mutedColor = dark ? '#8E8E93' : '#6E6E73';
     const gridColor = dark ? 'rgba(255,255,255,0.08)' : 'rgba(60,60,67,0.09)';
@@ -671,13 +674,13 @@ function renderPortfolioCharts() {
     const aLabels = ['เงินสด THB'];
     const aData = [simState.summary.cash_thb + simState.summary.reserved_buy_thb];
     (simState.holdings || []).forEach(h => { aLabels.push(h.base); aData.push(h.value_thb); });
-    const palette = ['#007AFF','#34C759','#FF9500','#AF52DE','#5AC8FA','#FF2D55','#FFCC00'];
+    const palette = ['#1F5FA8','#34C759','#FF9500','#AF52DE','#5AC8FA','#FF2D55','#FFCC00'];
     simAllocChart = new Chart(document.getElementById('simAllocCanvas').getContext('2d'), {
         type: 'doughnut',
         data: { labels: aLabels, datasets: [{ data: aData, backgroundColor: palette, borderWidth: 2, borderColor: dark ? '#1C1C1E' : '#FFFFFF' }] },
         options: {
             responsive: true, maintainAspectRatio: false, cutout: '64%',
-            plugins: { legend: { position: 'right', labels: { color: textColor, font: { family: CHART_FONT, size: 11 } } } }
+            plugins: { legend: { position: window.innerWidth < 576 ? 'bottom' : 'right', labels: { color: textColor, font: { family: CHART_FONT, size: 11 } } } }
         }
     });
 
@@ -688,7 +691,7 @@ function renderPortfolioCharts() {
         type: 'line',
         data: {
             labels: hist.map(x => x.label),
-            datasets: [{ label: 'มูลค่าพอร์ตจำลอง (THB)', data: hist.map(x => x.val), borderColor: '#007AFF', backgroundColor: 'rgba(0,122,255,0.16)', fill: true, tension: 0.3, borderWidth: 2.3 }]
+            datasets: [{ label: 'มูลค่าพอร์ตจำลอง (THB)', data: hist.map(x => x.val), borderColor: '#1F5FA8', backgroundColor: 'rgba(31,95,168,0.16)', fill: true, tension: 0.3, borderWidth: 2.3 }]
         },
         options: {
             responsive: true, maintainAspectRatio: false,
@@ -735,7 +738,7 @@ function openSimModal(mode) {
             <div class="mb-2"><label class="form-label small text-secondary">ชื่อพอร์ต</label><input type="text" id="mCvName" class="form-control ios-input" placeholder="เช่น กองทุน BTC ระยะยาว"></div>
             <div class="row g-2 mb-3">
                 <div class="col-7"><label class="form-label small text-secondary">เงินตั้งต้น (THB)</label><input type="number" id="mCvAmt" class="form-control ios-input tabular-nums" value="20000" min="0"></div>
-                <div class="col-5"><label class="form-label small text-secondary">สี</label><select id="mCvColor" class="form-select ios-select"><option value="#AF52DE">ม่วง</option><option value="#00C7BE">เขียวมิ้นท์</option><option value="#FF2D55">ชมพู</option><option value="#007AFF">น้ำเงิน</option></select></div>
+                <div class="col-5"><label class="form-label small text-secondary">สี</label><select id="mCvColor" class="form-select ios-select"><option value="#AF52DE">ม่วง</option><option value="#00C7BE">เขียวมิ้นท์</option><option value="#FF2D55">ชมพู</option><option value="#1F5FA8">น้ำเงิน</option></select></div>
             </div>
             <button type="button" class="ios-btn-primary w-100 py-2 fw-bold" onclick="confirmCreateVault()">สร้างพอร์ตใหม่</button>`;
     } else if (mode === 'reset') {

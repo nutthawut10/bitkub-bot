@@ -8,8 +8,8 @@ echo   Bitkub Bot - Starting...
 echo  ========================================
 echo.
 
-echo [1/2] Stopping old server on port 6000...
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":6000" ^| findstr "LISTENING"') do (
+echo [1/2] Stopping old server on port 4500...
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":4500" ^| findstr "LISTENING"') do (
     taskkill /F /PID %%a >nul 2>&1
 )
 timeout /t 2 /nobreak >nul

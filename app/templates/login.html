@@ -1,49 +1,110 @@
 {% extends "base.html" %}
 {% from "partials/brand_logo.html" import brand_logo %}
 
-{% block title %}เข้าสู่ระบบ — Bitkub Bot AI Trading{% endblock %}
-{% block page_title %}Bitkub Bot{% endblock %}
+{% block title %}เข้าสู่ระบบ — Bitkub Bot{% endblock %}
+{% block page_title %}เข้าสู่ระบบ{% endblock %}
 
 {% block content %}
-<div class="landing-grid py-2 py-lg-4">
-    <!-- Left / Bottom Editorial Hero + Live Portfolio & AI Bot Visual Preview -->
-    <section class="order-2 order-lg-1">
+<div class="auth-shell">
+    <section class="auth-panel">
+        <div class="auth-glass-card">
+            <div class="auth-card-head">
+                <div class="auth-card-logo">{{ brand_logo(44, 'login') }}</div>
+                <h2 class="auth-card-title" data-i18n="auth.login_title">เข้าสู่ระบบ</h2>
+                <p class="auth-card-sub" data-i18n="auth.login_sub">จัดการพอร์ตและบอทเทรด Bitkub ของคุณ</p>
+            </div>
+
+            <form method="POST" action="{{ url_for('auth.login') }}" autocomplete="on" class="auth-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <div class="auth-field">
+                    <label for="username" class="auth-label" data-i18n="auth.username">ชื่อผู้ใช้</label>
+                    <div class="ios-input-group">
+                        <span class="ios-input-icon" aria-hidden="true"><i class="fas fa-user"></i></span>
+                        <input type="text" class="ios-input" id="username" name="username" data-i18n-placeholder="auth.username_ph" placeholder="กรอกชื่อผู้ใช้ของคุณ" autocomplete="username" required>
+                    </div>
+                </div>
+
+                <div class="auth-field">
+                    <div class="auth-label-row">
+                        <label for="password" class="auth-label mb-0" data-i18n="auth.password">รหัสผ่าน</label>
+                        <a href="/forgot-password" class="auth-inline-link" data-i18n="auth.forgot_password">ลืมรหัสผ่าน?</a>
+                    </div>
+                    <div class="ios-input-group">
+                        <span class="ios-input-icon" aria-hidden="true"><i class="fas fa-lock"></i></span>
+                        <input type="password" class="ios-input" id="password" name="password" data-i18n-placeholder="auth.password_ph" placeholder="กรอกรหัสผ่านของคุณ" autocomplete="current-password" style="padding-right:2.75rem;" required>
+                        <button type="button" class="ios-password-toggle" data-toggle-password="password" aria-label="Show password">
+                            <i class="fas fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" class="ios-btn-primary w-100 py-2 fw-semibold auth-submit">
+                    <span data-i18n="auth.btn_login">เข้าสู่ระบบ</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                        <polyline points="12 5 19 12 12 19"></polyline>
+                    </svg>
+                </button>
+            </form>
+
+            <div class="auth-card-foot">
+                <span data-i18n="auth.no_account">ยังไม่มีบัญชีใช่ไหม?</span>
+                <a href="{{ url_for('auth.register') }}" data-i18n="auth.create_account">สมัครสมาชิกฟรี</a>
+            </div>
+        </div>
+    </section>
+
+    <section class="auth-story">
         <div class="landing-eyebrow">
             <span class="pulse-dot" aria-hidden="true"></span>
-            <span data-i18n="auth.eyebrow">Bitkub API v4 · Groq AI · พอร์ตจำลอง ฿100,000</span>
+            <span data-i18n="auth.eyebrow">ใช้งานฟรีหลังสมัคร · พอร์ตจำลอง ฿100,000</span>
         </div>
 
         <h1 class="landing-headline">
-            <span data-i18n="auth.hero_title_1">บอทเทรด Bitkub </span>
-            <span class="accent-gradient" data-i18n="auth.hero_title_accent">ที่เรียบง่ายและมีวินัย</span>
+            <span data-i18n="auth.hero_title_1">บอทเทรด Bitkub</span><br>
+            <span class="accent-gradient" data-i18n="auth.hero_title_accent">ที่เรียบและมีวินัย</span>
         </h1>
 
         <p class="landing-subtitle" data-i18n="auth.hero_sub">
-            จัดการพอร์ตคริปโต 24 ชม. ด้วย Groq AI, Smart DCA, Grid และ Rebalance พร้อมพอร์ตจำลอง ฿100,000 ให้ทดสอบฟรี
+            จัดการพอร์ต 24 ชม. ด้วย Groq AI, Smart DCA, Grid และ Rebalance พร้อมพอร์ตจำลองให้ทดสอบก่อนใช้เงินจริง
         </p>
 
-        <!-- Clean Interactive-Style Portfolio & AI Bot Visual Preview Card -->
-        <div class="landing-preview-card">
+        <div class="auth-feature-row" aria-label="จุดเด่นของระบบ">
+            <div class="auth-feature-chip">
+                <i class="fas fa-robot" aria-hidden="true"></i>
+                <span>Groq AI</span>
+            </div>
+            <div class="auth-feature-chip">
+                <i class="fas fa-chart-line" aria-hidden="true"></i>
+                <span>9 กลยุทธ์</span>
+            </div>
+            <div class="auth-feature-chip">
+                <i class="fas fa-shield-halved" aria-hidden="true"></i>
+                <span>เข้ารหัส API</span>
+            </div>
+        </div>
+
+        <div class="landing-preview-card auth-preview-desktop">
             <div class="landing-preview-header">
                 <div class="min-w-0">
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <span style="font-size:0.74rem;font-weight:600;color:var(--ios-text-secondary);letter-spacing:0.02em;">พอร์ตจำลอง · SIMULATION</span>
+                        <span class="auth-kicker">พอร์ตจำลอง · SIMULATION</span>
                         <span class="ios-pill" style="font-size:0.64rem;padding:0.1rem 0.48rem;" data-i18n="auth.preview_disclaimer">ตัวอย่างพอร์ตจำลอง</span>
                     </div>
                     <div class="landing-preview-balance mt-1">฿114,820.50</div>
                 </div>
                 <div class="d-flex flex-column align-items-end gap-1 flex-shrink-0">
                     <span class="ios-pill ios-pill-success tabular-nums" style="font-size:0.72rem;padding:0.2rem 0.6rem;">+14.82% (30d)</span>
-                    <span style="font-size:0.7rem;color:var(--ios-text-tertiary);">3 บอทกำลังทำงาน</span>
+                    <span class="auth-kicker">3 บอทกำลังทำงาน</span>
                 </div>
             </div>
 
-            <!-- Crisp SVG Mini Sparkline -->
             <div class="landing-sparkline-wrap" aria-hidden="true">
                 <svg viewBox="0 0 360 66" width="100%" height="100%" preserveAspectRatio="none">
                     <defs>
                         <linearGradient id="loginSparkFill" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stop-color="var(--ios-blue)" stop-opacity="0.22"></stop>
+                            <stop offset="0%" stop-color="var(--ios-blue)" stop-opacity="0.18"></stop>
                             <stop offset="100%" stop-color="var(--ios-blue)" stop-opacity="0.0"></stop>
                         </linearGradient>
                     </defs>
@@ -53,134 +114,52 @@
                 </svg>
             </div>
 
-            <!-- Active Bot Rows -->
             <div class="landing-bot-rows">
                 <div class="landing-bot-row">
                     <div class="d-flex align-items-center gap-2 min-w-0">
                         <span class="landing-bot-dot" aria-hidden="true"></span>
                         <span class="fw-semibold text-truncate">BTC/THB</span>
-                        <span class="ios-pill ios-pill-primary" style="font-size:0.66rem;padding:0.12rem 0.48rem;">Groq AI</span>
+                        <span class="ios-pill" style="font-size:0.66rem;padding:0.12rem 0.48rem;">Groq AI</span>
                     </div>
-                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                        <span class="ios-badge-medium" style="font-size:0.64rem;padding:0.14rem 0.45rem;">กลาง</span>
-                        <span class="pnl-positive tabular-nums">+6.4%</span>
-                    </div>
+                    <span class="pnl-positive tabular-nums">+6.4%</span>
                 </div>
-
                 <div class="landing-bot-row">
                     <div class="d-flex align-items-center gap-2 min-w-0">
                         <span class="landing-bot-dot" aria-hidden="true"></span>
                         <span class="fw-semibold text-truncate">ETH/THB</span>
                         <span class="ios-pill" style="font-size:0.66rem;padding:0.12rem 0.48rem;">Smart DCA</span>
                     </div>
-                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                        <span class="ios-badge-low" style="font-size:0.64rem;padding:0.14rem 0.45rem;">ต่ำ</span>
-                        <span class="pnl-positive tabular-nums">+4.9%</span>
-                    </div>
+                    <span class="pnl-positive tabular-nums">+4.9%</span>
                 </div>
-
                 <div class="landing-bot-row">
                     <div class="d-flex align-items-center gap-2 min-w-0">
                         <span class="landing-bot-dot" aria-hidden="true"></span>
                         <span class="fw-semibold text-truncate">Multi-Coin</span>
                         <span class="ios-pill" style="font-size:0.66rem;padding:0.12rem 0.48rem;">Rebalance</span>
                     </div>
-                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                        <span class="ios-badge-low" style="font-size:0.64rem;padding:0.14rem 0.45rem;">ต่ำ</span>
-                        <span class="pnl-positive tabular-nums">+3.5%</span>
-                    </div>
+                    <span class="pnl-positive tabular-nums">+3.5%</span>
                 </div>
             </div>
         </div>
 
-        <!-- Concise 3-Tier Pricing Strip -->
         <div class="landing-tier-strip">
-            <div class="d-flex flex-wrap align-items-center gap-2" style="font-size:0.8rem;font-weight:600;color:var(--ios-text);">
-                <span class="ios-pill ios-pill-success" data-i18n="auth.pricing_trial">ทดลองฟรี 2 เดือน</span>
-                <span style="color:var(--ios-text-tertiary);">&middot;</span>
-                <span class="tabular-nums" data-i18n="auth.pricing_pro">฿500/เดือน</span>
-                <span style="color:var(--ios-text-tertiary);">&middot;</span>
-                <span class="tabular-nums" data-i18n="auth.pricing_life">฿5,000 ซื้อขาด</span>
+            <div class="auth-free-copy">
+                <strong>ฟรีสำหรับสมาชิก</strong>
+                <span>สมัครครั้งเดียว ใช้ได้ทุกฟีเจอร์ ไม่มีแพ็กเกจรายเดือน</span>
             </div>
-            <div class="d-flex align-items-center gap-2">
-                <a href="/pricing" class="fw-semibold text-decoration-none" style="font-size:0.8rem;color:var(--ios-blue);" data-i18n="auth.view_pricing">แพ็กเกจ</a>
-                <span style="color:var(--ios-text-tertiary);">&middot;</span>
-                <a href="/contact" class="fw-semibold text-decoration-none" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.contact_us">ติดต่อ</a>
+            <div class="auth-story-links">
+                <a href="/community">ชุมชน</a>
+                <a href="/contact" data-i18n="auth.contact_us">ติดต่อ</a>
             </div>
         </div>
 
-        <!-- Restrained Google Play Android App Download Strip (auto-hidden inside native app) -->
-        <a href="/download"
-           data-hide-in-native-app
-           class="d-flex align-items-center justify-content-between gap-2 mt-2 px-3 py-2 rounded-3 text-decoration-none"
-           style="background: var(--ios-surface-2, rgba(120,120,128,0.06)); border: 1px solid var(--ios-separator); color: var(--ios-text);">
-            <div class="d-flex align-items-center gap-2 min-w-0">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="color: var(--ios-blue); flex-shrink: 0;" aria-hidden="true">
-                    <path d="M3.609 1.814L13.792 12 3.61 22.186a.996.996 0 0 1-.61-.92V2.734a1 1 0 0 1 .609-.92zm10.89 10.893l2.302 2.302-10.937 6.333 8.635-8.635zm3.199-3.198l2.807 1.626a1 1 0 0 1 0 1.73l-2.808 1.626L15.206 12l2.492-2.491zM5.864 2.658L16.8 8.99l-2.302 2.302-8.634-8.634z"/>
-                </svg>
-                <div class="min-w-0">
-                    <div class="fw-semibold text-truncate" style="font-size: 0.8rem;">ดาวน์โหลดแอป Android บน Google Play</div>
-                    <div class="text-secondary text-truncate" style="font-size: 0.7rem;">รองรับ Android 7.0+ · โหมดจำลอง ฿100,000 ฟรี</div>
-                </div>
+        <a href="/download" data-hide-in-native-app class="auth-download-strip">
+            <div class="min-w-0">
+                <div class="fw-semibold text-truncate">แอป Android บน Google Play</div>
+                <div class="text-secondary text-truncate">รองรับ Android 7.0+ · โหมดจำลองฟรี</div>
             </div>
-            <span class="ios-pill ios-pill-primary flex-shrink-0" style="font-size: 0.7rem; padding: 0.16rem 0.55rem;">ดาวน์โหลด &rarr;</span>
+            <span class="ios-pill flex-shrink-0">ดาวน์โหลด</span>
         </a>
-    </section>
-
-    <!-- Right / Top Clean Login Card (Immediately reachable on 344px Fold 7) -->
-    <section class="order-1 order-lg-2">
-        <div class="auth-glass-card">
-            <div class="text-center mb-4">
-                <div class="d-inline-flex mb-2">
-                    {{ brand_logo(48, 'login') }}
-                </div>
-                <h2 class="fw-semibold mb-1" style="font-size:1.35rem;letter-spacing:-0.025em;" data-i18n="auth.login_title">เข้าสู่ระบบ</h2>
-                <p class="mb-0" style="font-size:0.83rem;color:var(--ios-text-secondary);" data-i18n="auth.login_sub">จัดการพอร์ตและบอทเทรด Bitkub ของคุณ</p>
-            </div>
-
-            <form method="POST" action="{{ url_for('auth.login') }}" autocomplete="on">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-                <div class="mb-3">
-                    <label for="username" class="form-label fw-semibold" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.username">ชื่อผู้ใช้</label>
-                    <div class="ios-input-group">
-                        <span class="ios-input-icon" aria-hidden="true">
-                            <i class="fas fa-user"></i>
-                        </span>
-                        <input type="text" class="ios-input" id="username" name="username" data-i18n-placeholder="auth.username_ph" placeholder="กรอกชื่อผู้ใช้ของคุณ" autocomplete="username" required>
-                    </div>
-                </div>
-
-                <div class="mb-4">
-                    <div class="d-flex align-items-center justify-content-between mb-1">
-                        <label for="password" class="form-label fw-semibold mb-0" style="font-size:0.8rem;color:var(--ios-text-secondary);" data-i18n="auth.password">รหัสผ่าน</label>
-                        <a href="/forgot-password" class="text-decoration-none fw-medium" style="font-size:0.76rem;color:var(--ios-blue);" data-i18n="auth.forgot_password">ลืมรหัสผ่าน?</a>
-                    </div>
-                    <div class="ios-input-group">
-                        <span class="ios-input-icon" aria-hidden="true">
-                            <i class="fas fa-lock"></i>
-                        </span>
-                        <input type="password" class="ios-input" id="password" name="password" data-i18n-placeholder="auth.password_ph" placeholder="กรอกรหัสผ่านของคุณ" autocomplete="current-password" style="padding-right:2.75rem;" required>
-                        <button type="button" class="ios-password-toggle" data-toggle-password="password" aria-label="Show password">
-                            <i class="fas fa-eye"></i>
-                        </button>
-                    </div>
-                </div>
-
-                <button type="submit" class="ios-btn-primary w-100 py-2 fw-semibold">
-                    <span data-i18n="auth.btn_login">เข้าสู่ระบบ</span>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                        <line x1="5" y1="12" x2="19" y2="12"></line>
-                        <polyline points="12 5 19 12 12 19"></polyline>
-                    </svg>
-                </button>
-            </form>
-
-            <div class="text-center mt-4 pt-3 border-top" style="border-color:var(--ios-separator) !important;">
-                <span style="font-size:0.84rem;color:var(--ios-text-secondary);" data-i18n="auth.no_account">ยังไม่มีบัญชีใช่ไหม?</span>
-                <a href="{{ url_for('auth.register') }}" class="fw-semibold text-decoration-none ms-1" style="color:var(--ios-blue);" data-i18n="auth.create_account">สมัครฟรี 2 เดือน</a>
-            </div>
-        </div>
     </section>
 </div>
 {% endblock %}

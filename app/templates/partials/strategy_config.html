@@ -13,7 +13,7 @@
                 <span class="text-secondary" style="font-size: 0.72rem;">±{{ s.rebalance_threshold or 5 }}%</span>
             </div>
             <div class="d-flex flex-wrap gap-1">
-                {% set b_colors = ['#007AFF', '#34C759', '#FF9500', '#AF52DE', '#FF2D55', '#5AC8FA'] %}
+                {% set b_colors = ['#1F5FA8', '#34C759', '#FF9500', '#AF52DE', '#FF2D55', '#5AC8FA'] %}
                 {% for leg in basket %}
                 <span class="ios-pill bg-body-secondary tabular-nums" style="font-size: 0.7rem;">
                     <span style="width:7px;height:7px;border-radius:50%;background:{{ b_colors[loop.index0 % b_colors|length] }};display:inline-block;margin-right:4px;"></span>
@@ -59,7 +59,7 @@
         <div><i class="fas fa-brain me-1 text-primary"></i>ขนาดไม้: <strong>฿{{ "{:,.0f}".format(s.dca_amount or 0) }}</strong> • ความมั่นใจ ≥ <strong>{{ "{:,.0f}".format(s.ai_confidence_min or 70) }}%</strong></div>
         <div class="text-secondary" style="font-size: 0.72rem;">Model: {{ s.ai_model or 'openai/gpt-oss-120b' }}</div>
         {% if s.last_ai_reason %}
-        <div class="text-primary mt-1" style="font-size: 0.72rem; line-height: 1.35;">🤖 {{ s.last_ai_reason[:140] }}{{ '…' if s.last_ai_reason|length > 140 else '' }}</div>
+        <div class="text-primary mt-1 bot-ai-reason">🤖 {{ s.last_ai_reason[:140] }}{{ '…' if s.last_ai_reason|length > 140 else '' }}</div>
         {% endif %}
 
     {% elif s.strategy_type == 'CDC_ACTION_ZONE' %}

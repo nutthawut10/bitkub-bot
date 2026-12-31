@@ -116,13 +116,17 @@
         background: var(--ios-glass-bg-subtle);
         color: var(--ios-text);
         border-radius: 999px;
-        padding: 0.24rem 0.7rem;
+        min-height: 32px;
+        padding: 0.28rem 0.72rem;
         font-size: 0.74rem;
         font-weight: 600;
         cursor: pointer;
         transition: all 0.16s ease;
         white-space: nowrap;
         flex-shrink: 0;
+    }
+    @media (max-width: 575.98px) {
+        .follow-mini-btn { min-height: 36px; padding: 0.34rem 0.78rem; }
     }
     .follow-mini-btn:hover { border-color: var(--ios-blue); color: var(--ios-blue); }
     .follow-mini-btn.following {
@@ -243,7 +247,7 @@
     <!-- Top Compact Header -->
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <div class="min-w-0">
-            <h4 class="fw-bold mb-0 ls-tight" style="font-size: clamp(1.15rem, 2.5vw, 1.45rem);" data-i18n="community.title">ชุมชนนักเทรด</h4>
+            <h4 class="fw-bold mb-0 ls-tight page-hero-desktop-only" style="font-size: clamp(1.15rem, 2.5vw, 1.45rem);" data-i18n="community.title">ชุมชนนักเทรด</h4>
             <p class="text-secondary mb-0" style="font-size: 0.82rem;" data-i18n="community.subtitle">แชร์ไอเดีย มุมมองตลาด และกลยุทธ์บอทแบบเรียลไทม์</p>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2">
@@ -346,7 +350,7 @@
                        name="q"
                        value="{{ search_q }}"
                        class="social-comment-input"
-                       placeholder="ค้นหาโพสต์, เหรียญ (BTC_THB), กลยุทธ์ หรือ @username..."
+                       placeholder="ค้นหาโพสต์ เหรียญ หรือชื่อผู้ใช้"
                        aria-label="ค้นหาโพสต์ในชุมชน">
                 <button type="submit" class="ios-btn-secondary ios-btn-sm px-3" style="border-radius: 999px;" aria-label="ค้นหา">
                     <i class="fas fa-search"></i>
@@ -437,11 +441,6 @@
                                            style="font-size: 0.92rem; max-width: min(100%, 280px);">
                                             {{ post.author.public_name }}
                                         </a>
-                                        {% set plan_lower = (post.author.plan or 'TRIAL')|lower %}
-                                        <span class="plan-micro-badge plan-micro-{{ plan_lower }}">
-                                            {% if post.author.plan == 'LIFETIME' %}<i class="fas fa-crown"></i>{% elif post.author.plan == 'PRO' %}<i class="fas fa-bolt"></i>{% endif %}
-                                            {{ post.author.plan }}
-                                        </span>
                                         {% if post.author.trading_style %}
                                         <span class="badge rounded-pill text-bg-secondary bg-opacity-10 text-secondary fw-medium" style="font-size: 0.66rem;">
                                             {{ post.author.trading_style }}
@@ -669,8 +668,19 @@
                 {% else %}
                     <div id="social-empty-state" class="social-post-card text-center py-5">
                         <div class="mb-2" style="font-size: 2rem;">💬</div>
+                        {% if active_filter == 'bookmarks' %}
+                        <h6 class="fw-bold mb-1">ยังไม่มีโพสต์ที่บันทึกไว้</h6>
+                        <p class="text-secondary small mb-0">กดไอคอนบุ๊กมาร์กที่โพสต์ เพื่อเก็บไว้อ่านทีหลัง</p>
+                        {% elif active_filter == 'following' %}
+                        <h6 class="fw-bold mb-1">ยังไม่มีโพสต์จากคนที่คุณติดตาม</h6>
+                        <p class="text-secondary small mb-0">ติดตามนักเทรดจากรายชื่อด้านข้าง หรือดูฟีดทั้งหมดก่อน</p>
+                        {% elif search_q %}
+                        <h6 class="fw-bold mb-1">ไม่พบโพสต์ที่ตรงกับคำค้น</h6>
+                        <p class="text-secondary small mb-0">ลองค้นด้วยชื่อเหรียญ กลยุทธ์ หรือชื่อสมาชิกอื่น</p>
+                        {% else %}
                         <h6 class="fw-bold mb-1">ยังไม่มีโพสต์ในหมวดนี้</h6>
                         <p class="text-secondary small mb-0">เป็นคนแรกที่แชร์ไอเดียเทรดหรือมุมมองตลาดกับชุมชนได้เลย</p>
+                        {% endif %}
                     </div>
                 {% endif %}
             </div>
@@ -862,10 +872,7 @@
     }
 
     function renderPlanBadge(plan) {
-        const p = (plan || 'TRIAL').toUpperCase();
-        const cls = 'plan-micro-' + p.toLowerCase();
-        const icon = p === 'LIFETIME' ? '<i class="fas fa-crown"></i>' : (p === 'PRO' ? '<i class="fas fa-bolt"></i>' : '');
-        return `<span class="plan-micro-badge ${cls}">${icon} ${escapeHtml(p)}</span>`;
+        return '';
     }
 
     function renderSentimentPill(sentiment) {
@@ -882,7 +889,7 @@
             : '';
         return `
             <div class="d-flex align-items-start gap-2 js-comment-item" data-comment-id="${c.id}">
-                <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-xs" style="background:${escapeHtml(a.avatar_color || '#007AFF')};">${escapeHtml(a.avatar_initials || 'U')}</a>
+                <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-xs" style="background:${escapeHtml(a.avatar_color || '#1F5FA8')};">${escapeHtml(a.avatar_initials || 'U')}</a>
                 <div class="comment-bubble flex-grow-1">
                     <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
                         <div class="d-flex flex-wrap align-items-center gap-1 min-w-0">
@@ -932,7 +939,7 @@
             : '';
         const commentsHtml = (post.comments || []).map((c) => renderCommentHtml(c, post.id)).join('');
         const commentFormHtml = (!IS_GUEST && CURRENT_PROFILE)
-            ? `<form class="d-flex align-items-center gap-2 js-comment-form" data-post-id="${post.id}"><span class="fb-avatar-xs" style="background:${escapeHtml(CURRENT_PROFILE.avatar_color || '#007AFF')};">${escapeHtml(CURRENT_PROFILE.avatar_initials || 'U')}</span><input type="text" class="social-comment-input" maxlength="500" placeholder="เขียนความคิดเห็น..." autocomplete="off"><button type="submit" class="ios-btn-primary ios-btn-sm px-3" style="border-radius:999px;">ส่ง</button></form>`
+            ? `<form class="d-flex align-items-center gap-2 js-comment-form" data-post-id="${post.id}"><span class="fb-avatar-xs" style="background:${escapeHtml(CURRENT_PROFILE.avatar_color || '#1F5FA8')};">${escapeHtml(CURRENT_PROFILE.avatar_initials || 'U')}</span><input type="text" class="social-comment-input" maxlength="500" placeholder="เขียนความคิดเห็น..." autocomplete="off"><button type="submit" class="ios-btn-primary ios-btn-sm px-3" style="border-radius:999px;">ส่ง</button></form>`
             : '';
         const reactPickerHtml = !IS_GUEST
             ? `<div class="reaction-picker-wrap"><div class="reaction-picker" role="menu" aria-label="เลือกความรู้สึก">${pickerBtns}</div><button type="button" class="reaction-pill js-react-main ${post.my_reaction ? 'active' : ''}" data-post-id="${post.id}" data-my-reaction="${escapeHtml(post.my_reaction || '')}"><span class="js-react-icon">${activeMeta ? activeMeta.emoji : '👍'}</span><span class="js-react-label">${activeMeta ? escapeHtml(activeMeta.label_th) : 'ถูกใจ'}</span></button><button type="button" class="reaction-pill js-picker-toggle px-2 ms-1" aria-label="เลือกอีโมจิ" title="เลือกความรู้สึกอื่น"><i class="far fa-face-smile"></i></button></div>`
@@ -948,7 +955,7 @@
             <article class="social-post-card" id="post-${post.id}" data-post-id="${post.id}" data-author-id="${a.id}">
                 <div class="social-post-header">
                     <div class="d-flex align-items-center gap-2 min-w-0">
-                        <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-sm" style="background:${escapeHtml(a.avatar_color || '#007AFF')};">${avatarInner}</a>
+                        <a href="${escapeHtml(a.profile_url)}" class="fb-avatar-sm" style="background:${escapeHtml(a.avatar_color || '#1F5FA8')};">${avatarInner}</a>
                         <div class="min-w-0">
                             <div class="d-flex flex-wrap align-items-center gap-1">
                                 <a href="${escapeHtml(a.profile_url)}" class="fw-bold text-body text-decoration-none text-truncate" style="font-size:0.92rem;max-width:min(100%, 280px);">${escapeHtml(a.public_name || a.username)}</a>
@@ -1015,7 +1022,11 @@
         el.innerHTML = linkifyText(el.textContent || '');
     });
 
-    const hiPost = document.querySelector('.social-post-card.highlight-post');
+    let hiPost = document.querySelector('.social-post-card.highlight-post');
+    if (!hiPost && /^#post-\d+$/.test(window.location.hash || '')) {
+        hiPost = document.getElementById(window.location.hash.slice(1));
+        if (hiPost) hiPost.classList.add('highlight-post');
+    }
     if (hiPost) {
         setTimeout(() => hiPost.scrollIntoView({ behavior: 'smooth', block: 'center' }), 180);
     }
@@ -1118,7 +1129,7 @@
                 const card = document.querySelector(`.social-post-card[data-post-id="${postId}"]`);
                 if (card && data.post) {
                     const bodyEl = card.querySelector('.js-post-content');
-                    if (bodyEl) bodyEl.textContent = data.post.content;
+                    if (bodyEl) bodyEl.innerHTML = linkifyText(data.post.content || '');
                     const ed = card.querySelector('.js-edited-badge');
                     if (ed) ed.classList.remove('d-none');
                 }

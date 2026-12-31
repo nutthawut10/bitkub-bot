@@ -278,46 +278,5 @@ def verify_payment_webhook_signature(raw_body: bytes, signature: str, webhook_se
 
 @bp.route('/api/payments/webhook', methods=['POST'])
 def payment_webhook():
-    """HMAC-SHA256 verified Auto-Payment webhook endpoint."""
-    raw_body = request.get_data() or b''
-    signature = (request.headers.get('X-Payment-Signature') or '').strip()
-    ts_header = request.headers.get('X-Webhook-Timestamp') or request.headers.get('X-Payment-Timestamp')
-    webhook_secret = get_platform_setting('payment_webhook_secret', '')
-
-    ok_sig, sig_err = verify_payment_webhook_signature(raw_body, signature, webhook_secret, timestamp_header=ts_header)
-    if not ok_sig:
-        return jsonify({'error': sig_err}), 401
-
-    try:
-        payload = json.loads(raw_body.decode('utf-8') or '{}')
-    except ValueError:
-        return jsonify({'error': 'Invalid JSON payload'}), 400
-
-    order_ref = (payload.get('order_ref') or '').strip()
-    event_status = (payload.get('status') or 'PAID').upper().strip()
-    slip_ref = (payload.get('slip_ref') or payload.get('transaction_id') or '').strip()
-
-    if not order_ref:
-        return jsonify({'error': 'order_ref is required'}), 400
-
-    order = PaymentOrder.query.filter_by(order_ref=order_ref).first()
-    if not order:
-        return jsonify({'error': 'Order not found'}), 404
-
-    if event_status in ('PAID', 'SUCCESS', 'COMPLETED'):
-        activate_order_payment(order, raw_payload=raw_body.decode('utf-8', errors='ignore'), slip_ref=slip_ref)
-        return jsonify({
-            'ok': True,
-            'order_ref': order.order_ref,
-            'status': order.status,
-            'plan': order.user.plan if order.user else order.plan_code,
-        }), 200
-
-    if event_status in ('FAILED', 'EXPIRED'):
-        if order.status != 'PAID':
-            order.status = event_status
-            order.raw_webhook = raw_body.decode('utf-8', errors='ignore')[:4000]
-            db.session.commit()
-        return jsonify({'ok': True, 'order_ref': order.order_ref, 'status': order.status}), 200
-
-    return jsonify({'error': f'Unsupported status: {event_status}'}), 400
+    """Payments are retired; the product is free after signup."""
+    return jsonify({'ok': False, 'error': 'Payments are disabled. Bitkub Bot is free for members.'}), 410

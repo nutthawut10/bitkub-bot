@@ -1,4 +1,3 @@
-from datetime import datetime, timedelta
 from functools import wraps
 
 from flask import Blueprint, render_template, request, redirect, url_for, flash, abort
@@ -50,6 +49,7 @@ def index():
     stats = {
         'total_users': len(users),
         'active_plans': sum(1 for u in users if getattr(u, 'has_active_plan', False)),
+        'suspended_users': sum(1 for u in users if not getattr(u, 'is_active_account', True)),
         'total_revenue_thb': sum(float(o.amount_thb or 0) for o in paid_orders),
         'active_bots': sum(1 for b in all_bots if b.is_active),
         'pending_payments': len(pending_orders),
@@ -62,15 +62,9 @@ def index():
         if len(raw_groq) > 10
         else ('••••••••' if raw_groq else '')
     )
-    raw_wh = get_platform_setting('payment_webhook_secret', '')
-    masked_wh = f"{raw_wh[:4]}••••{raw_wh[-4:]}" if len(raw_wh) > 8 else ('••••' if raw_wh else '')
-
     platform_cfg = {
         'has_groq_key': bool(raw_groq),
         'masked_groq_key': masked_groq,
-        'promptpay_id': get_platform_setting('promptpay_id', '0812345678'),
-        'has_webhook_secret': bool(raw_wh),
-        'masked_webhook_secret': masked_wh,
         'system_announcement': get_platform_setting('system_announcement', ''),
     }
 
@@ -182,39 +176,8 @@ def resolve_report(report_id):
 @bp.route('/users/<int:user_id>/credits', methods=['POST'])
 @admin_required
 def adjust_user_credits(user_id):
-    user = User.query.get_or_404(user_id)
-    try:
-        amount = int(request.form.get('amount', 0))
-    except (ValueError, TypeError):
-        amount = 0
-    reason = (request.form.get('reason') or '').strip()[:200]
-    if amount == 0:
-        flash('กรุณาระบุจำนวนเครดิตที่ไม่เป็น 0 (เช่น 100 หรือ -50)', 'warning')
-        return redirect(url_for('admin.index'))
-    amount = max(-100000, min(100000, amount))
-
-    from app.entitlements import grant_credits
-    from app.models import log_audit_event
-    ok, bal_after = grant_credits(
-        user.id,
-        amount,
-        'ADMIN_ADJUST',
-        description=reason or f'Admin adjust by {current_user.username}',
-        ref_id=f'admin:{current_user.id}',
-    )
-    if ok:
-        try:
-            log_audit_event(
-                current_user.id,
-                'ADMIN_CREDIT_ADJUST',
-                f'target={user.username} delta={amount:+d} balance={bal_after} reason={reason}',
-                request.remote_addr or '',
-            )
-        except Exception:
-            pass
-        flash(f'ปรับเครดิตของ {user.username} ({amount:+d} Cr) สำเร็จ คงเหลือ {bal_after:,} Cr', 'success')
-    else:
-        flash('ไม่สามารถปรับเครดิตได้', 'danger')
+    User.query.get_or_404(user_id)
+    flash('ระบบเครดิตถูกยกเลิกแล้ว สมาชิกใช้งานได้ฟรีทุกฟีเจอร์', 'info')
     return redirect(url_for('admin.index'))
 
 
@@ -224,35 +187,9 @@ def update_user(user_id):
     user = User.query.get_or_404(user_id)
     action = (request.form.get('action') or '').strip()
 
-    if action == 'set_plan':
-        plan = (request.form.get('plan') or 'TRIAL').strip().upper()
-        if plan not in ('TRIAL', 'PRO_MONTHLY', 'LIFETIME', 'FREE'):
-            flash('Invalid plan code.', 'danger')
-            return redirect(url_for('admin.index'))
-        user.plan = plan
-        if plan == 'LIFETIME':
-            user.plan_expires_at = None
-        elif plan == 'PRO_MONTHLY':
-            user.plan_expires_at = datetime.utcnow() + timedelta(days=30)
-        elif plan == 'TRIAL':
-            user.plan_expires_at = datetime.utcnow() + timedelta(days=60)
-        else:
-            user.plan_expires_at = datetime.utcnow()
-        db.session.commit()
-        flash(f'อัปเดตแพ็กเกจของ {user.username} เป็น {plan} แล้ว', 'success')
-
-    elif action == 'extend_days':
-        try:
-            days = int(request.form.get('days', 30))
-        except (ValueError, TypeError):
-            days = 30
-        days = max(1, min(days, 3650))
-        base = user.plan_expires_at if (user.plan_expires_at and user.plan_expires_at > datetime.utcnow()) else datetime.utcnow()
-        user.plan_expires_at = base + timedelta(days=days)
-        if user.plan == 'FREE':
-            user.plan = 'PRO_MONTHLY'
-        db.session.commit()
-        flash(f'ต่ออายุให้ {user.username} เพิ่ม +{days} วันแล้ว', 'success')
+    if action in ('set_plan', 'extend_days'):
+        flash('ระบบนี้ใช้งานฟรีสำหรับสมาชิก ไม่มีแพ็กเกจหรือวันหมดอายุ', 'info')
+        return redirect(url_for('admin.index'))
 
     elif action == 'toggle_active':
         if user.id == current_user.id:
@@ -287,19 +224,8 @@ def update_user(user_id):
 @bp.route('/payments/<int:order_id>/<decision>', methods=['POST'])
 @admin_required
 def manage_payment(order_id, decision):
-    order = PaymentOrder.query.get_or_404(order_id)
-    if decision == 'approve':
-        try:
-            from app.payments import activate_order_payment
-            activate_order_payment(order, raw_payload=f'admin_approved_by:{current_user.username}')
-            flash(f'อนุมัติคำสั่งซื้อ {order.order_ref} และเปิดใช้งานแพ็กเกจแล้ว', 'success')
-        except Exception as e:
-            db.session.rollback()
-            flash(f'ไม่สามารถอนุมัติได้: {e}', 'danger')
-    elif decision == 'reject':
-        order.status = 'FAILED'
-        db.session.commit()
-        flash(f'ปฏิเสธคำสั่งซื้อ {order.order_ref} แล้ว', 'warning')
+    PaymentOrder.query.get_or_404(order_id)
+    flash('ระบบชำระเงินถูกยกเลิกแล้ว ประวัติเดิมดูได้อย่างเดียว', 'info')
     return redirect(url_for('admin.index'))
 
 
@@ -319,16 +245,10 @@ def update_message(msg_id, new_status):
 @admin_required
 def update_platform_settings():
     groq_key = (request.form.get('groq_api_key') or '').strip()
-    promptpay_id = (request.form.get('promptpay_id') or '').strip()
-    webhook_secret = (request.form.get('payment_webhook_secret') or '').strip()
     announcement = (request.form.get('system_announcement') or '').strip()
 
     if groq_key:
         set_platform_setting('groq_api_key', groq_key, is_secret=True)
-    if promptpay_id:
-        set_platform_setting('promptpay_id', promptpay_id, is_secret=False)
-    if webhook_secret:
-        set_platform_setting('payment_webhook_secret', webhook_secret, is_secret=True)
     set_platform_setting('system_announcement', announcement, is_secret=False)
 
     flash('บันทึกการตั้งค่าระบบ (Platform Settings) เรียบร้อยแล้ว', 'success')

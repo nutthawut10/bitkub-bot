@@ -85,7 +85,7 @@
       '      <!-- Header -->',
       '      <div class="bt-lab-header">',
       '        <div class="d-flex align-items-center gap-2 min-w-0">',
-      '          <div class="coin-badge flex-shrink-0" id="btCoinBadge" style="background: linear-gradient(135deg,#007AFF,#5856D6); width:38px; height:38px; font-size:0.75rem;">BTC</div>',
+      '          <div class="coin-badge flex-shrink-0" id="btCoinBadge" style="background: linear-gradient(135deg,#163A66,#1F5FA8); width:38px; height:38px; font-size:0.75rem;">BTC</div>',
       '          <div class="min-w-0">',
       '            <div class="d-flex align-items-center gap-2 flex-wrap">',
       '              <h5 class="modal-title fw-bold mb-0 text-truncate" id="btTitle" style="font-size:1.05rem;">Strategy Lab</h5>',
@@ -697,7 +697,7 @@
     var vals = rows.map(function (r) { return r.net_profit_pct; }).concat([data.buy_hold_pct]);
     var colors = rows.map(function (r) {
       return r.net_profit_pct >= 0 ? 'rgba(52, 199, 89, 0.82)' : 'rgba(255, 149, 0, 0.78)';
-    }).concat(['rgba(0, 122, 255, 0.75)']);
+    }).concat(['rgba(31, 95, 168, 0.78)']);
 
     var plugins = (typeof ChartDataLabels !== 'undefined') ? [ChartDataLabels] : [];
     compareChart = new Chart(document.getElementById('btCompareCanvas').getContext('2d'), {
@@ -800,7 +800,7 @@
           {
             label: 'Buy & Hold (THB)',
             data: bhData,
-            borderColor: '#007AFF',
+            borderColor: '#1F5FA8',
             borderDash: [5, 4],
             borderWidth: 1.8,
             fill: false,

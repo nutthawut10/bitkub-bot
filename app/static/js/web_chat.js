@@ -118,6 +118,7 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         const launcher = document.getElementById('webChatLauncher');
+        const launcherMob = document.getElementById('webChatLauncherMob');
         const panel = document.getElementById('webAgentChatPanel');
         const closeBtn = document.getElementById('webChatCloseBtn');
         const clearBtn = document.getElementById('webChatClearBtn');
@@ -154,6 +155,7 @@
             panel.classList.add('open');
             panel.setAttribute('aria-hidden', 'false');
             launcher.setAttribute('aria-expanded', 'true');
+            if (launcherMob) launcherMob.setAttribute('aria-expanded', 'true');
             loadHistory();
             setTimeout(() => { if (input) input.focus(); }, 120);
         }
@@ -162,12 +164,19 @@
             panel.classList.remove('open');
             panel.setAttribute('aria-hidden', 'true');
             launcher.setAttribute('aria-expanded', 'false');
+            if (launcherMob) launcherMob.setAttribute('aria-expanded', 'false');
         }
 
         launcher.addEventListener('click', function () {
             if (panel.classList.contains('open')) closePanel();
             else openPanel();
         });
+        if (launcherMob) {
+            launcherMob.addEventListener('click', function () {
+                if (panel.classList.contains('open')) closePanel();
+                else openPanel();
+            });
+        }
 
         if (closeBtn) closeBtn.addEventListener('click', closePanel);
 

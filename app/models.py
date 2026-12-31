@@ -120,12 +120,12 @@ class User(UserMixin, db.Model):
     # SaaS & Simulation Wallet fields
     is_admin = db.Column(db.Boolean, default=False)
     is_active_account = db.Column(db.Boolean, default=True)
-    plan = db.Column(db.String(20), default='TRIAL')  # TRIAL, PRO_MONTHLY, LIFETIME, FREE
+    plan = db.Column(db.String(20), default='MEMBER')  # MEMBER (legacy: TRIAL, PRO_MONTHLY, LIFETIME, FREE)
     plan_expires_at = db.Column(db.DateTime, nullable=True)
     paper_thb = db.Column(db.Float, default=100000.0)
     paper_holdings_json = db.Column(db.Text, default='{}')
     paper_state_json = db.Column(db.Text, default='{}')
-    webhook_token = db.Column(db.String(64), default='')
+    webhook_token = db.Column(db.String(64), default=lambda: 'tv_' + secrets.token_hex(16), unique=True, index=True)
     _notify_telegram_token = db.Column('notify_telegram_token', db.String(512), default='')
     notify_telegram_chat_id = db.Column(db.String(64), default='')
     _notify_discord_webhook = db.Column('notify_discord_webhook', db.String(512), default='')
@@ -141,7 +141,7 @@ class User(UserMixin, db.Model):
     # Member Profile & Social Community fields
     display_name = db.Column(db.String(80), default='')
     bio = db.Column(db.String(280), default='')
-    avatar_color = db.Column(db.String(24), default='#007AFF')
+    avatar_color = db.Column(db.String(24), default='#1F5FA8')
     avatar_url = db.Column(db.String(255), default='')
     cover_theme = db.Column(db.String(32), default='ocean')
     cover_url = db.Column(db.String(255), default='')
@@ -163,8 +163,8 @@ class User(UserMixin, db.Model):
     email_otp_sent_at = db.Column(db.DateTime, nullable=True)
     terms_accepted_at = db.Column(db.DateTime, nullable=True)
 
-    # Credit System & Monthly Quota fields
-    credit_balance = db.Column(db.Integer, default=100, nullable=False)
+    # Legacy credit columns retained for schema compatibility; product is free.
+    credit_balance = db.Column(db.Integer, default=0, nullable=False)
     monthly_credit_grant_at = db.Column(db.DateTime, nullable=True)
 
     @property
@@ -188,25 +188,12 @@ class User(UserMixin, db.Model):
 
     @property
     def has_active_plan(self) -> bool:
-        if self.is_admin:
-            return True
-        if (self.plan or '').upper() == 'LIFETIME':
-            return True
-        if self.plan_expires_at is not None and self.plan_expires_at > datetime.utcnow():
-            return True
-        return False
+        """Registered active accounts have full free access."""
+        return bool(True if self.is_active_account is None else self.is_active_account)
 
     @property
     def plan_days_left(self) -> int:
-        if self.is_admin or (self.plan or '').upper() == 'LIFETIME':
-            return 9999
-        if self.plan_expires_at is None:
-            return 0
-        delta = self.plan_expires_at - datetime.utcnow()
-        seconds = delta.total_seconds()
-        if seconds <= 0:
-            return 0
-        return max(1, int((seconds + 86399) // 86400))
+        return 0
 
     @property
     def bitkub_api_key(self):
@@ -420,7 +407,7 @@ class WalletAccount(db.Model):
     wallet_type = db.Column(db.String(20), nullable=False, default='CUSTOM')  # MAIN | TRADING | SAVINGS | RESERVE | CUSTOM | BOT_VAULT
     balance_thb = db.Column(db.Float, default=0.0)
     is_locked = db.Column(db.Boolean, default=False)  # When True, bots cannot spend from this wallet
-    color = db.Column(db.String(24), default='#007AFF')
+    color = db.Column(db.String(24), default='#1F5FA8')
     icon = db.Column(db.String(40), default='fa-wallet')
     description = db.Column(db.String(200), default='')
     # Per-Bot Dedicated Vault & Institutional Net-Fee Cost-Basis Accounting

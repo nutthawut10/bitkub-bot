@@ -8,7 +8,7 @@
     <section class="ios-card p-3 p-md-4 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
             <div>
-                <h4 class="fw-bold mb-1" style="letter-spacing: -0.02em;" data-i18n="octobot.title">OctoBot Hub • ศูนย์ควบคุมสัญญาณ &amp; โปรไฟล์อัตโนมัติ</h4>
+                <h4 class="octobot-title fw-bold mb-1 page-hero-desktop-only" style="letter-spacing: -0.02em;" data-i18n="octobot.title">OctoBot Hub</h4>
                 <small class="text-secondary" data-i18n="octobot.subtitle">TradingView Webhook • Evaluator Matrix (RSI/EMA/MACD/BB) • โปรไฟล์สำเร็จรูป 1 คลิก • แจ้งเตือน Telegram/Discord</small>
             </div>
             <div class="d-flex gap-2 flex-wrap">
@@ -78,7 +78,7 @@
             <label for="lineWebhookUrl" class="form-label small fw-semibold text-secondary mb-1">
                 LINE Webhook URL (นำไปวางใน LINE Developers Console &rarr; Messaging API)
             </label>
-            <div class="input-group">
+            <div class="input-group copy-url-group">
                 <input type="text"
                        id="lineWebhookUrl"
                        class="form-control ios-input small"
@@ -210,14 +210,14 @@
             <table class="table table-hover align-middle mb-0 ios-table table-sticky">
                 <thead>
                     <tr class="small text-secondary">
-                        <th>เหรียญ</th>
-                        <th class="text-end">ราคาสด</th>
+                        <th class="text-nowrap">เหรียญ</th>
+                        <th class="text-end text-nowrap">ราคา</th>
                         <th class="text-center d-none d-sm-table-cell">RSI(14)</th>
                         <th class="text-center d-none d-md-table-cell">EMA Trend</th>
                         <th class="text-center d-none d-md-table-cell">MACD</th>
                         <th class="text-center d-none d-lg-table-cell">Bollinger</th>
-                        <th class="text-center">คะแนนรวม</th>
-                        <th class="text-end">สัญญาณ Matrix</th>
+                        <th class="text-center text-nowrap">คะแนน</th>
+                        <th class="text-end text-nowrap">สัญญาณ</th>
                     </tr>
                 </thead>
                 <tbody id="matrixBody">
@@ -289,7 +289,7 @@
 
                 <div class="mb-3">
                     <label class="form-label small fw-semibold text-secondary mb-1">Webhook URL ส่วนตัวของคุณ (นำไปวางใน TradingView Alert)</label>
-                    <div class="input-group">
+                    <div class="input-group copy-url-group">
                         <input type="text" id="tvWebhookUrl" class="form-control ios-input small" value="{{ webhook_url }}" readonly>
                         <button type="button" class="ios-btn-primary px-3" onclick="copyWebhookUrl()"><i class="fas fa-copy me-1"></i>คัดลอก</button>
                     </div>

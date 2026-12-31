@@ -52,8 +52,8 @@ def _try_mysql_distributed_lock(app, lock_name='bitkub_bot_scheduler'):
         res = db.session.execute(text('SELECT GET_LOCK(:name, 0)'), {'name': lock_name}).scalar()
         return (int(res or 0) == 1), True
     except Exception as exc:
-        logger.warning('MySQL GET_LOCK check skipped: %s', exc)
-        return True, False
+        logger.warning('MySQL GET_LOCK failed; skipping cycle to avoid duplicate trading: %s', exc)
+        return False, True
 
 
 def _release_mysql_distributed_lock(lock_name='bitkub_bot_scheduler'):

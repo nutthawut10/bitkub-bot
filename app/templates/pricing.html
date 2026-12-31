@@ -1,422 +1,50 @@
 {% extends "base.html" %}
-{% block title %}แพ็กเกจและราคา — Bitkub Bot{% endblock %}
-{% block page_title %}<span data-i18n="pricing.title">แพ็กเกจและราคา</span>{% endblock %}
-{% block meta_description %}แพ็กเกจ Bitkub Bot ทดลองใช้ฟรี 2 เดือน (60 วัน), Pro รายเดือน ฿500 และ Lifetime ซื้อขาดตลอดชีพ ฿5,000 รองรับ Groq AI และ PromptPay Auto-Payment{% endblock %}
+{% block title %}ใช้งานฟรี — Bitkub Bot{% endblock %}
+{% block page_title %}<span>ใช้งานฟรี</span>{% endblock %}
+{% block meta_description %}Bitkub Bot ใช้งานฟรีหลังสมัครสมาชิก ได้ทุกฟีเจอร์ ทั้งบอทอัตโนมัติ SmartTrade พอร์ตจำลอง และ Groq AI โดยไม่มีแพ็กเกจรายเดือน{% endblock %}
 
 {% block content %}
-<div class="pricing-shell mx-auto" style="max-width: 1040px;">
-
-    <!-- Header -->
-    <div class="text-center mb-4">
-        <div class="small fw-semibold text-secondary text-uppercase mb-1" style="letter-spacing: 0.06em; font-size: 0.72rem;" data-i18n="pricing.badge">คุ้มค่าที่สุดสำหรับนักเทรด Bitkub</div>
-        <h2 class="fw-bold mb-2" style="letter-spacing: -0.02em;" data-i18n="pricing.title">เลือกแพ็กเกจที่ใช่สำหรับคุณ</h2>
-        <p class="text-secondary small mx-auto mb-0" style="max-width: 560px;" data-i18n="pricing.subtitle">
-            เริ่มต้นทดลองใช้ฟรี 2 เดือน พร้อมพอร์ตจำลอง ฿100,000 อัปเกรดอัตโนมัติผ่าน PromptPay QR
+<div class="pricing-shell mx-auto" style="max-width: 760px;">
+    <div class="ios-card ios-glass p-4 p-md-5 text-center">
+        <div class="ios-pill ios-badge-low fw-semibold mb-3">ฟรีสำหรับสมาชิก</div>
+        <h2 class="fw-bold mb-2" style="letter-spacing:-0.03em;">สมัครครั้งเดียว ใช้ได้ทุกฟีเจอร์</h2>
+        <p class="text-secondary mb-4 mx-auto" style="max-width: 520px;">
+            ไม่มีแพ็กเกจรายเดือน ไม่มีระบบเครดิต และไม่มีการชำระเงิน หลังสมัครสมาชิกแล้วใช้บอท พอร์ตจำลอง SmartTrade และผู้ช่วย AI ได้ทันที
         </p>
-
+        <div class="row g-2 text-start mb-4">
+            <div class="col-12 col-sm-6">
+                <div class="p-3 rounded-4 h-100" style="background: var(--ios-glass-bg-subtle); border: 1px solid var(--ios-separator);">
+                    <div class="fw-semibold mb-1">บอทและกลยุทธ์</div>
+                    <div class="small text-secondary">สร้าง เปิด ปิด และทดสอบบอทได้จากหน้าจัดการบอท</div>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6">
+                <div class="p-3 rounded-4 h-100" style="background: var(--ios-glass-bg-subtle); border: 1px solid var(--ios-separator);">
+                    <div class="fw-semibold mb-1">พอร์ตจำลอง ฿100,000</div>
+                    <div class="small text-secondary">ทดลองเทรดด้วยราคาจริงจาก Bitkub ก่อนใช้เงินจริง</div>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6">
+                <div class="p-3 rounded-4 h-100" style="background: var(--ios-glass-bg-subtle); border: 1px solid var(--ios-separator);">
+                    <div class="fw-semibold mb-1">SmartTrade และ AI</div>
+                    <div class="small text-secondary">ตั้งจุดเข้า TP/SL และให้ Groq AI ช่วยวิเคราะห์ตลาด</div>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6">
+                <div class="p-3 rounded-4 h-100" style="background: var(--ios-glass-bg-subtle); border: 1px solid var(--ios-separator);">
+                    <div class="fw-semibold mb-1">ชุมชนนักเทรด</div>
+                    <div class="small text-secondary">แชร์ไอเดีย ติดตามสมาชิก และพูดคุยกลยุทธ์ได้ฟรี</div>
+                </div>
+            </div>
+        </div>
         {% if current_user.is_authenticated %}
-        <div class="mt-3 d-inline-flex flex-wrap align-items-center justify-content-center gap-2 ios-card px-3 py-2">
-            <span class="small text-secondary" data-i18n="pricing.current_plan">แพ็กเกจปัจจุบัน:</span>
-            <span class="ios-pill ios-badge-low fw-bold">{{ current_user.plan or 'TRIAL' }}</span>
-            {% if current_user.plan == 'LIFETIME' %}
-            <span class="small text-success fw-semibold">ตลอดชีพ</span>
-            {% elif current_user.plan_expires_at %}
-            <span class="small text-secondary tabular-nums">เหลือ {{ current_user.plan_days_left }} วัน</span>
-            {% endif %}
-            <span class="text-secondary opacity-50">|</span>
-            <a href="{{ url_for('main.credits_page') }}" class="small text-primary text-decoration-none fw-semibold tabular-nums">
-                <i class="fas fa-coins me-1"></i>{{ "{:,}".format(user_credit_balance or 0) }} Cr · เติมเครดิต
-            </a>
+        <a href="{{ url_for('main.dashboard') }}" class="ios-btn-primary px-4 py-2 fw-semibold text-decoration-none">ไปที่แดชบอร์ด</a>
+        {% else %}
+        <div class="d-flex flex-wrap justify-content-center gap-2">
+            <a href="{{ url_for('auth.register') }}" class="ios-btn-primary px-4 py-2 fw-semibold text-decoration-none">สมัครฟรี</a>
+            <a href="{{ url_for('auth.login') }}" class="ios-btn-secondary px-4 py-2 fw-semibold text-decoration-none">เข้าสู่ระบบ</a>
         </div>
         {% endif %}
     </div>
-
-    <!-- 3-Tier Pricing Grid -->
-    <section class="pricing-grid mb-5">
-        <!-- Tier 1: Free 2-Month Trial -->
-        <div class="ios-card pricing-card p-3 p-md-4 d-flex flex-column justify-content-between">
-            <div>
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="ios-pill ios-badge-low" data-i18n="pricing.trial_badge">ผู้ใช้ใหม่ทุกคน</span>
-                    <i class="fas fa-gift text-secondary fs-6"></i>
-                </div>
-                <h5 class="fw-bold mb-1" data-i18n="pricing.trial_title">ทดลองใช้ฟรี 2 เดือน</h5>
-                <div class="d-flex align-items-baseline gap-1 my-3">
-                    <span class="fs-1 fw-bold tabular-nums">฿0</span>
-                    <span class="text-secondary small">/ 60 วัน</span>
-                </div>
-                <ul class="list-unstyled d-flex flex-column gap-2 small text-secondary mb-4">
-                    <li><i class="fas fa-check text-success me-2"></i>Live Bot สูงสุด <strong>2 ตัว</strong> + Paper Bot <strong>10 ตัว</strong></li>
-                    <li><i class="fas fa-check text-success me-2"></i>SmartTrade <strong>5 รายการ</strong> + Bot Vault <strong>3 กระเป๋า</strong></li>
-                    <li><i class="fas fa-check text-success me-2"></i>รับฟรี <strong>+100 Cr</strong> แรกเข้าใช้งาน AI ทันที</li>
-                    <li><i class="fas fa-check text-success me-2"></i>พอร์ตจำลอง ฿100,000 ไม่ต้องผูกบัตรเครดิต</li>
-                </ul>
-            </div>
-            {% if current_user.is_authenticated %}
-            <a href="{{ url_for('main.dashboard') }}" class="ios-btn-secondary w-100 py-2 text-center text-decoration-none fw-semibold">
-                ไปที่แดชบอร์ด
-            </a>
-            {% else %}
-            <a href="{{ url_for('auth.register') }}" class="ios-btn-secondary w-100 py-2 text-center text-decoration-none fw-semibold">
-                สมัครรับสิทธิ์ฟรี 60 วัน
-            </a>
-            {% endif %}
-        </div>
-
-        <!-- Tier 2: Pro Monthly (Featured) -->
-        <div class="ios-card pricing-card pricing-card-featured p-3 p-md-4 d-flex flex-column justify-content-between">
-            <div>
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="ios-pill bg-primary text-white" data-i18n="pricing.pro_badge">ยอดนิยม</span>
-                    <i class="fas fa-bolt text-primary fs-6"></i>
-                </div>
-                <h5 class="fw-bold mb-1" data-i18n="pricing.pro_title">Pro รายเดือน</h5>
-                <div class="d-flex align-items-baseline gap-1 my-3">
-                    <span class="fs-1 fw-bold tabular-nums text-primary">฿500</span>
-                    <span class="text-secondary small">/ เดือน</span>
-                </div>
-                <ul class="list-unstyled d-flex flex-column gap-2 small text-secondary mb-4">
-                    <li><i class="fas fa-check text-primary me-2"></i><strong>รับเครดิต AI ฟรี +300 Cr / เดือน</strong></li>
-                    <li><i class="fas fa-check text-primary me-2"></i>Live Bot สูงสุด <strong>15 ตัว</strong> + Paper Bot <strong>30 ตัว</strong></li>
-                    <li><i class="fas fa-check text-primary me-2"></i>SmartTrade <strong>25 รายการ</strong> + Bot Vault <strong>15 กระเป๋า</strong></li>
-                    <li><i class="fas fa-check text-primary me-2"></i>เปิดใช้งานอัตโนมัติทันทีผ่าน PromptPay QR</li>
-                </ul>
-            </div>
-            {% if current_user.is_authenticated %}
-            <button type="button" class="ios-btn-primary w-100 py-2 fw-bold" onclick="startCheckout('PRO_MONTHLY')">
-                <i class="fas fa-qrcode me-2"></i><span data-i18n="pricing.choose_pro">สมัคร Pro ฿500</span>
-            </button>
-            {% else %}
-            <a href="{{ url_for('auth.register') }}" class="ios-btn-primary w-100 py-2 text-center text-decoration-none fw-bold">
-                เริ่มต้นใช้งาน Pro
-            </a>
-            {% endif %}
-        </div>
-
-        <!-- Tier 3: Lifetime -->
-        <div class="ios-card pricing-card p-3 p-md-4 d-flex flex-column justify-content-between">
-            <div>
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="ios-pill ios-badge-medium" data-i18n="pricing.life_badge">คุ้มที่สุด</span>
-                    <i class="fas fa-crown text-secondary fs-6"></i>
-                </div>
-                <h5 class="fw-bold mb-1" data-i18n="pricing.life_title">ซื้อขาดตลอดชีพ (Lifetime)</h5>
-                <div class="d-flex align-items-baseline gap-1 my-3">
-                    <span class="fs-1 fw-bold tabular-nums">฿5,000</span>
-                    <span class="text-secondary small">/ ครั้งเดียว</span>
-                </div>
-                <ul class="list-unstyled d-flex flex-column gap-2 small text-secondary mb-4">
-                    <li><i class="fas fa-check text-primary me-2"></i><strong>รับเครดิต AI ฟรี +500 Cr / เดือน</strong> ตลอดชีพ</li>
-                    <li><i class="fas fa-check text-primary me-2"></i>Live Bot, Paper Bot, SmartTrade &amp; Vaults <strong>ไม่จำกัด</strong></li>
-                    <li><i class="fas fa-check text-primary me-2"></i>จ่ายครั้งเดียว ใช้ได้ตลอดชีพ ไม่มีรายเดือน</li>
-                    <li><i class="fas fa-check text-primary me-2"></i>สิทธิ์ Priority Support + อัปเดตฟีเจอร์ใหม่ฟรี</li>
-                </ul>
-            </div>
-            {% if current_user.is_authenticated %}
-            <button type="button" class="ios-btn-primary w-100 py-2 fw-bold" onclick="startCheckout('LIFETIME')">
-                <i class="fas fa-crown me-2"></i><span data-i18n="pricing.choose_life">ซื้อขาด ฿5,000</span>
-            </button>
-            {% else %}
-            <a href="{{ url_for('auth.register') }}" class="ios-btn-primary w-100 py-2 text-center text-decoration-none fw-bold">
-                สมัครสมาชิกเพื่อซื้อขาด
-            </a>
-            {% endif %}
-        </div>
-    </section>
-
-    <!-- Feature Comparison Table (Free vs Trial vs Pro vs Lifetime) -->
-    <section class="ios-card p-3 p-md-4 mb-4">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <div>
-                <h6 class="fw-bold mb-0"><i class="fas fa-table-list text-primary me-2"></i><span data-i18n="pricing.compare_title">เปรียบเทียบสิทธิ์และโควตาแต่ละแพ็กเกจ</span></h6>
-                <small class="text-secondary">ซิงก์ตามระบบโควตาจริง (TIER_LIMITS) พร้อมเครดิต AI ฟรีรายเดือนสำหรับ Pro และ Lifetime</small>
-            </div>
-            {% if current_user.is_authenticated %}
-            <a href="{{ url_for('main.credits_page') }}" class="ios-btn-secondary text-decoration-none small fw-semibold px-3 py-1">
-                <i class="fas fa-coins text-primary me-1"></i>จัดการเครดิต &amp; เติมแพ็ก
-            </a>
-            {% endif %}
-        </div>
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 ios-table small">
-                <thead>
-                    <tr class="text-secondary">
-                        <th>ฟีเจอร์ / โควตา</th>
-                        <th class="text-center">Free</th>
-                        <th class="text-center">Trial (60 วัน)</th>
-                        <th class="text-center text-primary">Pro (฿500/ด.)</th>
-                        <th class="text-center text-body">Lifetime (฿5,000)</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr>
-                        <td class="fw-medium">บอทเทรดเงินจริง (Live Bots)</td>
-                        <td class="text-center text-secondary">0 (Paper เท่านั้น)</td>
-                        <td class="text-center tabular-nums fw-semibold">2 ตัว</td>
-                        <td class="text-center tabular-nums fw-semibold text-primary">15 ตัว</td>
-                        <td class="text-center fw-bold text-success">ไม่จำกัด</td>
-                    </tr>
-                    <tr>
-                        <td class="fw-medium">บอทพอร์ตจำลอง (Paper Bots)</td>
-                        <td class="text-center tabular-nums">3 ตัว</td>
-                        <td class="text-center tabular-nums">10 ตัว</td>
-                        <td class="text-center tabular-nums text-primary fw-semibold">30 ตัว</td>
-                        <td class="text-center fw-bold text-success">ไม่จำกัด</td>
-                    </tr>
-                    <tr>
-                        <td class="fw-medium">SmartTrade Terminal (Active)</td>
-                        <td class="text-center tabular-nums">2 รายการ</td>
-                        <td class="text-center tabular-nums">5 รายการ</td>
-                        <td class="text-center tabular-nums text-primary fw-semibold">25 รายการ</td>
-                        <td class="text-center fw-bold text-success">ไม่จำกัด</td>
-                    </tr>
-                    <tr>
-                        <td class="fw-medium">กระเป๋าแยกบอท (Bot Vaults)</td>
-                        <td class="text-center tabular-nums">1 กระเป๋า</td>
-                        <td class="text-center tabular-nums">3 กระเป๋า</td>
-                        <td class="text-center tabular-nums text-primary fw-semibold">15 กระเป๋า</td>
-                        <td class="text-center fw-bold text-success">ไม่จำกัด</td>
-                    </tr>
-                    <tr>
-                        <td class="fw-medium">เครดิต AI ฟรีประจำเดือน</td>
-                        <td class="text-center text-secondary">-</td>
-                        <td class="text-center text-secondary">-</td>
-                        <td class="text-center fw-bold text-primary tabular-nums">+300 Cr/ด.</td>
-                        <td class="text-center fw-bold text-success tabular-nums">+500 Cr/ด.</td>
-                    </tr>
-                    <tr>
-                        <td class="fw-medium">TradingView Webhooks &amp; Live API</td>
-                        <td class="text-center text-secondary"><i class="fas fa-minus"></i></td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                    </tr>
-                    <tr>
-                        <td class="fw-medium">พอร์ตจำลอง ฿100,000 + Backtest 5 ปี</td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                    </tr>
-                    <tr>
-                        <td class="fw-medium">LINE OA Chatbot + Morning Briefing + Circuit Breaker</td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                        <td class="text-center"><i class="fas fa-check text-success"></i></td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-        <div class="mt-3 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2 small">
-            <span class="text-secondary">
-                ต้องการใช้ฟีเจอร์ AI เพิ่มเติม? เติมเครดิตแบบจ่ายตามจริง (เริ่มต้น ฿99 / 250 Cr) ไม่ผูกมัดรายเดือน
-            </span>
-            <a href="{{ url_for('main.credits_page') if current_user.is_authenticated else url_for('auth.register') }}" class="text-primary text-decoration-none fw-semibold">
-                ไปที่หน้าเครดิต AI <i class="fas fa-arrow-right ms-1" style="font-size: 0.72rem;"></i>
-            </a>
-        </div>
-    </section>
-
-    <!-- User Payment History -->
-    {% if current_user.is_authenticated and user_orders %}
-    <section class="ios-card p-3 p-md-4 mb-4">
-        <h6 class="fw-bold mb-3"><i class="fas fa-receipt text-primary me-2"></i>ประวัติการชำระเงินของคุณ</h6>
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 ios-table">
-                <thead>
-                    <tr>
-                        <th scope="col">รหัสคำสั่งซื้อ</th>
-                        <th scope="col">แพ็กเกจ</th>
-                        <th scope="col" class="text-end">ยอดเงิน</th>
-                        <th scope="col">สถานะ</th>
-                        <th scope="col" class="text-end">วันที่</th>
-                        <th scope="col" class="text-end">ใบเสร็จ</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for o in user_orders %}
-                    <tr>
-                        <td class="font-monospace small fw-semibold">{{ o.order_ref }}</td>
-                        <td><span class="ios-pill bg-primary-subtle text-primary">{{ o.plan_code }}</span></td>
-                        <td class="text-end fw-bold tabular-nums">฿{{ "{:,.0f}".format(o.amount_thb or 0) }}</td>
-                        <td>
-                            <span class="ios-pill {{ 'ios-badge-low' if o.status == 'PAID' else ('ios-badge-medium' if o.status == 'PENDING' else 'ios-badge-high') }}">
-                                {{ o.status }}
-                            </span>
-                        </td>
-                        <td class="text-end small text-secondary tabular-nums">{{ o.created_at|bkk_time('%d %b %Y %H:%M') }}</td>
-                        <td class="text-end">
-                            {% if o.status == 'PAID' %}
-                            <a href="{{ url_for('main.pricing_receipt', order_ref=o.order_ref) }}"
-                               target="_blank"
-                               class="ios-pill bg-primary-subtle text-primary text-decoration-none fw-semibold"
-                               style="font-size:0.72rem;">
-                                <i class="fas fa-print me-1"></i><span data-i18n="pricing.receipt_btn">พิมพ์ใบเสร็จ</span>
-                            </a>
-                            {% else %}
-                            <span class="text-secondary small">-</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </section>
-    {% endif %}
-
-    <!-- FAQ Accordion -->
-    <section class="ios-card p-3 p-md-4 mb-4">
-        <h6 class="fw-bold mb-3"><i class="fas fa-circle-question text-primary me-2"></i><span data-i18n="pricing.faq_title">คำถามที่พบบ่อย (FAQ)</span></h6>
-        <div class="accordion accordion-flush" id="pricingFaqAccordion">
-            <div class="accordion-item bg-transparent border-bottom">
-                <h2 class="accordion-header">
-                    <button class="accordion-button collapsed bg-transparent fw-semibold small px-1" type="button" data-bs-toggle="collapse" data-bs-target="#faqApiSafe">
-                        Bitkub API Key ปลอดภัยไหม? ระบบถอนเงินออกจากบัญชีได้หรือไม่?
-                    </button>
-                </h2>
-                <div id="faqApiSafe" class="accordion-collapse collapse" data-bs-parent="#pricingFaqAccordion">
-                    <div class="accordion-body small text-secondary px-1 pt-0">
-                        ระบบต้องการเฉพาะสิทธิ์ <strong>ดูยอดคงเหลือ (Read)</strong> และ <strong>ส่งคำสั่งซื้อ-ขาย (Trade)</strong> เท่านั้น ห้ามเปิดสิทธิ์ถอนเงิน (Withdraw) เด็ดขาด และ API Key/Secret ถูกเข้ารหัสแบบ Fernet AES-128 ในฐานข้อมูล
-                    </div>
-                </div>
-            </div>
-            <div class="accordion-item bg-transparent border-bottom">
-                <h2 class="accordion-header">
-                    <button class="accordion-button collapsed bg-transparent fw-semibold small px-1" type="button" data-bs-toggle="collapse" data-bs-target="#faqExpire">
-                        หากแพ็กเกจหมดอายุ บอทและพอร์ตจำลองจะเป็นอย่างไร?
-                    </button>
-                </h2>
-                <div id="faqExpire" class="accordion-collapse collapse" data-bs-parent="#pricingFaqAccordion">
-                    <div class="accordion-body small text-secondary px-1 pt-0">
-                        บอทเทรดเงินจริง (Live) จะหยุดส่งคำสั่งซื้อ-ขายชั่วคราวโดยไม่ขายเหรียญที่มีอยู่ในพอร์ต ส่วนพอร์ตจำลอง ฿100,000, Backtest 5 ปี และชุมชนนักเทรดยังคงใช้งานได้ฟรีต่อทันที
-                    </div>
-                </div>
-            </div>
-            <div class="accordion-item bg-transparent">
-                <h2 class="accordion-header">
-                    <button class="accordion-button collapsed bg-transparent fw-semibold small px-1" type="button" data-bs-toggle="collapse" data-bs-target="#faqPromptPay">
-                        ชำระผ่าน PromptPay QR แล้วเปิดใช้งานทันทีไหม? มีใบเสร็จหรือไม่?
-                    </button>
-                </h2>
-                <div id="faqPromptPay" class="accordion-collapse collapse" data-bs-parent="#pricingFaqAccordion">
-                    <div class="accordion-body small text-secondary px-1 pt-0">
-                        เมื่อสแกน PromptPay QR และยืนยันสลิปผ่านระบบ Auto-Payment / SlipOK แพ็กเกจจะถูกเปิดใช้งานทันที พร้อมปุ่ม <strong>"พิมพ์ใบเสร็จ"</strong> ในตารางประวัติการชำระเงินด้านบน
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <input type="hidden" id="pricingCsrfToken" value="{{ csrf_token() }}">
 </div>
-
-<!-- PromptPay Auto-Payment Checkout Modal -->
-<div class="modal fade" id="checkoutModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content ios-card border-0 shadow-lg" style="border-radius: 24px;">
-            <div class="modal-header border-0 pb-0 pt-4 px-4">
-                <h5 class="modal-title fw-bold"><i class="fas fa-qrcode text-primary me-2"></i>ชำระเงินผ่าน PromptPay</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body p-4 text-center">
-                <div class="d-flex justify-content-between align-items-center ios-list-group p-3 mb-3 text-start">
-                    <div>
-                        <div class="small text-secondary">แพ็กเกจ</div>
-                        <div class="fw-bold" id="coPlanName">Pro รายเดือน</div>
-                    </div>
-                    <div class="text-end">
-                        <div class="small text-secondary">ยอดชำระ</div>
-                        <div class="fs-5 fw-bold text-primary tabular-nums" id="coAmount">฿500</div>
-                    </div>
-                </div>
-
-                <div class="qr-box mx-auto mb-3 d-flex flex-column align-items-center justify-content-center p-3 rounded-4" style="max-width: 240px;">
-                    <div id="promptpayQrBox" class="d-flex align-items-center justify-content-center" style="min-width: 200px; min-height: 200px;"></div>
-                    <div id="qrFallbackText" class="small font-monospace mt-2 d-none" style="word-break: break-all; font-size: 0.65rem; color: #0F172A;"></div>
-                </div>
-
-                <div class="small text-secondary mb-3">
-                    รหัสอ้างอิง: <span class="font-monospace fw-bold text-body" id="coOrderRef">-</span>
-                    <div class="mt-1">สแกน PromptPay QR ด้วยแอปธนาคารใดก็ได้ ระบบ Auto-Payment จะเปิดแพ็กเกจให้อัตโนมัติ</div>
-                </div>
-
-                {% if current_user.is_authenticated and current_user.is_admin %}
-                <!-- Sandbox Auto-Payment Test Button (Admin Only) -->
-                <form id="sandboxPayForm" method="POST" class="mb-3">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="ios-btn-primary w-100 py-2 fw-bold">
-                        <i class="fas fa-bolt me-2"></i>ทดสอบ Auto-Payment สำเร็จ (Sandbox)
-                    </button>
-                </form>
-                {% endif %}
-
-                <!-- Slip Reference Manual Submission -->
-                <form id="slipSubmitForm" method="POST" class="d-flex gap-2">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="text" name="slip_ref" class="form-control ios-input small" placeholder="เลขที่สลิป / Ref ธนาคาร (กรณีแจ้งโอน)" required>
-                    <button type="submit" class="ios-btn-secondary px-3 text-nowrap small fw-semibold">แจ้งสลิป</button>
-                </form>
-            </div>
-        </div>
-    </div>
-</div>
-{% endblock %}
-
-{% block scripts %}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script>
-    async function startCheckout(planCode) {
-        const csrf = document.getElementById('pricingCsrfToken')?.value || '';
-        try {
-            const res = await fetch("{{ url_for('main.pricing_checkout') }}", {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': csrf
-                },
-                body: JSON.stringify({ plan_code: planCode, csrf_token: csrf })
-            });
-            const data = await res.json();
-            if (!data.ok) {
-                if (window.IOSUI && window.IOSUI.toast) {
-                    window.IOSUI.toast(data.error || 'ไม่สามารถสร้างคำสั่งชำระเงินได้', 'danger');
-                }
-                return;
-            }
-
-            document.getElementById('coPlanName').textContent = data.plan_name || planCode;
-            document.getElementById('coAmount').textContent = '฿' + Number(data.amount_thb).toLocaleString('en-US');
-            document.getElementById('coOrderRef').textContent = data.order_ref;
-            const sbForm = document.getElementById('sandboxPayForm');
-            if (sbForm) sbForm.action = `/pricing/sandbox-pay/${encodeURIComponent(data.order_ref)}`;
-            document.getElementById('slipSubmitForm').action = `/pricing/submit-slip/${encodeURIComponent(data.order_ref)}`;
-
-            const qrBox = document.getElementById('promptpayQrBox');
-            const fallback = document.getElementById('qrFallbackText');
-            qrBox.innerHTML = '';
-            if (typeof QRCode !== 'undefined') {
-                fallback.classList.add('d-none');
-                new QRCode(qrBox, {
-                    text: data.qr_payload,
-                    width: 200,
-                    height: 200,
-                    colorDark: '#111827',
-                    colorLight: '#ffffff',
-                    correctLevel: QRCode.CorrectLevel ? QRCode.CorrectLevel.M : 0
-                });
-            } else {
-                fallback.textContent = data.qr_payload;
-                fallback.classList.remove('d-none');
-            }
-
-            bootstrap.Modal.getOrCreateInstance(document.getElementById('checkoutModal')).show();
-        } catch (err) {
-            if (window.IOSUI && window.IOSUI.toast) {
-                window.IOSUI.toast('เกิดข้อผิดพลาดการเชื่อมต่อ: ' + err.message, 'danger');
-            }
-        }
-    }
-</script>
 {% endblock %}

@@ -135,9 +135,7 @@ def get_line_config_dict(user=None) -> dict:
 
 def verify_line_signature(body_bytes: bytes, signature: str, channel_secret: str) -> bool:
     """Verify LINE Messaging API X-Line-Signature (HMAC-SHA256 base64)."""
-    if not channel_secret:
-        return True
-    if not signature:
+    if not channel_secret or not signature:
         return False
     mac = hmac.new(channel_secret.encode('utf-8'), body_bytes, hashlib.sha256).digest()
     expected = base64.b64encode(mac).decode('ascii')
@@ -283,7 +281,7 @@ def _sep(margin: str = 'md') -> dict:
     return {'type': 'separator', 'margin': margin, 'color': '#E2E8F0'}
 
 
-def _pill(text: str, bg: str = '#EFF6FF', fg: str = '#007AFF') -> dict:
+def _pill(text: str, bg: str = '#EFF6FF', fg: str = '#1F5FA8') -> dict:
     return {
         'type': 'box',
         'layout': 'vertical',
@@ -380,7 +378,7 @@ def build_menu_flex(user=None) -> dict:
                         {
                             'type': 'button',
                             'style': 'primary',
-                            'color': '#007AFF',
+                            'color': '#1F5FA8',
                             'height': 'sm',
                             'action': {'type': 'postback', 'label': 'สรุปพอร์ต', 'data': 'action=portfolio', 'displayText': 'พอร์ต'},
                         },
@@ -505,7 +503,7 @@ def build_portfolio_flex(user: User, tickers: dict = None) -> dict:
         _kv_row('พอร์ตจำลอง (Sim)', _fmt_thb(sim_equity), '#0F172A'),
         _kv_row('กำไร/ขาดทุน Sim', f'{_fmt_signed_thb(sim_pnl)} ({_fmt_pct(sim_pnl_pct)})', sim_color),
         _sep('sm'),
-        _kv_row('บอทที่กำลังทำงาน', f'{active_bots} / {total_bots} ตัว', '#007AFF'),
+        _kv_row('บอทที่กำลังทำงาน', f'{active_bots} / {total_bots} ตัว', '#1F5FA8'),
         _kv_row('กำไรรวมจากบอท', _fmt_signed_thb(bot_pnl), bot_color),
     ]
 
@@ -518,7 +516,7 @@ def build_portfolio_flex(user: User, tickers: dict = None) -> dict:
             'backgroundColor': '#FFFFFF',
             'paddingAll': '16px',
             'contents': [
-                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': '#007AFF', 'cornerRadius': '4px', 'contents': []},
+                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': '#1F5FA8', 'cornerRadius': '4px', 'contents': []},
                 {
                     'type': 'box',
                     'layout': 'horizontal',
@@ -552,7 +550,7 @@ def build_portfolio_flex(user: User, tickers: dict = None) -> dict:
                 {
                     'type': 'button',
                     'style': 'primary',
-                    'color': '#007AFF',
+                    'color': '#1F5FA8',
                     'height': 'sm',
                     'action': {'type': 'postback', 'label': 'ดูบอททั้งหมด', 'data': 'action=bots', 'displayText': 'บอท'},
                 },
@@ -594,7 +592,7 @@ def build_bots_carousel_flex(user: User, tickers: dict = None) -> dict:
                     {
                         'type': 'button',
                         'style': 'primary',
-                        'color': '#007AFF',
+                        'color': '#1F5FA8',
                         'height': 'sm',
                         'action': {'type': 'uri', 'label': 'สร้างบอทใหม่บนเว็บ', 'uri': f'{WEB_BASE_URL}/bot'},
                     }
@@ -748,7 +746,7 @@ def build_bot_status_flex(bot: TradeSettings, action_note: str = '') -> dict:
                 {
                     'type': 'button',
                     'style': 'primary',
-                    'color': '#007AFF',
+                    'color': '#1F5FA8',
                     'height': 'sm',
                     'action': {'type': 'uri', 'label': 'จัดการบนเว็บ', 'uri': f'{WEB_BASE_URL}/bot'},
                 },
@@ -839,7 +837,7 @@ def build_ai_signal_flex(symbol: str, analysis: dict) -> dict:
                 {
                     'type': 'button',
                     'style': 'primary',
-                    'color': '#007AFF',
+                    'color': '#1F5FA8',
                     'height': 'sm',
                     'action': {'type': 'uri', 'label': 'ตั้งบอท AI บนเว็บ', 'uri': f'{WEB_BASE_URL}/bot'},
                 },
@@ -999,7 +997,7 @@ def build_morning_briefing_flex(tickers: dict = None, matrix_rows: list = None, 
                     _sep('sm'),
                     _kv_row('Top Gainer 24h', top_gainer_txt, '#16A34A'),
                     _kv_row('Dip Watch 24h', dip_txt, '#DC2626'),
-                    _kv_row('คัดเหรียญเด่น', f'{len(top3)} เหรียญ (ปัดขวา →)', '#007AFF'),
+                    _kv_row('คัดเหรียญเด่น', f'{len(top3)} เหรียญ (ปัดขวา →)', '#1F5FA8'),
                 ],
             },
             'footer': {
@@ -1010,7 +1008,7 @@ def build_morning_briefing_flex(tickers: dict = None, matrix_rows: list = None, 
                     {
                         'type': 'button',
                         'style': 'primary',
-                        'color': '#007AFF',
+                        'color': '#1F5FA8',
                         'height': 'sm',
                         'action': {'type': 'uri', 'label': 'เปิด Signal Matrix', 'uri': f'{WEB_BASE_URL}/octobot'},
                     }
@@ -1183,7 +1181,7 @@ def build_link_confirmation_flex(user: User) -> dict:
                 {'type': 'text', 'text': 'เชื่อมบัญชี LINE สำเร็จ', 'weight': 'bold', 'size': 'lg', 'color': '#0F172A', 'margin': 'md'},
                 _sep('sm'),
                 _kv_row('บัญชี Bitkub Bot', f'{user.public_name} (@{user.username})', '#0F172A'),
-                _kv_row('แพ็กเกจ', (user.plan or 'TRIAL').upper(), '#007AFF'),
+                _kv_row('แพ็กเกจ', (user.plan or 'TRIAL').upper(), '#1F5FA8'),
             ],
         },
         'footer': {
@@ -1194,7 +1192,7 @@ def build_link_confirmation_flex(user: User) -> dict:
                 {
                     'type': 'button',
                     'style': 'primary',
-                    'color': '#007AFF',
+                    'color': '#1F5FA8',
                     'height': 'sm',
                     'action': {'type': 'postback', 'label': 'เปิดเมนูหลัก', 'data': 'action=menu', 'displayText': 'เมนู'},
                 }
@@ -1525,7 +1523,7 @@ def build_price_alerts_list_flex(alerts: list) -> dict:
             'paddingAll': '16px',
             'spacing': 'sm',
             'contents': [
-                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': '#007AFF', 'cornerRadius': '4px', 'contents': []},
+                {'type': 'box', 'layout': 'vertical', 'height': '4px', 'backgroundColor': '#1F5FA8', 'cornerRadius': '4px', 'contents': []},
                 {'type': 'text', 'text': f'รายการเตือนราคา ({len(alerts)})', 'weight': 'bold', 'size': 'md', 'color': '#0F172A', 'margin': 'md'},
                 _sep('sm'),
                 *rows,
@@ -1687,9 +1685,10 @@ def _dispatch_line_events(app_obj, events: list):
 def line_webhook():
     body_bytes = request.get_data() or b''
     signature = request.headers.get('X-Line-Signature', '')
-    channel_secret = get_platform_setting('line_channel_secret', '')
-
-    if channel_secret and not verify_line_signature(body_bytes, signature, channel_secret):
+    channel_secret = (get_platform_setting('line_channel_secret', '') or '').strip()
+    if not channel_secret:
+        return jsonify({'ok': False, 'error': 'LINE channel secret is not configured'}), 503
+    if not verify_line_signature(body_bytes, signature, channel_secret):
         return jsonify({'ok': False, 'error': 'Invalid X-Line-Signature'}), 401
 
     payload = request.get_json(silent=True) or {}
@@ -1898,12 +1897,12 @@ def generate_rich_menu_png() -> bytes:
     draw = ImageDraw.Draw(img)
 
     tiles = [
-        (0, 0, 833, 843, '#FFFFFF', '#007AFF', 'Portfolio & PnL', 'สรุปพอร์ต'),
+        (0, 0, 833, 843, '#FFFFFF', '#1F5FA8', 'Portfolio & PnL', 'สรุปพอร์ต'),
         (833, 0, 1667, 843, '#FFFFFF', '#10B981', 'Auto Trading', 'มอนิเตอร์บอท'),
         (1667, 0, 2500, 843, '#FFFFFF', '#6366F1', 'Morning Briefing', 'เหรียญเด่น AI'),
         (0, 843, 833, 1686, '#FFFFFF', '#F59E0B', 'AI Signal', 'วิเคราะห์ BTC'),
         (833, 843, 1667, 1686, '#FFFFFF', '#0EA5E9', 'Sim Studio', 'พอร์ตจำลอง'),
-        (1667, 843, 2500, 1686, '#007AFF', '#FFFFFF', 'saving.nutthawut.dev', 'เปิดแดชบอร์ด'),
+        (1667, 843, 2500, 1686, '#1F5FA8', '#FFFFFF', 'saving.nutthawut.dev', 'เปิดแดชบอร์ด'),
     ]
 
     f_title = _load_rich_menu_font(76, bold=True)
@@ -1911,7 +1910,7 @@ def generate_rich_menu_png() -> bytes:
 
     pad = 26
     for x0, y0, x1, y1, bg, accent, sub, title in tiles:
-        is_primary = (bg == '#007AFF')
+        is_primary = (bg == '#1F5FA8')
         outline = '#0066FF' if is_primary else '#E2E8F0'
         draw.rounded_rectangle([x0 + pad, y0 + pad, x1 - pad, y1 - pad], radius=56, fill=bg, outline=outline, width=3)
         cx = (x0 + x1) // 2

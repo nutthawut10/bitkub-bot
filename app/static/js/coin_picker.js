@@ -27,7 +27,7 @@
         SHIB:  { name: 'Shiba Inu',      color: '#FFA409', grad: 'linear-gradient(135deg,#FF7A00,#E11D48)' },
         UNI:   { name: 'Uniswap',        color: '#FF007A', grad: 'linear-gradient(135deg,#FF007A,#D60066)' },
         NEAR:  { name: 'NEAR Protocol',  color: '#00C08B', grad: 'linear-gradient(135deg,#00C08B,#00996E)' },
-        SUI:   { name: 'Sui',            color: '#4DA2FF', grad: 'linear-gradient(135deg,#4DA2FF,#007AFF)' },
+        SUI:   { name: 'Sui',            color: '#4DA2FF', grad: 'linear-gradient(135deg,#4DA2FF,#1F5FA8)' },
         OP:    { name: 'Optimism',       color: '#FF0420', grad: 'linear-gradient(135deg,#FF0420,#CC031A)' },
         ARB:   { name: 'Arbitrum',       color: '#28A0F0', grad: 'linear-gradient(135deg,#28A0F0,#1D4ED8)' },
         TRX:   { name: 'TRON',           color: '#EB0029', grad: 'linear-gradient(135deg,#EB0029,#B80020)' },
@@ -36,11 +36,11 @@
         ATOM:  { name: 'Cosmos',         color: '#4F46E5', grad: 'linear-gradient(135deg,#6366F1,#312E81)' },
         BCH:   { name: 'Bitcoin Cash',   color: '#0AC18E', grad: 'linear-gradient(135deg,#0AC18E,#059669)' },
         AAVE:  { name: 'Aave',           color: '#B6509E', grad: 'linear-gradient(135deg,#B6509E,#2EBAC6)' },
-        THB:   { name: 'Thai Baht (Cash)', color: '#007AFF', grad: 'linear-gradient(135deg,#007AFF,#5856D6)' }
+        THB:   { name: 'Thai Baht (Cash)', color: '#1F5FA8', grad: 'linear-gradient(135deg,#163A66,#1F5FA8)' }
     };
 
     const FALLBACK_GRADS = [
-        'linear-gradient(135deg,#007AFF,#5856D6)',
+        'linear-gradient(135deg,#163A66,#1F5FA8)',
         'linear-gradient(135deg,#30D158,#0D9488)',
         'linear-gradient(135deg,#FF9F0A,#EA580C)',
         'linear-gradient(135deg,#BF5AF2,#7C3AED)',

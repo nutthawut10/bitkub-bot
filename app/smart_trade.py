@@ -237,8 +237,6 @@ def _execute_smart_buy(user: User, symbol: str, amount_thb: float, live_price: f
         return True, live_price, qty, ''
 
     # Live Bitkub order
-    if not getattr(user, 'has_active_plan', False):
-        return False, 0.0, 0.0, 'แพ็กเกจของคุณหมดอายุแล้ว กรุณาอัปเกรดที่ /pricing เพื่อเทรดเงินจริง'
     if not user.bitkub_api_key or not user.bitkub_api_secret:
         return False, 0.0, 0.0, 'กรุณาตั้งค่า Bitkub API Key ในหน้าตั้งค่าก่อนเทรดเงินจริง'
     cb_ok, cb_reason = check_daily_circuit_breaker(user.id)
@@ -444,8 +442,6 @@ def api_create_smart_trade():
         return jsonify({'ok': False, 'error': quota_reason}), 403
 
     if not is_paper:
-        if not getattr(current_user, 'has_active_plan', False):
-            return jsonify({'ok': False, 'error': 'แพ็กเกจหมดอายุ กรุณาอัปเกรดที่ /pricing เพื่อเปิด SmartTrade เงินจริง'}), 403
         if not current_user.bitkub_api_key or not current_user.bitkub_api_secret:
             return jsonify({'ok': False, 'error': 'กรุณาตั้งค่า Bitkub API Key ก่อนเทรดเงินจริง'}), 400
 

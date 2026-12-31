@@ -188,9 +188,6 @@ def _execute_agent_tool(user: User, name: str, args: dict, tickers: dict) -> dic
                 return {'tool': tool_name, 'ok': False, 'summary': 'ไม่พบบอทที่ระบุในบัญชีของคุณ', 'link': {'label': 'ดูบอททั้งหมด', 'url': '/bot'}, 'data': {}}
 
             desired = (not bool(bot.is_active)) if active_arg is None else bool(active_arg)
-            if desired and not bool(bot.paper_mode) and not getattr(user, 'has_active_plan', False):
-                return {'tool': tool_name, 'ok': False, 'summary': 'แพ็กเกจหมดอายุ ไม่สามารถเปิดบอทเงินจริงได้ (โหมดจำลองใช้งานได้ฟรี)', 'link': {'label': 'ดูแพ็กเกจ', 'url': '/pricing'}, 'data': {}}
-
             bot.is_active = desired
             db.session.commit()
             state_th = 'เปิดใช้งาน' if desired else 'หยุดทำงาน'
@@ -487,7 +484,7 @@ def run_agentic_chat(user: User, message: str, channel: str = 'web') -> dict:
         '/smart-trade (3Commas SmartTrade: Market/Limit, Split TP1/TP2/TP3, Trailing TP, SL, Move SL to Breakeven), '
         '/simulation (Paper Studio 100k THB), /wallets (Multi-Wallet Vaults & Hard Budget Caps), '
         '/octobot (TradingView Webhook, Evaluator Matrix, One-Click Profiles, LINE OA), /community & /profile (Social Trading), '
-        '/settings (Fernet API keys, Global Circuit Breaker, Referral +15d), /pricing (Free 2m / Pro 500 / Lifetime 5000). '
+        '/settings (Fernet API keys, Global Circuit Breaker, Referral). The product is free after signup: no paid plans and no credit purchases. '
         'Respond ONLY with valid JSON: '
         '{"reply_th": "helpful concise Thai (or English if user wrote English) reply under 700 chars", '
         '"tool_calls": [{"name": "tool_name", "args": {...}}], '
@@ -626,25 +623,7 @@ def api_chat_send():
     if len(msg) > 1500:
         return jsonify({'ok': False, 'error': 'ข้อความยาวเกิน 1,500 ตัวอักษร'}), 400
 
-    from app.entitlements import CREDIT_COSTS, consume_credits
-    chat_cost = int(CREDIT_COSTS.get('agent_chat', 1))
-    ok_cr, bal_after, err_cr = consume_credits(
-        current_user.id,
-        chat_cost,
-        'AGENT_CHAT',
-        description='AI Assistant Chat (Web)',
-    )
-    if not ok_cr:
-        return jsonify({
-            'ok': False,
-            'error': err_cr or f'เครดิตไม่เพียงพอ (ต้องใช้ {chat_cost} เครดิต)',
-            'credit_balance': bal_after,
-            'credits_required': chat_cost,
-        }), 402
-
     res = run_agentic_chat(current_user, msg, channel='web')
-    if isinstance(res, dict):
-        res['credit_balance'] = bal_after
     return jsonify(res), (200 if res.get('ok') else 400)
 
 

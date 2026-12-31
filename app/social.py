@@ -30,7 +30,7 @@ import json
 import os
 import re
 import secrets
-from flask import Blueprint, current_app, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from PIL import Image, ImageOps
 from sqlalchemy import func, or_
@@ -67,8 +67,8 @@ EMOTION_META = {
 VALID_SENTIMENTS = ('BULLISH', 'BEARISH', 'NEUTRAL')
 VALID_COVER_THEMES = ('ocean', 'slate', 'emerald', 'sunset', 'midnight')
 AVATAR_COLORS = (
-    '#007AFF', '#34C759', '#FF9500', '#AF52DE', '#FF3B30',
-    '#5856D6', '#0EA5E9', '#14B8A6', '#F43F5E', '#1E293B',
+    '#1F5FA8', '#2F74B8', '#3D5A80', '#0EA5E9', '#163A66',
+    '#34C759', '#FF9500', '#AF52DE', '#F43F5E', '#1E293B',
 )
 POPULAR_SYMBOLS = ['BTC_THB', 'ETH_THB', 'SOL_THB', 'XRP_THB', 'ADA_THB', 'KUB_THB', 'DOGE_THB', 'USDT_THB']
 POPULAR_STRATEGIES = ['DCA', 'REBALANCE', 'VALUE_AVG', 'RSI', 'TREND_EMA', 'GRID', 'BREAKOUT', 'MOMENTUM', 'LLM_AI']
@@ -115,7 +115,7 @@ def _remove_local_upload(url_path: str):
             pass
 
 
-def _save_uploaded_image(file_storage, subdir: str, max_dim: int, crop_ratio=None) -> tuple:
+def _save_uploaded_image(file_storage, subdir: str, max_dim: int, crop_ratio=None, owner_id=None) -> tuple:
     """
     Validate, strip EXIF, resize/center-crop, and save an uploaded image safely.
     Returns (ok: bool, url_or_error: str).
@@ -158,7 +158,10 @@ def _save_uploaded_image(file_storage, subdir: str, max_dim: int, crop_ratio=Non
 
         out_dir = os.path.join(_uploads_root(), subdir)
         os.makedirs(out_dir, exist_ok=True)
-        fname = f'{subdir[:-1]}_{secrets.token_hex(12)}.jpg'
+        if owner_id and subdir == 'posts':
+            fname = f'posts_u{int(owner_id)}_{secrets.token_hex(12)}.jpg'
+        else:
+            fname = f'{subdir[:-1]}_{secrets.token_hex(12)}.jpg'
         out_path = os.path.join(out_dir, fname)
         img.save(out_path, format='JPEG', quality=86, optimize=True)
         return True, f'/static/uploads/{subdir}/{fname}'
@@ -166,13 +169,24 @@ def _save_uploaded_image(file_storage, subdir: str, max_dim: int, crop_ratio=Non
         return False, 'ไม่สามารถประมวลผลรูปภาพได้ กรุณาลองไฟล์อื่น'
 
 
-def _sanitize_post_image_url(raw) -> str:
+def _sanitize_post_image_url(raw, owner_id=None) -> str:
     val = str(raw or '').strip()[:255]
     if not val:
         return ''
-    if val.startswith('/static/uploads/posts/') and '..' not in val and '/' not in val[len('/static/uploads/posts/'):]:
-        return val
-    return ''
+    prefix = '/static/uploads/posts/'
+    if not val.startswith(prefix) or '..' in val:
+        return ''
+    fname = val[len(prefix):]
+    if not fname or '/' in fname or '\\' in fname:
+        return ''
+    if owner_id is not None and not fname.startswith(f'posts_u{int(owner_id)}_'):
+        return ''
+    full = os.path.join(_uploads_root(), 'posts', fname)
+    if not os.path.isfile(full):
+        return ''
+    if SocialPost.query.filter_by(image_url=val).first() is not None:
+        return ''
+    return val
 
 
 def _search_matched_users(search_q: str, viewer_id=None, following_ids=None, blocked_ids=None, limit: int = 5) -> list:
@@ -366,7 +380,7 @@ def serialize_user_mini(user: User, viewer_id=None, following_ids=None, redact_p
         'username': user.username,
         'display_name': (user.display_name or '').strip(),
         'public_name': user.public_name,
-        'avatar_color': user.avatar_color or '#007AFF',
+        'avatar_color': user.avatar_color or '#1F5FA8',
         'avatar_url': (getattr(user, 'avatar_url', '') or '').strip(),
         'avatar_initials': user.avatar_initials,
         'cover_theme': user.cover_theme or 'ocean',
@@ -726,10 +740,14 @@ def member_profile(username):
 
     profile_user = User.query.filter_by(username=username).first_or_404()
     if not _is_user_active(profile_user) and not is_admin:
-        return render_template('404.html') if False else ('User not found', 404)
+        abort(404)
 
     is_own_profile = bool(viewer_id and viewer_id == profile_user.id)
     is_blocked = bool(viewer_id and not is_own_profile and _is_blocked_between(viewer_id, profile_user.id))
+    viewer_blocked = bool(
+        viewer_id and not is_own_profile
+        and UserBlock.query.filter_by(blocker_id=viewer_id, blocked_id=profile_user.id).first() is not None
+    )
 
     following_ids = set()
     bookmarked_ids = set()
@@ -799,6 +817,7 @@ def member_profile(username):
         is_own_profile=is_own_profile,
         is_following=is_following,
         is_blocked=is_blocked,
+        viewer_blocked=viewer_blocked,
         profile_private=profile_private,
         is_guest=(viewer is None),
         joined_date=joined_date,
@@ -894,7 +913,9 @@ def api_create_post():
     if sentiment not in VALID_SENTIMENTS:
         sentiment = 'NEUTRAL'
     strategy_tag = _sanitize_strategy_tag(data.get('strategy_tag'))
-    image_url = _sanitize_post_image_url(data.get('image_url'))
+    image_url = _sanitize_post_image_url(data.get('image_url'), owner_id=current_user.id)
+    if data.get('image_url') and not image_url:
+        return jsonify({'ok': False, 'error': 'รูปภาพนี้ใช้กับโพสต์ไม่ได้'}), 400
     shared_strategy_json = _sanitize_shared_strategy(data.get('shared_strategy'))
 
     # Optional: attach one of current user's own bots by strategy_id
@@ -1067,7 +1088,7 @@ def api_upload_post_image():
     if not check_rate_limit('social_post_img', str(current_user.id), limit=20, window_sec=300):
         return jsonify({'ok': False, 'error': 'อัปโหลดรูปภาพถี่เกินไป กรุณารอสักครู่'}), 429
 
-    ok, res = _save_uploaded_image(request.files.get('file'), 'posts', max_dim=1280, crop_ratio=None)
+    ok, res = _save_uploaded_image(request.files.get('file'), 'posts', max_dim=1280, crop_ratio=None, owner_id=current_user.id)
     if not ok:
         return jsonify({'ok': False, 'error': res}), 400
     return jsonify({'ok': True, 'image_url': res})
@@ -1346,7 +1367,21 @@ def api_create_report():
         target_id = 0
     if target_id <= 0:
         return jsonify({'ok': False, 'error': 'Invalid target_id'}), 400
-    reason = str(data.get('reason') or 'สแปมหรือเนื้อหาไม่เหมาะสม').strip()[:280]
+    if target_type == 'POST' and db.session.get(SocialPost, target_id) is None:
+        return jsonify({'ok': False, 'error': 'ไม่พบโพสต์ที่รายงาน'}), 404
+    if target_type == 'COMMENT' and db.session.get(PostComment, target_id) is None:
+        return jsonify({'ok': False, 'error': 'ไม่พบความคิดเห็นที่รายงาน'}), 404
+    if target_type == 'USER' and db.session.get(User, target_id) is None:
+        return jsonify({'ok': False, 'error': 'ไม่พบผู้ใช้ที่รายงาน'}), 404
+    existing = ContentReport.query.filter_by(
+        reporter_id=current_user.id,
+        target_type=target_type,
+        target_id=target_id,
+        status='OPEN',
+    ).first()
+    if existing:
+        return jsonify({'ok': True, 'report_id': existing.id, 'duplicate': True}), 200
+    reason = str(data.get('reason') or 'สแปมหรือเนื้อหาไม่เหมาะสม').strip()[:255]
 
     report = ContentReport(
         reporter_id=current_user.id,
@@ -1379,7 +1414,7 @@ def api_list_notifications():
         if n.notif_type == 'FOLLOW' and actor:
             target_url = f'/u/{actor.username}'
         elif n.post_id:
-            target_url = f'/community#post-{n.post_id}'
+            target_url = f'/community?post={n.post_id}'
         items.append({
             'id': n.id,
             'notif_type': n.notif_type,

@@ -9,7 +9,7 @@ PUBLIC_PATHS = [
     ('/login', 'daily', '1.0'),
     ('/register', 'weekly', '0.9'),
     ('/download', 'weekly', '0.9'),
-    ('/pricing', 'weekly', '0.9'),
+    ('/pricing', 'monthly', '0.5'),
     ('/contact', 'monthly', '0.7'),
     ('/community', 'daily', '0.8'),
 ]

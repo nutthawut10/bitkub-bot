@@ -17,6 +17,7 @@ from app.models import (
     PortfolioLog,
     PaymentOrder,
     ContactMessage,
+    log_audit_event,
 )
 from app.bitkub_client import BitkubClient
 
@@ -232,7 +233,6 @@ def sync_transactions(user, force: bool = False):
         last_m = _TX_SYNC_COOLDOWN.get(uid, 0.0)
         if (now_m - last_m) < _TX_SYNC_TTL_SEC:
             return
-        _TX_SYNC_COOLDOWN[uid] = now_m
 
     try:
         added = False
@@ -277,6 +277,8 @@ def sync_transactions(user, force: bool = False):
 
         if added:
             db.session.commit()
+        if uid is not None:
+            _TX_SYNC_COOLDOWN[uid] = now_m
     except Exception as e:
         db.session.rollback()
         print(f"Sync error: {e}")
@@ -1092,7 +1094,6 @@ def settings():
             current_user.bitkub_api_secret = ''
             db.session.commit()
             try:
-                from app.auth import log_audit_event
                 log_audit_event(current_user.id, 'API_KEY_CLEAR', 'Disconnected and cleared Bitkub API keys', request.remote_addr)
             except Exception:
                 pass
@@ -1161,8 +1162,10 @@ def settings():
             if not current_user.check_password(cur_pw):
                 flash('รหัสผ่านปัจจุบันไม่ถูกต้อง', 'danger')
                 return redirect(url_for('main.settings') + '#account')
-            if len(new_pw) < 6:
-                flash('รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร', 'danger')
+            from app.auth import password_policy_error
+            pw_error = password_policy_error(new_pw)
+            if pw_error:
+                flash(pw_error, 'danger')
                 return redirect(url_for('main.settings') + '#account')
             if new_pw != confirm_pw:
                 flash('รหัสผ่านใหม่และการยืนยันไม่ตรงกัน', 'danger')
@@ -1174,7 +1177,6 @@ def settings():
                 flask_session['_sv'] = current_user.session_version
             db.session.commit()
             try:
-                from app.auth import log_audit_event
                 log_audit_event(current_user.id, 'PASSWORD_CHANGE', 'User changed password from /settings', request.remote_addr)
             except Exception:
                 pass
@@ -1241,7 +1243,6 @@ def settings():
 
         db.session.commit()
         try:
-            from app.auth import log_audit_event
             log_audit_event(current_user.id, 'API_KEY_UPDATE', 'Updated Bitkub API credentials', request.remote_addr)
         except Exception:
             pass
@@ -1257,6 +1258,12 @@ def settings():
         has_api_keys=has_api_keys,
         masked_key=masked_key,
     )
+
+
+@bp.route('/bot-control')
+@login_required
+def bot_control_alias():
+    return redirect(url_for('main.bot_control'))
 
 
 @bp.route('/bot', methods=['GET', 'POST'])
@@ -1305,18 +1312,15 @@ def bot_control():
             flash(err_msg, 'danger')
             return redirect(url_for('main.bot_control'))
 
-        if not getattr(new_strat, 'paper_mode', False) and not getattr(current_user, 'has_active_plan', True):
-            flash('แพ็กเกจของคุณหมดอายุแล้ว กรุณาต่ออายุที่หน้าแพ็กเกจ (/pricing) เพื่อเปิดบอทเทรดเงินจริง (โหมดจำลองยังใช้งานได้ฟรี)', 'warning')
-            return redirect(url_for('main.pricing'))
-
         try:
             from app.entitlements import can_create_bot
             ok_quota, quota_reason = can_create_bot(current_user, is_paper=bool(new_strat.paper_mode))
-            if not ok_quota:
-                flash(quota_reason, 'warning')
-                return redirect(url_for('main.pricing'))
         except Exception:
-            pass
+            flash('ตรวจสอบโควตาบอทไม่สำเร็จ กรุณาลองใหม่', 'danger')
+            return redirect(url_for('main.bot_control'))
+        if not ok_quota:
+            flash(quota_reason, 'warning')
+            return redirect(url_for('main.bot_control'))
 
         try:
             db.session.add(new_strat)
@@ -1616,44 +1620,17 @@ def api_ai_analyze():
             return jsonify({'ok': False, 'error': 'เรียกใช้งาน AI ถี่เกินไป กรุณารอสักครู่แล้วลองใหม่'}), 429
     except Exception:
         pass
-    if not getattr(current_user, 'has_active_plan', True):
-        return jsonify({
-            'ok': False,
-            'error': 'แพ็กเกจของคุณหมดอายุแล้ว กรุณาอัปเกรดที่หน้าแพ็กเกจเพื่อใช้งาน AI วิเคราะห์สด',
-            'pricing_url': '/pricing',
-        }), 403
-
     payload = request.get_json(silent=True) or request.form or {}
     symbol = (payload.get('symbol') or 'BTC_THB').strip().upper()
     risk_level = (payload.get('risk_level') or 'MEDIUM').strip().upper()
     model = (payload.get('model') or 'openai/gpt-oss-120b').strip()
 
-    credit_bal_after = getattr(current_user, 'credit_balance', 0)
-    try:
-        from app.entitlements import consume_credits, CREDIT_COSTS
-        ok_cr, credit_bal_after, cr_err = consume_credits(
-            current_user.id,
-            CREDIT_COSTS.get('ai_analyze', 2),
-            'AI_ANALYZE',
-            description=f'AI Analyze {symbol}',
-            ref_id=symbol,
-        )
-        if not ok_cr:
-            return jsonify({
-                'ok': False,
-                'error': cr_err or 'เครดิตไม่เพียงพอ กรุณาเติมเครดิตที่หน้า /credits',
-                'credits_url': '/credits',
-                'credit_balance': credit_bal_after,
-            }), 402
-    except Exception:
-        pass
-
     try:
         from app.trading import run_live_ai_analysis
         result = run_live_ai_analysis(symbol, risk_level=risk_level, model=model)
-        return jsonify({'ok': True, 'symbol': symbol, 'analysis': result, 'credit_balance': credit_bal_after}), 200
+        return jsonify({'ok': True, 'symbol': symbol, 'analysis': result}), 200
     except Exception as e:
-        return jsonify({'ok': False, 'error': str(e), 'credit_balance': credit_bal_after}), 200
+        return jsonify({'ok': False, 'error': str(e)}), 200
 
 
 @bp.route('/api/backtest/run', methods=['POST'])
@@ -1915,134 +1892,40 @@ def api_market_ohlc():
 
 @bp.route('/pricing')
 def pricing():
-    user_orders = []
-    if current_user.is_authenticated:
-        user_orders = (
-            PaymentOrder.query.filter_by(user_id=current_user.id)
-            .order_by(PaymentOrder.created_at.desc())
-            .limit(20)
-            .all()
-        )
-    return render_template('pricing.html', user_orders=user_orders)
+    return render_template('pricing.html')
 
 
 @bp.route('/credits')
-@login_required
 def credits_page():
-    """Institutional Credits Hub: Balance, Tier Quotas, PromptPay Top-Up Packs & Ledger."""
-    from app.models import CreditTransaction
-    from app.entitlements import get_user_tier_usage, CREDIT_PACKS, CREDIT_COSTS, TIER_LIMITS
-
-    usage = get_user_tier_usage(current_user)
-    transactions = (
-        CreditTransaction.query.filter_by(user_id=current_user.id)
-        .order_by(CreditTransaction.created_at.desc())
-        .limit(50)
-        .all()
-    )
-    return render_template(
-        'credits.html',
-        usage=usage,
-        credit_packs=list(CREDIT_PACKS.values()),
-        credit_packs_map=CREDIT_PACKS,
-        credit_costs=CREDIT_COSTS,
-        tier_limits=TIER_LIMITS,
-        transactions=transactions,
-    )
+    return redirect(url_for('main.pricing'))
 
 
 @bp.route('/pricing/checkout', methods=['POST'])
 @bp.route('/pricing/create-order', methods=['POST'])
 @login_required
 def pricing_checkout():
-    payload = request.get_json(silent=True) or request.form or {}
-    plan_code = (payload.get('plan_code') or '').strip().upper()
-    if plan_code not in ('PRO_MONTHLY', 'LIFETIME', 'CREDIT_STARTER', 'CREDIT_TRADER', 'CREDIT_PRO'):
-        return jsonify({'ok': False, 'error': 'แพ็กเกจไม่ถูกต้อง'}), 400
-
-    try:
-        from app.payments import create_payment_order, PLAN_CATALOG
-        order = create_payment_order(current_user, plan_code)
-        plan_info = PLAN_CATALOG.get(plan_code, {})
-        return jsonify({
-            'ok': True,
-            'order_ref': order.order_ref,
-            'plan_code': order.plan_code,
-            'plan_name': plan_info.get('name_th', plan_code),
-            'amount_thb': order.amount_thb,
-            'qr_payload': order.qr_payload,
-            'status': order.status,
-        }), 200
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'ok': False, 'error': str(e)}), 500
+    return jsonify({'ok': False, 'error': 'ระบบนี้ใช้งานฟรีสำหรับสมาชิก ไม่มีการชำระเงิน'}), 410
 
 
 @bp.route('/pricing/sandbox-pay/<order_ref>', methods=['POST'])
 @login_required
 def pricing_sandbox_pay(order_ref):
-    allow_sandbox = bool(getattr(current_user, 'is_admin', False) or current_app.config.get('ENABLE_SANDBOX_PAY', False))
-    if not allow_sandbox:
-        flash('โหมดทดสอบ Sandbox Pay เปิดใช้งานเฉพาะผู้ดูแลระบบเท่านั้น', 'danger')
-        return redirect(url_for('main.pricing'))
-
-    order = PaymentOrder.query.filter_by(order_ref=order_ref, user_id=current_user.id).first_or_404()
-    try:
-        from app.payments import activate_order_payment
-        activate_order_payment(order, raw_payload='sandbox_auto_pay_confirmed')
-        flash(f'ชำระเงินอัตโนมัติ (Sandbox) สำเร็จ! เปิดใช้งานแพ็กเกจ {order.plan_code} แล้ว', 'success')
-    except Exception as e:
-        db.session.rollback()
-        flash(f'เกิดข้อผิดพลาดในการยืนยันชำระเงิน: {e}', 'danger')
+    flash('ระบบนี้ใช้งานฟรีสำหรับสมาชิก ไม่มีการชำระเงิน', 'info')
     return redirect(url_for('main.pricing'))
 
 
 @bp.route('/pricing/submit-slip/<order_ref>', methods=['POST'])
 @login_required
 def pricing_submit_slip(order_ref):
-    order = PaymentOrder.query.filter_by(order_ref=order_ref, user_id=current_user.id).first_or_404()
-    slip_ref = (request.form.get('slip_ref') or '').strip()[:128]
-    if not slip_ref:
-        flash('กรุณากรอกเลขที่สลิปอ้างอิง', 'warning')
-        return redirect(url_for('main.pricing'))
-    order.slip_ref = slip_ref
-    db.session.commit()
-    try:
-        from app.payments import verify_slip_with_slipok
-        res = verify_slip_with_slipok(order, slip_ref)
-        verified = False
-        detail = ''
-        if isinstance(res, dict):
-            verified = bool(res.get('ok'))
-            detail = str(res.get('message') or res.get('detail') or res.get('status') or '')
-        elif isinstance(res, tuple) and len(res) >= 1:
-            verified = bool(res[0])
-            detail = str(res[1]) if len(res) > 1 else ''
-        if verified:
-            suffix = f' ({detail})' if detail else ''
-            flash(f'ตรวจสอบสลิปอัตโนมัติผ่านแล้ว! เปิดใช้งานแพ็กเกจ {order.plan_code} เรียบร้อย{suffix}', 'success')
-            return redirect(url_for('main.pricing'))
-    except Exception:
-        pass
-    flash(f'บันทึกเลขที่สลิป ({slip_ref}) สำหรับคำสั่งซื้อ {order.order_ref} แล้ว ทีมงานจะตรวจสอบโดยเร็ว', 'success')
+    flash('ระบบนี้ใช้งานฟรีสำหรับสมาชิก ไม่มีการชำระเงิน', 'info')
     return redirect(url_for('main.pricing'))
 
 
 @bp.route('/pricing/receipt/<order_ref>')
 @login_required
 def pricing_receipt(order_ref):
-    order = PaymentOrder.query.filter_by(order_ref=order_ref).first_or_404()
-    if order.user_id != current_user.id and not getattr(current_user, 'is_admin', False):
-        flash('ไม่มีสิทธิ์เข้าถึงใบเสร็จรายการนี้', 'danger')
-        return redirect(url_for('main.pricing'))
-    order_user = User.query.get(order.user_id)
-    plan_info = {}
-    try:
-        from app.payments import PLAN_CATALOG
-        plan_info = PLAN_CATALOG.get(order.plan_code, {})
-    except Exception:
-        pass
-    return render_template('receipt.html', order=order, order_user=order_user, plan_info=plan_info)
+    flash('ระบบนี้ใช้งานฟรีสำหรับสมาชิก ไม่มีใบเสร็จการชำระเงิน', 'info')
+    return redirect(url_for('main.pricing'))
 
 
 @bp.route('/contact', methods=['GET', 'POST'])
@@ -2101,10 +1984,6 @@ def edit_strategy(id):
             return redirect(url_for('main.bot_control'))
 
         strat.is_active = parse_bool(request.form.get('is_active'))
-        if strat.is_active and not getattr(strat, 'paper_mode', False) and not getattr(current_user, 'has_active_plan', True):
-            db.session.rollback()
-            flash('แพ็กเกจของคุณหมดอายุแล้ว กรุณาต่ออายุที่หน้าแพ็กเกจ (/pricing) เพื่อเปิดบอทเทรดเงินจริง', 'warning')
-            return redirect(url_for('main.pricing'))
 
         if (request.form.get('wallet_id') or '').strip().upper() == 'AUTO_NEW':
             from app.wallets import create_dedicated_bot_wallet
@@ -2128,10 +2007,6 @@ def toggle_strategy(id):
         return redirect(url_for('main.bot_control'))
 
     will_activate = not bool(strat.is_active)
-    if will_activate and not getattr(strat, 'paper_mode', False) and not getattr(current_user, 'has_active_plan', True):
-        flash('แพ็กเกจของคุณหมดอายุแล้ว กรุณาต่ออายุที่หน้าแพ็กเกจ (/pricing) เพื่อเปิดบอทเทรดเงินจริง (โหมดจำลองยังใช้งานได้ฟรี)', 'warning')
-        return redirect(url_for('main.pricing'))
-
     strat.is_active = will_activate
     db.session.commit()
     state = 'activated' if strat.is_active else 'paused'

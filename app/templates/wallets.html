@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}กระเป๋าเงิน &amp; จัดสรรวงเงิน — Bitkub Bot{% endblock %}
-{% block page_title %}<span data-i18n="wallets.title">กระเป๋าเงิน (Vaults)</span>{% endblock %}
+{% block page_title %}<span data-i18n="nav.wallets">กระเป๋าเงิน</span>{% endblock %}
 
 {% block content %}
 <div class="mx-auto" style="max-width: 1280px;">
@@ -8,9 +8,9 @@
     <section class="ios-card p-3 p-md-4 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
             <div>
-                <div class="d-flex align-items-center gap-2 mb-1">
-                    <span class="fw-semibold small text-body" data-i18n="wallets.title">กระเป๋าจัดสรรเงินทุน</span>
-                    <span class="text-secondary small" data-i18n="wallets.subtitle">แยกเงินกระเป๋าหลักออกจากบอทเทรด</span>
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <span class="fw-semibold small text-body" data-i18n="wallets.title">กระเป๋าเงิน</span>
+                    <span class="text-secondary small" data-i18n="wallets.subtitle">แยกเงินตามกลยุทธ์ กันบอทใช้เกินงบ</span>
                 </div>
                 <div class="fw-bold tabular-nums" style="font-size: clamp(1.7rem, 4vw, 2.4rem); line-height:1.15;">
                     ฿{{ "{:,.2f}".format(summary.total_vault_thb) }}
@@ -83,9 +83,9 @@
 
     <!-- 2. Wallet Vault Cards -->
     <section class="mb-4">
-        <div class="d-flex justify-content-between align-items-center mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <h5 class="fw-bold mb-0"><i class="fas fa-wallet text-primary me-2"></i>กระเป๋าเงินทั้งหมด ({{ summary.wallet_cards|length }})</h5>
-            <small class="text-secondary">ล็อกกระเป๋าเพื่อห้ามบอทดึงเงินได้ตลอดเวลา</small>
+            <small class="text-secondary">ล็อกกระเป๋าเพื่อห้ามบอทดึงเงิน</small>
         </div>
         <div class="row g-3">
             {% for card in summary.wallet_cards %}
@@ -218,11 +218,11 @@
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-6 col-md-2">
+            <div class="col-12 col-sm-6 col-md-2">
                 <label class="form-label small text-secondary fw-semibold mb-1">จำนวนเงิน (฿)</label>
                 <input type="number" name="amount_thb" min="10" step="10" value="500" class="form-control ios-input tabular-nums" required>
             </div>
-            <div class="col-6 col-md-2">
+            <div class="col-12 col-sm-6 col-md-2">
                 <label class="form-label small text-secondary fw-semibold mb-1">ความถี่</label>
                 <select name="interval" class="form-select ios-select">
                     <option value="daily">ทุกวัน</option>
@@ -230,11 +230,11 @@
                     <option value="monthly">ทุกเดือน</option>
                 </select>
             </div>
-            <div class="col-6 col-md-2">
+            <div class="col-12 col-sm-6 col-md-2">
                 <label class="form-label small text-secondary fw-semibold mb-1">เวลา (ไทย)</label>
                 <input type="time" name="schedule_time" value="09:00" class="form-control ios-input">
             </div>
-            <div class="col-6 col-md-2">
+            <div class="col-12 col-sm-6 col-md-2">
                 <button type="submit" class="ios-btn-primary w-100 py-2 fw-semibold">
                     <i class="fas fa-plus me-1"></i>เพิ่มกฎออม
                 </button>
@@ -382,7 +382,7 @@
                                 <option value="#AF52DE">ม่วง iOS</option>
                                 <option value="#00C7BE">เขียวมิ้นท์</option>
                                 <option value="#FF2D55">ชมพูแดง</option>
-                                <option value="#007AFF">น้ำเงิน</option>
+                                <option value="#1F5FA8">น้ำเงิน</option>
                                 <option value="#FF9500">ส้มทอง</option>
                             </select>
                         </div>
@@ -437,7 +437,7 @@
                                  style="width: {{ [pct, 100]|min }}%;"></div>
                         </div>
                         {% endif %}
-                        <form method="POST" action="{{ url_for('main.wallets_assign_bot') }}" class="d-flex align-items-center gap-1 mt-2">
+                        <form method="POST" action="{{ url_for('main.wallets_assign_bot') }}" class="wallet-assign-form d-flex flex-wrap align-items-center gap-1 mt-2">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="strategy_id" value="{{ s.id }}">
                             <select name="wallet_id" class="form-select form-select-sm ios-select py-1" style="font-size:0.72rem; min-width:0;">
@@ -467,9 +467,9 @@
                     <table class="table table-sm table-hover align-middle mb-0 ios-table table-sticky">
                         <thead>
                             <tr class="small text-secondary">
-                                <th>เวลา</th>
+                                <th class="text-nowrap">เวลา</th>
                                 <th>รายการ</th>
-                                <th class="text-end">จำนวน (฿)</th>
+                                <th class="text-end text-nowrap">จำนวน</th>
                             </tr>
                         </thead>
                         <tbody>

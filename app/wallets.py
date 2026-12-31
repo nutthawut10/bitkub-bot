@@ -23,7 +23,7 @@ DEFAULT_WALLETS = [
         'name': 'กระเป๋าหลัก (Main)',
         'wallet_type': 'MAIN',
         'is_locked': False,
-        'color': '#1652F0',
+        'color': '#1F5FA8',
         'icon': 'fa-building-columns',
         'description': 'เงินทุนหลักก่อนแบ่งไปเทรดหรือเก็บออม ป้องกันบอทดึงเงินเกินงบ',
     },
@@ -135,6 +135,13 @@ def create_dedicated_bot_wallet(user_id: int, strategy: TradeSettings) -> Wallet
         db.session.commit()
         return existing
 
+    from app.entitlements import can_create_bot_vault
+    from app.models import User
+    owner = db.session.get(User, user_id)
+    ok_vault, vault_reason = can_create_bot_vault(owner)
+    if not ok_vault:
+        raise ValueError(vault_reason)
+
     base = str(strategy.symbol or 'COIN').upper().replace('_THB', '').replace('THB_', '')
     stype = str(strategy.strategy_type or 'BOT').upper()
     w = WalletAccount(
@@ -144,7 +151,7 @@ def create_dedicated_bot_wallet(user_id: int, strategy: TradeSettings) -> Wallet
         wallet_type='BOT_VAULT',
         balance_thb=0.0,
         is_locked=False,
-        color='#1652F0',
+        color='#1F5FA8',
         icon='fa-robot',
         description=f'กระเป๋าแยกเฉพาะบอท #{strategy.id} • {stype} {strategy.symbol}'[:200],
         strategy_id=strategy.id,
@@ -477,7 +484,7 @@ def sync_main_wallet_with_bitkub(user_id, bitkub_thb):
     return True, f'ซิงก์ยอดจาก Bitkub เรียบร้อย (กระเป๋าหลักคงเหลือ ฿{target_main:,.2f})'
 
 
-def create_custom_wallet(user_id, name, initial_thb=0.0, color='#1652F0', icon='fa-piggy-bank', description='', is_locked=False):
+def create_custom_wallet(user_id, name, initial_thb=0.0, color='#1F5FA8', icon='fa-piggy-bank', description='', is_locked=False):
     """Create a custom sub-wallet vault for a user."""
     clean_name = (name or '').strip()[:80]
     if not clean_name:
@@ -493,7 +500,7 @@ def create_custom_wallet(user_id, name, initial_thb=0.0, color='#1652F0', icon='
         balance_thb=init_bal,
         total_deposited_thb=init_bal,
         is_locked=bool(is_locked),
-        color=(color or '#1652F0')[:24],
+        color=(color or '#1F5FA8')[:24],
         icon=(icon or 'fa-wallet')[:40],
         description=(description or '')[:200],
     )

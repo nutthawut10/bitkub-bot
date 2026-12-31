@@ -81,6 +81,12 @@ def create_app(config_class=Config):
     db.init_app(app)
     login_manager.init_app(app)
 
+    @login_manager.unauthorized_handler
+    def _unauthorized():
+        if _is_json_request():
+            return jsonify({'ok': False, 'error': 'กรุณาเข้าสู่ระบบ'}), 401
+        return redirect(url_for('auth.login', next=request.path))
+
     # Expose csrf_token() globally in Jinja templates
     app.jinja_env.globals['csrf_token'] = generate_csrf_token
 

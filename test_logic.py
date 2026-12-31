@@ -1515,7 +1515,7 @@ class TestLineBotAndMorningBriefing(unittest.TestCase):
         self.assertTrue(cfg['has_secret'])
         self.assertEqual(cfg['default_user_id'], 'U_OWNER_001')
         self.assertEqual(cfg['morning_time'], '08:00')
-        self.assertEqual(cfg['webhook_url'], 'https://dca.que-home.com/api/line/webhook')
+        self.assertEqual(cfg['webhook_url'], 'https://saving.nutthawut.dev/api/line/webhook')
 
         bkk = timezone(timedelta(hours=7))
         with patch('app.line_bot.build_morning_briefing_flex', return_value={'type': 'flex', 'altText': 'Morning', 'contents': {'type': 'bubble'}}), \
@@ -1594,28 +1594,30 @@ class TestGoalPhaseSecurityRiskAndSaaS(unittest.TestCase):
             db.session.remove()
             db.drop_all()
 
-    def test_scheduler_skips_expired_live_bot_but_runs_paper_bot(self):
+    def test_scheduler_runs_live_and_paper_bots_for_free_members(self):
         with self.app.app_context():
-            expired_user = User(
-                username='expired_u',
-                plan='TRIAL',
+            member = User(
+                username='member_u',
+                plan='MEMBER',
                 plan_expires_at=datetime.utcnow() - timedelta(days=2),
                 is_admin=False,
+                is_active_account=True,
             )
-            expired_user.set_password('StrongPass123!')
-            db.session.add(expired_user)
+            member.set_password('StrongPass123!')
+            db.session.add(member)
             db.session.commit()
 
-            live_bot = TradeSettings(user_id=expired_user.id, symbol='BTC_THB', strategy_type='DCA', dca_amount=500.0, is_active=True, paper_mode=False)
-            paper_bot = TradeSettings(user_id=expired_user.id, symbol='ETH_THB', strategy_type='DCA', dca_amount=500.0, is_active=True, paper_mode=True)
+            live_bot = TradeSettings(user_id=member.id, symbol='BTC_THB', strategy_type='DCA', dca_amount=500.0, is_active=True, paper_mode=False)
+            paper_bot = TradeSettings(user_id=member.id, symbol='ETH_THB', strategy_type='DCA', dca_amount=500.0, is_active=True, paper_mode=True)
             db.session.add_all([live_bot, paper_bot])
             db.session.commit()
+            live_id = live_bot.id
             paper_id = paper_bot.id
 
         called = []
         with patch('app.scheduler.dispatch_strategy', side_effect=lambda s: called.append(s.id) or True):
             self.assertTrue(run_strategy_cycle(self.app))
-        self.assertEqual(called, [paper_id])
+        self.assertEqual(set(called), {live_id, paper_id})
 
     def test_global_daily_circuit_breaker_and_real_fill_parsing(self):
         from app.trading import check_daily_circuit_breaker
@@ -1655,10 +1657,10 @@ class TestGoalPhaseSecurityRiskAndSaaS(unittest.TestCase):
             self.assertFalse(execute_order(mock_client, strat, 'BUY', 1000.0, 1000000.0, label='DCA'))
             self.assertEqual(mock_client.place_bid.call_count, 0)
 
-    def test_referral_signup_grants_15_bonus_days_to_both(self):
+    def test_referral_signup_links_referrer_without_paid_days(self):
         with self.app.app_context():
             base_exp = datetime.utcnow() + timedelta(days=30)
-            ref_user = User(username='referrer1', plan='TRIAL', plan_expires_at=base_exp, referral_code='KBREF777')
+            ref_user = User(username='referrer1', plan='MEMBER', plan_expires_at=base_exp, referral_code='KBREF777')
             ref_user.set_password('StrongPass123!')
             db.session.add(ref_user)
             db.session.commit()
@@ -1688,8 +1690,10 @@ class TestGoalPhaseSecurityRiskAndSaaS(unittest.TestCase):
             ref_u = db.session.get(User, ref_id)
             self.assertIsNotNone(new_u)
             self.assertEqual(new_u.referred_by_id, ref_id)
-            self.assertGreaterEqual(new_u.plan_days_left, 74)  # 60 + 15 bonus
-            self.assertGreaterEqual((ref_u.plan_expires_at - base_exp).days, 14)  # +15 bonus
+            self.assertEqual(new_u.plan, 'MEMBER')
+            self.assertTrue(new_u.has_active_plan)
+            self.assertEqual(new_u.plan_days_left, 0)
+            self.assertEqual(ref_u.plan_expires_at, base_exp)
 
 
 class TestWave3IsolationSecurityAndTradingFixes(unittest.TestCase):
@@ -2098,6 +2102,16 @@ class TestSocialMediaUploadsPinMentionAndModeration(unittest.TestCase):
         self.assertEqual(r_pi.status_code, 200)
         img_url = r_pi.get_json()['image_url']
         self.assertTrue(img_url.startswith('/static/uploads/posts/'))
+        self.assertIn(f'posts_u{self.u1_id}_', img_url)
+
+        # Another user cannot attach someone else's unused upload
+        c2, h2 = self._login(self.u2_id)
+        r_steal = c2.post(
+            '/api/social/posts',
+            json={'content': 'Trying stolen image', 'image_url': img_url},
+            headers=h2,
+        )
+        self.assertEqual(r_steal.status_code, 400)
 
         r_post = c1.post(
             '/api/social/posts',
@@ -2158,6 +2172,28 @@ class TestSocialMediaUploadsPinMentionAndModeration(unittest.TestCase):
         matched = r_q.get_json().get('matched_users', [])
         self.assertTrue(any(u['username'] == 'soc_bob' for u in matched))
 
+        c2, _h2 = self._login(self.u2_id)
+        r_n = c2.get('/api/social/notifications')
+        self.assertEqual(r_n.status_code, 200)
+        mention = next(n for n in r_n.get_json()['notifications'] if n['notif_type'] == 'MENTION')
+        self.assertEqual(mention['url'], f'/community?post={p1}')
+
+    def test_inactive_profile_returns_html_404(self):
+        c1, _h1 = self._login(self.u1_id)
+        with self.app.app_context():
+            u2 = db.session.get(User, self.u2_id)
+            u2.is_active_account = False
+            db.session.commit()
+        r = c1.get('/u/soc_bob')
+        self.assertEqual(r.status_code, 404)
+        self.assertIn('text/html', r.content_type)
+        self.assertNotIn(b'User not found', r.data)
+
+        guest = self.app.test_client()
+        r_guest = guest.get('/api/social/notifications')
+        self.assertEqual(r_guest.status_code, 401)
+        self.assertFalse(r_guest.get_json().get('ok'))
+
     def test_admin_content_report_resolve_delete_post(self):
         from app.models import ContentReport, SocialPost
         c_adm, h_adm = self._login(self.adm_id)
@@ -2165,8 +2201,13 @@ class TestSocialMediaUploadsPinMentionAndModeration(unittest.TestCase):
         c2, h2 = self._login(self.u2_id)
 
         pid = c2.post('/api/social/posts', json={'content': 'Spam promo link'}, headers=h2).get_json()['post']['id']
+        r_missing = c1.post('/api/social/report', json={'target_type': 'POST', 'target_id': 999999, 'reason': 'Spam'}, headers=h1)
+        self.assertEqual(r_missing.status_code, 404)
         r_rep = c1.post('/api/social/report', json={'target_type': 'POST', 'target_id': pid, 'reason': 'Spam'}, headers=h1)
         self.assertEqual(r_rep.status_code, 201)
+        r_dup = c1.post('/api/social/report', json={'target_type': 'POST', 'target_id': pid, 'reason': 'Spam again'}, headers=h1)
+        self.assertEqual(r_dup.status_code, 200)
+        self.assertTrue(r_dup.get_json().get('duplicate'))
 
         with self.app.app_context():
             rep = ContentReport.query.filter_by(target_id=pid).first()
@@ -2682,59 +2723,52 @@ class TestCreditSystemEntitlementsAndHighScale(unittest.TestCase):
         payload['csrf_token'] = 'csrf-credit-123'
         return client.post(url, data=payload, follow_redirects=False)
 
-    def test_atomic_credit_deduction_402_and_ledger(self):
+    def test_credits_retired_and_chat_is_free(self):
         from app.entitlements import consume_credits, grant_credits
         from app.models import CreditTransaction
 
         with self.app.app_context():
-            # Starts with 2 credits -> consume 2 succeeds -> balance 0
             ok, bal, err = consume_credits(self.free_id, 2, 'AI_ANALYZE', description='BTC analysis')
             self.assertTrue(ok)
             self.assertEqual(bal, 0)
             self.assertEqual(err, '')
 
-            # Consuming 1 more fails atomically with balance still 0
             ok2, bal2, err2 = consume_credits(self.free_id, 1, 'AGENT_CHAT', description='Chat')
-            self.assertFalse(ok2)
+            self.assertTrue(ok2)
             self.assertEqual(bal2, 0)
-            self.assertTrue(bool(err2))
+            self.assertEqual(err2, '')
 
-            # Ledger recorded exactly 1 debit row
             txs = CreditTransaction.query.filter_by(user_id=self.free_id).all()
-            self.assertEqual(len(txs), 1)
-            self.assertEqual(txs[0].amount, -2)
-            self.assertEqual(txs[0].balance_after, 0)
+            self.assertEqual(len(txs), 0)
 
-        # Web /api/chat/send returns HTTP 402 when credit_balance == 0
+            ok_g, bal_g = grant_credits(self.free_id, 10, 'ADMIN_GRANT', description='Bonus')
+            self.assertTrue(ok_g)
+            self.assertEqual(bal_g, 0)
+
         c = self.app.test_client()
         with c.session_transaction() as sess:
             sess['_user_id'] = str(self.free_id)
             sess['_fresh'] = True
             sess['_sv'] = 1
-        r_402 = self._post_with_csrf(c, '/api/chat/send', {'message': 'สวัสดี'}, is_json=True)
-        self.assertEqual(r_402.status_code, 402)
-        self.assertFalse(r_402.get_json()['ok'])
+        with patch('app.agent_chat.run_agentic_chat', return_value={'ok': True, 'reply': 'พร้อมช่วย'}):
+            r_chat = self._post_with_csrf(c, '/api/chat/send', {'message': 'สวัสดี'}, is_json=True)
+        self.assertEqual(r_chat.status_code, 200)
+        self.assertTrue(r_chat.get_json()['ok'])
 
-        # Grant +10 credits -> succeeds
-        with self.app.app_context():
-            ok_g, bal_g = grant_credits(self.free_id, 10, 'ADMIN_GRANT', description='Bonus')
-            self.assertTrue(ok_g)
-            self.assertEqual(bal_g, 10)
+        r_checkout = self._post_with_csrf(c, '/pricing/checkout', {'plan_code': 'CREDIT_TRADER'}, is_json=True)
+        self.assertEqual(r_checkout.status_code, 410)
 
-    def test_credit_pack_activation_tier_quotas_and_admin_adjust(self):
+    def test_free_member_quotas_and_retired_credit_adjust(self):
         from app.entitlements import can_create_bot, can_create_smart_trade, get_user_tier_usage
         from app.models import SmartTrade
-        from app.payments import activate_order_payment, create_payment_order
 
         with self.app.app_context():
             u = db.session.get(User, self.free_id)
-            # FREE tier: 0 live bots allowed, max 3 paper bots, max 2 smart trades
             ok_live, _ = can_create_bot(u, is_paper=False)
-            self.assertFalse(ok_live)
+            self.assertTrue(ok_live)
             ok_paper, _ = can_create_bot(u, is_paper=True)
             self.assertTrue(ok_paper)
 
-            # Create 2 active smart trades -> 3rd blocked by FREE quota (limit=2)
             for idx in range(2):
                 db.session.add(SmartTrade(
                     user_id=u.id,
@@ -2747,22 +2781,14 @@ class TestCreditSystemEntitlementsAndHighScale(unittest.TestCase):
                 ))
             db.session.commit()
             ok_st, _ = can_create_smart_trade(u)
-            self.assertFalse(ok_st)
+            self.assertTrue(ok_st)
 
             usage = get_user_tier_usage(u)
-            self.assertEqual(usage['tier'], 'FREE')
+            self.assertEqual(usage['tier'], 'MEMBER')
             self.assertEqual(usage['smart_trades_used'], 2)
+            self.assertEqual(usage['credit_balance'], 0)
+            self.assertEqual(usage['limits']['max_bot_vaults'], 80)
 
-            # Credit pack purchase + activation grants +900 credits WITHOUT overwriting plan!
-            order = create_payment_order(u, 'CREDIT_TRADER')
-            self.assertEqual(order.plan_code, 'CREDIT_TRADER')
-            self.assertEqual(order.amount_thb, 299.0)
-            activate_order_payment(order, raw_payload='test_pack')
-            u = db.session.get(User, self.free_id)
-            self.assertEqual(u.plan, 'FREE')
-            self.assertEqual(u.credit_balance, 902)
-
-        # Admin credit adjustment endpoint (+50)
         ac = self.app.test_client()
         with ac.session_transaction() as sess:
             sess['_user_id'] = str(self.admin_id)
@@ -2775,7 +2801,7 @@ class TestCreditSystemEntitlementsAndHighScale(unittest.TestCase):
         self.assertEqual(r_adj.status_code, 302)
         with self.app.app_context():
             u = db.session.get(User, self.free_id)
-            self.assertEqual(u.credit_balance, 952)
+            self.assertEqual(u.credit_balance, 2)
 
     def test_ohlc_45s_shared_cache_and_scheduler_cycle(self):
         from app.bitkub_client import BitkubClient, _CACHE
@@ -2806,6 +2832,126 @@ class TestCreditSystemEntitlementsAndHighScale(unittest.TestCase):
             ran = run_strategy_cycle(self.app)
         self.assertTrue(ran)
         self.assertEqual(len(dispatched), 2)
+
+
+class TestProductionBackendHardening(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            user = User(username='harden_user', email='harden@example.com', email_verified=True, paper_thb=100000.0)
+            user.set_password('StrongPass123!')
+            db.session.add(user)
+            db.session.commit()
+            self.user_id = user.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def test_empty_webhook_token_is_rejected_and_users_get_unique_tokens(self):
+        from app.octobot import ensure_user_webhook_token
+
+        client = self.app.test_client()
+        r_empty = client.post('/api/webhook/tradingview/', json={'action': 'BUY'})
+        self.assertIn(r_empty.status_code, (401, 404, 405))
+        r_blank = client.post('/api/webhook/tradingview/%20', json={'action': 'BUY'})
+        self.assertEqual(r_blank.status_code, 401)
+
+        with self.app.app_context():
+            u1 = db.session.get(User, self.user_id)
+            u2 = User(username='harden_user_2', paper_thb=100000.0)
+            u2.set_password('StrongPass123!')
+            db.session.add(u2)
+            db.session.commit()
+            t1 = ensure_user_webhook_token(u1)
+            t2 = ensure_user_webhook_token(u2)
+            self.assertTrue(t1.startswith('tv_'))
+            self.assertTrue(t2.startswith('tv_'))
+            self.assertNotEqual(t1, t2)
+
+        r_unknown = client.post('/api/webhook/tradingview/tv_not_a_real_token_value', json={'action': 'BUY', 'mode': 'paper'})
+        self.assertEqual(r_unknown.status_code, 401)
+
+    def test_line_webhook_rejects_missing_secret(self):
+        client = self.app.test_client()
+        body = b'{"events":[]}'
+        r = client.post('/api/line/webhook', data=body, content_type='application/json')
+        self.assertEqual(r.status_code, 503)
+        self.assertFalse(r.get_json()['ok'])
+
+    def test_password_policy_and_settings_audit_import(self):
+        from app.auth import password_policy_error
+        from app.models import AuditLog
+
+        self.assertTrue(password_policy_error('short'))
+        self.assertTrue(password_policy_error('onlyletters'))
+        self.assertEqual(password_policy_error('GoodPass1'), '')
+
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_csrf_token'] = 'harden-csrf'
+            sess['_user_id'] = str(self.user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+        r = client.post('/settings', data={
+            'csrf_token': 'harden-csrf',
+            'form_section': 'change_password',
+            'current_password': 'StrongPass123!',
+            'new_password': 'abcdef',
+            'confirm_password': 'abcdef',
+        }, follow_redirects=False)
+        self.assertEqual(r.status_code, 302)
+        with self.app.app_context():
+            user = db.session.get(User, self.user_id)
+            self.assertTrue(user.check_password('StrongPass123!'))
+
+        r_ok = client.post('/settings', data={
+            'csrf_token': 'harden-csrf',
+            'form_section': 'change_password',
+            'current_password': 'StrongPass123!',
+            'new_password': 'BetterPass9',
+            'confirm_password': 'BetterPass9',
+        }, follow_redirects=False)
+        self.assertEqual(r_ok.status_code, 302)
+        with self.app.app_context():
+            user = db.session.get(User, self.user_id)
+            self.assertTrue(user.check_password('BetterPass9'))
+            self.assertGreaterEqual(AuditLog.query.filter_by(user_id=self.user_id, action='PASSWORD_CHANGE').count(), 1)
+
+    def test_octobot_profile_respects_bot_quota(self):
+        from app.entitlements import MEMBER_LIMITS
+        from app.octobot import OCTOBOT_PROFILES
+
+        profile = next(p for p in OCTOBOT_PROFILES if len(p.get('bots') or []) >= 2)
+        needed = len(profile['bots'])
+        with self.app.app_context():
+            for i in range(int(MEMBER_LIMITS['max_paper_bots']) - needed + 1):
+                db.session.add(TradeSettings(
+                    user_id=self.user_id,
+                    symbol='BTC_THB',
+                    strategy_type='DCA',
+                    paper_mode=True,
+                    is_active=False,
+                ))
+            db.session.commit()
+
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_csrf_token'] = 'harden-csrf'
+            sess['_user_id'] = str(self.user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+        r = client.post(
+            '/api/octobot/profile/activate',
+            json={'profile_id': profile['id'], 'paper_mode': True},
+            headers={'X-CSRFToken': 'harden-csrf'},
+        )
+        self.assertEqual(r.status_code, 200)
+        payload = r.get_json()
+        self.assertFalse(payload['ok'])
+        self.assertIn('โควตา', payload['error'])
 
 
 if __name__ == '__main__':

@@ -63,7 +63,7 @@ OCTOBOT_PROFILES = [
         'badge': 'LOW RISK • LONG',
         'risk': 'LOW',
         'icon': 'fa-water',
-        'color': '#007AFF',
+        'color': '#1F5FA8',
         'desc_th': 'จับจังหวะย่อตัวอัตโนมัติ: Smart DCA บน BTC + Value Averaging สะสมเพิ่มเมื่อ ETH ต่ำกว่า EMA50',
         'desc_en': 'Accumulates dips automatically: Smart DCA on BTC + Value Averaging on ETH.',
         'bots': [
@@ -104,11 +104,24 @@ OCTOBOT_PROFILES = [
 ]
 
 
+def _is_valid_webhook_token(token) -> bool:
+    value = str(token or '').strip()
+    return value.startswith('tv_') and len(value) >= 20
+
+
 def ensure_user_webhook_token(user: User) -> str:
-    if not getattr(user, 'webhook_token', None):
-        user.webhook_token = 'tv_' + secrets.token_hex(16)
-        db.session.commit()
-    return user.webhook_token
+    token = str(getattr(user, 'webhook_token', None) or '').strip()
+    if _is_valid_webhook_token(token):
+        clash = User.query.filter(User.webhook_token == token, User.id != user.id).first()
+        if clash is None:
+            return token
+    for _ in range(6):
+        candidate = 'tv_' + secrets.token_hex(16)
+        if User.query.filter_by(webhook_token=candidate).first() is None:
+            user.webhook_token = candidate
+            db.session.commit()
+            return candidate
+    raise RuntimeError('Could not allocate a unique webhook token')
 
 
 def send_user_notification(user: User, message: str) -> dict:
@@ -292,14 +305,23 @@ def api_octobot_activate_profile():
     if not profile:
         return jsonify({'ok': False, 'error': 'ไม่พบโปรไฟล์ที่เลือก'}), 200
 
-    if not paper_mode and not getattr(current_user, 'has_active_plan', False):
-        return jsonify({
-            'ok': False,
-            'error': 'แพ็กเกจของคุณหมดอายุแล้ว กรุณาอัปเกรดที่ /pricing เพื่อเปิดบอทเงินจริง (โหมดจำลอง Paper ยังใช้งานได้ฟรี)',
-        }), 403
-
+    from app.entitlements import MEMBER_LIMITS, can_create_bot
     from app.wallets import get_default_wallet_for_strategy
     from app.trading import resolve_current_price
+
+    ok_quota, quota_reason = can_create_bot(current_user, is_paper=paper_mode)
+    if not ok_quota:
+        return jsonify({'ok': False, 'error': quota_reason}), 200
+    needed = len(profile.get('bots') or [])
+    current_count = TradeSettings.query.filter_by(user_id=current_user.id, paper_mode=paper_mode).count()
+    max_allowed = int(MEMBER_LIMITS['max_paper_bots'] if paper_mode else MEMBER_LIMITS['max_live_bots'])
+    if current_count + needed > max_allowed:
+        mode_label = 'Paper Bot' if paper_mode else 'Live Bot'
+        return jsonify({
+            'ok': False,
+            'error': f'โควตา {mode_label} ไม่พอสำหรับโปรไฟล์นี้ ({current_count}/{max_allowed} ตัว, ต้องการอีก {needed} ตัว)',
+        }), 200
+
     tickers = None
     if any(spec.get('strategy_type') == 'GRID' for spec in profile['bots']):
         try:
@@ -406,11 +428,6 @@ def _process_tradingview_signal(user: User, payload: dict):
         return {'ok': bool(res.get('ok')), 'mode': 'PAPER', 'detail': detail, 'price': live_price}
 
     # Live Bitkub execution
-    if not getattr(user, 'has_active_plan', False):
-        db.session.add(WebhookLog(user_id=user.id, symbol=symbol, action=action, mode='LIVE', status='REJECTED', detail='Plan expired — upgrade required for LIVE orders', payload_json=json.dumps(payload)[:1000]))
-        db.session.commit()
-        return {'ok': False, 'error': 'Plan expired; upgrade required for live webhook orders'}
-
     if not user.bitkub_api_key or not user.bitkub_api_secret:
         db.session.add(WebhookLog(user_id=user.id, symbol=symbol, action=action, mode='LIVE', status='REJECTED', detail='Missing Bitkub API keys', payload_json=json.dumps(payload)[:1000]))
         db.session.commit()
@@ -441,6 +458,9 @@ def _process_tradingview_signal(user: User, payload: dict):
 @bp.route('/api/webhook/tradingview/<token>', methods=['POST'])
 def api_tradingview_webhook(token):
     """External TradingView Alert Webhook endpoint authenticated via user's unique secret token."""
+    token = str(token or '').strip()
+    if not _is_valid_webhook_token(token):
+        return jsonify({'ok': False, 'error': 'Invalid webhook token'}), 401
     user = User.query.filter_by(webhook_token=token).first()
     if not user:
         return jsonify({'ok': False, 'error': 'Invalid webhook token'}), 401
@@ -472,8 +492,8 @@ def api_octobot_webhook_test():
 @bp.route('/api/octobot/webhook/rotate', methods=['POST'])
 @login_required
 def api_octobot_webhook_rotate():
-    current_user.webhook_token = 'tv_' + secrets.token_hex(16)
-    db.session.commit()
+    current_user.webhook_token = ''
+    ensure_user_webhook_token(current_user)
     new_url = f"{request.host_url.rstrip('/')}/api/webhook/tradingview/{current_user.webhook_token}"
     return jsonify({'ok': True, 'webhook_token': current_user.webhook_token, 'webhook_url': new_url}), 200
 

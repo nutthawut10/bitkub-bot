@@ -31,7 +31,7 @@ def _default_sim_vaults(total_thb=100000.0):
     trad_v = round(t * 0.25, 2)
     save_v = round(t - main_v - trad_v, 2)
     return [
-        {'id': 'MAIN', 'name': 'พอร์ตหลัก (Main)', 'type': 'MAIN', 'balance_thb': main_v, 'color': '#007AFF', 'icon': 'fa-building-columns', 'locked': False},
+        {'id': 'MAIN', 'name': 'พอร์ตหลัก (Main)', 'type': 'MAIN', 'balance_thb': main_v, 'color': '#1F5FA8', 'icon': 'fa-building-columns', 'locked': False},
         {'id': 'TRADING', 'name': 'พอร์ตเทรด (Trading)', 'type': 'TRADING', 'balance_thb': trad_v, 'color': '#FF9500', 'icon': 'fa-bolt', 'locked': False},
         {'id': 'SAVINGS', 'name': 'พอร์ตเก็บออม (Savings)', 'type': 'SAVINGS', 'balance_thb': save_v, 'color': '#34C759', 'icon': 'fa-piggy-bank', 'locked': False},
         {'id': 'RESERVE', 'name': 'พอร์ตล็อกกำไร (Reserve)', 'type': 'RESERVE', 'balance_thb': 0.0, 'color': '#5856D6', 'icon': 'fa-vault', 'locked': True},
