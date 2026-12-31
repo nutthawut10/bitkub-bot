@@ -30,8 +30,8 @@ DEFAULT_LISTING_TH = {
     'fullDescription': (
         'Stupid Bot คือแพลตฟอร์มบอทเทรดคริปโตอัตโนมัติและวิเคราะห์พอร์ตสำหรับผู้ใช้งาน Bitkub (THB Spot)\n\n'
         'ฟีเจอร์หลัก:\n'
-        '• บอทเทรดอัตโนมัติ 9 กลยุทธ์: Smart DCA พร้อม Safety Orders, Rebalance หลายเหรียญ, CDC Action Zone, '
-        'Grid Trading, RSI, EMA Trend, Breakout, Momentum และ Groq AI Trader\n'
+        '• บอทเทรดอัตโนมัติ 12 กลยุทธ์: Smart DCA พร้อม Safety Orders, Rebalance หลายเหรียญ, CDC Action Zone, '
+        'Grid Trading, RSI, EMA Trend, Breakout, Momentum, Groq AI Trader และกฎที่ออกแบบเอง\n'
         '• SmartTrade Terminal: กราฟราคาสดพร้อมเส้น Entry, Split Take-Profit 3 ไม้, Trailing TP, Stop-Loss และเลื่อน SL จุดคุ้มทุนอัตโนมัติ\n'
         '• กระเป๋าแยกบอท (Dedicated Bot Vaults) & ออมอัตโนมัติเข้ากระเป๋า (Wallet DCA): แยกเงินทุนแต่ละบอทและคำนวณต้นทุนกำไรสุทธิรวมค่าธรรมเนียม 0.25%\n'
         '• พอร์ตจำลองฟรี ฿100,000: ทดลองกลยุทธ์ด้วยราคาจริงก่อนเทรดจริง\n'

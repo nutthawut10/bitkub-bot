@@ -453,6 +453,36 @@
                     </form>
                 </div>
             </div>
+
+            <div class="col-12">
+                <div class="ios-card p-3 p-md-4">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <div class="sec-icon-badge"><i class="fas fa-satellite-dish"></i></div>
+                        <div>
+                            <h6 class="fw-bold mb-0">TradingView Webhook</h6>
+                            <small class="text-secondary">วาง URL นี้ใน Alert ของ TradingView เพื่อส่งคำสั่งซื้อขายเข้าบัญชีคุณ</small>
+                        </div>
+                    </div>
+                    <label for="tvWebhookUrl" class="form-label small fw-semibold text-secondary mb-1">Webhook URL ส่วนตัว</label>
+                    <textarea id="tvWebhookUrl" class="form-control ios-input font-monospace mb-2" rows="3" readonly>{{ tradingview_webhook_url }}</textarea>
+                    <button type="button" class="ios-btn-secondary px-3 py-2 fw-semibold text-nowrap mb-3" onclick="copyTradingViewWebhook()">
+                        <i class="fas fa-copy me-1"></i>คัดลอก
+                    </button>
+                    <div class="small text-secondary mb-3" style="overflow-wrap:anywhere;word-break:break-word;">
+                        ส่ง JSON เช่น <code>{"action":"BUY","symbol":"BTC_THB","amount_thb":500,"mode":"paper"}</code>
+                        · โหมด <code>paper</code> ใช้พอร์ตจำลอง · โหมด <code>live</code> ใช้เงินจริงเมื่อเชื่อม API แล้ว
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" id="btnTvWebhookTest" class="ios-btn-primary ios-btn-sm px-3 py-2 fw-semibold" onclick="testTradingViewWebhook(this)">
+                            <i class="fas fa-vial me-1"></i>ทดสอบแบบจำลอง
+                        </button>
+                        <button type="button" id="btnTvWebhookRotate" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="rotateTradingViewWebhook(this)">
+                            <i class="fas fa-rotate me-1"></i>สร้าง URL ใหม่
+                        </button>
+                    </div>
+                    <div id="tvWebhookResult" class="small mt-2 d-none"></div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -736,6 +766,65 @@ async function uploadSettingsAvatar(input) {
         const lang = (window.I18N && window.I18N.getLang) ? window.I18N.getLang() : 'th';
         document.getElementById('prefLangTh')?.classList.toggle('active', lang === 'th');
         document.getElementById('prefLangEn')?.classList.toggle('active', lang === 'en');
+    }
+
+    function copyTradingViewWebhook() {
+        const el = document.getElementById('tvWebhookUrl');
+        const value = el ? (el.value || el.textContent || '').trim() : '';
+        if (value && navigator.clipboard) navigator.clipboard.writeText(value);
+        if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast('คัดลอก Webhook URL แล้ว', 'success');
+    }
+
+    function showTradingViewResult(ok, message) {
+        const box = document.getElementById('tvWebhookResult');
+        if (!box) return;
+        box.classList.remove('d-none', 'text-success', 'text-danger');
+        box.classList.add(ok ? 'text-success' : 'text-danger');
+        box.textContent = message;
+    }
+
+    async function testTradingViewWebhook(btn) {
+        if (btn) btn.disabled = true;
+        try {
+            const csrf = document.querySelector('meta[name="csrf-token"]')?.content || document.getElementById('settingsCsrfToken')?.value || '';
+            const res = await fetch('/api/octobot/webhook/test', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                body: JSON.stringify({ action: 'BUY', symbol: 'BTC_THB', amount_thb: 500, mode: 'paper' })
+            });
+            const data = await res.json().catch(() => ({}));
+            const ok = !!(res.ok && data.ok);
+            showTradingViewResult(ok, ok ? (data.detail || 'ทดสอบ Webhook แบบจำลองสำเร็จ') : (data.error || data.detail || 'ทดสอบ Webhook ไม่สำเร็จ'));
+        } catch (err) {
+            showTradingViewResult(false, 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    async function rotateTradingViewWebhook(btn) {
+        if (!window.confirm('สร้าง URL ใหม่แล้ว URL เดิมจะใช้ไม่ได้ทันที ต้องการดำเนินการต่อหรือไม่?')) return;
+        if (btn) btn.disabled = true;
+        try {
+            const csrf = document.querySelector('meta[name="csrf-token"]')?.content || document.getElementById('settingsCsrfToken')?.value || '';
+            const res = await fetch('/api/octobot/webhook/rotate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                body: JSON.stringify({})
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.ok && data.webhook_url) {
+                const el = document.getElementById('tvWebhookUrl');
+                if (el) el.value = data.webhook_url;
+                showTradingViewResult(true, 'สร้าง Webhook URL ใหม่แล้ว อัปเดตใน TradingView ด้วย');
+            } else {
+                showTradingViewResult(false, data.error || 'สร้าง URL ใหม่ไม่สำเร็จ');
+            }
+        } catch (err) {
+            showTradingViewResult(false, 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     }
 
     function copyReferralLink() {

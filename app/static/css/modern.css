@@ -5655,3 +5655,11 @@ canvas {
 [data-bs-theme="dark"] .ptr-indicator {
     background: rgba(16, 28, 46, 0.92);
 }
+#tvWebhookUrl {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+    resize: none;
+    min-height: 4.6rem;
+    line-height: 1.45;
+}

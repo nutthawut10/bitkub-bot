@@ -3160,7 +3160,10 @@ class TestSeoCrawlerSupport(unittest.TestCase):
 
         llms = client.get('/llms.txt')
         self.assertEqual(llms.status_code, 200)
-        self.assertIn('Sitemap: http://localhost/sitemap.xml', llms.get_data(as_text=True))
+        llms_body = llms.get_data(as_text=True)
+        self.assertIn('Sitemap: http://localhost/sitemap.xml', llms_body)
+        self.assertIn('free after admin approval', llms_body)
+        self.assertIn('แอดมินอนุมัติ', llms_body)
 
     def test_private_app_and_private_profile_are_noindex(self):
         client = self.app.test_client()
@@ -3292,7 +3295,15 @@ class TestAdminApprovalAndFreeReferral(unittest.TestCase):
         self.assertEqual(member_settings.status_code, 200)
         member_html = member_settings.get_data(as_text=True)
         self.assertIn('เชื่อมต่อ LINE OA ส่วนตัว', member_html)
+        self.assertIn('TradingView Webhook', member_html)
+        self.assertIn('/api/webhook/tradingview/', member_html)
         self.assertNotIn('OctoBot Hub', member_html)
+
+        rotate = member.post('/api/octobot/webhook/rotate', json={}, headers={'X-CSRFToken': 'approve-csrf'})
+        self.assertEqual(rotate.status_code, 200)
+        rotate_data = rotate.get_json()
+        self.assertTrue(rotate_data.get('ok'))
+        self.assertIn('/api/webhook/tradingview/', rotate_data.get('webhook_url', ''))
 
         member_admin = member.get('/admin/', follow_redirects=False)
         self.assertEqual(member_admin.status_code, 403)
@@ -3567,6 +3578,8 @@ class TestStupidBotProductUpgrade(unittest.TestCase):
         self.assertIn('Dev.by Nutthawut', html)
         self.assertNotIn('Bitkub Bot', html)
         self.assertIn('logo-512.png', html)
+        self.assertIn('12 กลยุทธ์', html)
+        self.assertIn('แอดมินอนุมัติ', html)
 
         rules = sanitize_ruleset({
             'match': 'ALL',

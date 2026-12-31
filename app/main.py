@@ -1455,12 +1455,17 @@ def settings():
         .all()
     )
 
+    from app.octobot import ensure_user_webhook_token
+    webhook_token = ensure_user_webhook_token(current_user)
+    webhook_url = f"{request.host_url.rstrip('/')}/api/webhook/tradingview/{webhook_token}"
+
     return render_template(
         'settings.html',
         has_api_keys=has_api_keys,
         masked_key=masked_key,
         invited_friends=invited_friends,
         invited_count=User.query.filter_by(referred_by_id=current_user.id).count(),
+        tradingview_webhook_url=webhook_url,
     )
 
 

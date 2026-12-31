@@ -50,15 +50,16 @@
 ## 🇬🇧 English
 
 ### Overview
-**Stupid Bot** is a full-stack, multi-tenant crypto trading automation platform built specifically for **Bitkub (THB Spot)** with a calm, institutional Fintech interface (Light & Dark mode, Desktop `1440px+`, Mobile `390px`, and true Galaxy Z Fold 7 `344px` cover screen support). The product is free after signup: no monthly plans, credits, or checkout. Every user gets strictly isolated API credentials (Fernet AES encrypted), dedicated per-bot vaults, free ฿100,000 Paper Simulation, Groq LLM AI market intelligence, and a unified Agentic AI Assistant across both the Web App and LINE Official Account.
+**Stupid Bot** is a full-stack, multi-tenant crypto trading automation platform built specifically for **Bitkub (THB Spot)** with a calm, institutional Fintech interface (Light & Dark mode, Desktop `1440px+`, Mobile `390px`, and true Galaxy Z Fold 7 `344px` cover screen support). The product is free after admin approval: no monthly plans, credits, or checkout. Every user gets strictly isolated API credentials (Fernet AES encrypted), dedicated per-bot vaults, free ฿100,000 Paper Simulation, Groq LLM AI market intelligence, and a unified Agentic AI Assistant across both the Web App and LINE Official Account.
 
 ### Core Features
 
-#### 1. 9 Automated Trading Strategies + 3Commas-Style Enhancements
+#### 1. 12 Automated Trading Strategies + 3Commas-Style Enhancements
 - **Low Risk / Long-Term:** `Smart DCA` (with **3Commas-style Safety Orders** averaging down), `Portfolio Rebalance` (Single-Coin or **Multi-Coin Fund Basket**), `Value Averaging` (EMA-aware dip accumulation).
 - **Medium Risk / Swing:** `RSI Mean Reversion`, `EMA Trend Following (20/50)`, `Grid Trading` (auto-seeded bounds), `CDC Action Zone`, `MACD Trend`.
 - **High Risk / AI:** `Bollinger Breakout`, `Fast Momentum Scalper`, and **`Groq AI Trader (LLM_AI)`** powered by `openai/gpt-oss-120b` with automatic model fallback and cooldown protection.
-- **Universal Risk Controls:** Stop-Loss, Take-Profit, Trailing Stop, Cooldown, Per-User **Global Daily Circuit Breaker (%)**, and **100% Free Paper Mode** (runs all 9 strategies without Bitkub API keys).
+- **Custom:** `Custom Rules` so members can define buy/sell conditions from RSI, EMA, price, percent change, and volume.
+- **Universal Risk Controls:** Stop-Loss, Take-Profit, Trailing Stop, Cooldown, Per-User **Global Daily Circuit Breaker (%)**, and **100% Free Paper Mode** (runs every strategy without Bitkub API keys).
 
 #### 2. SmartTrade Terminal (`/smart-trade`)
 - Live Bitkub OHLC chart (`15m / 1H / 4H / 1D`) with real-time horizontal **Entry / TP1 / TP2 / TP3 / SL** target overlays.
@@ -88,15 +89,16 @@
 ## 🇹🇭 ภาษาไทย
 
 ### ภาพรวมระบบ
-**Stupid Bot** คือแพลตฟอร์มบอทเทรดคริปโตอัตโนมัติระดับ Production สำหรับกระดาน **Bitkub (THB Spot)** ที่ออกแบบด้วย Design System สไตล์ Fintech เรียบหรูเป็นหนึ่งเดียวทั้งเว็บ (รองรับทั้ง Light/Dark Mode, Desktop `1440px+`, มือถือ `390px` และหน้าจอนอก Galaxy Z Fold 7 `344px`) ใช้งานฟรีหลังสมัครสมาชิก ไม่มีแพ็กเกจรายเดือน ระบบเครดิต หรือการชำระเงิน รองรับหลายผู้ใช้งานแบบแยกบัญชีอิสระ 100% เข้ารหัส API Key ด้วย Fernet AES พร้อมพอร์ตจำลองฟรี ฿100,000, Groq AI วิเคราะห์ตลาด, แชทบอท Agentic ทั้งบนเว็บและ LINE OA
+**Stupid Bot** คือแพลตฟอร์มบอทเทรดคริปโตอัตโนมัติระดับ Production สำหรับกระดาน **Bitkub (THB Spot)** ที่ออกแบบด้วย Design System สไตล์ Fintech เรียบหรูเป็นหนึ่งเดียวทั้งเว็บ (รองรับทั้ง Light/Dark Mode, Desktop `1440px+`, มือถือ `390px` และหน้าจอนอก Galaxy Z Fold 7 `344px`) ใช้งานฟรีหลังแอดมินอนุมัติ ไม่มีแพ็กเกจรายเดือน ระบบเครดิต หรือการชำระเงิน รองรับหลายผู้ใช้งานแบบแยกบัญชีอิสระ 100% เข้ารหัส API Key ด้วย Fernet AES พร้อมพอร์ตจำลองฟรี ฿100,000, Groq AI วิเคราะห์ตลาด, แชทบอท Agentic ทั้งบนเว็บและ LINE OA
 
 ### ฟีเจอร์หลักครบวงจร
 
-#### 1. บอทเทรดอัตโนมัติ 9 กลยุทธ์ + ฟีเจอร์ระดับ 3Commas
+#### 1. บอทเทรดอัตโนมัติ 12 กลยุทธ์ + ฟีเจอร์ระดับ 3Commas
 - **ความเสี่ยงต่ำ / ออมระยะยาว:** `Smart DCA` (รองรับ **Safety Orders ไม้ถัวเฉลี่ยแบบ 3Commas**), `Rebalance` (เหรียญเดียวและ **กองทุนหลายเหรียญ Multi-Coin Fund**), `Value Averaging`
 - **ความเสี่ยงปานกลาง / เทรดรอบ:** `RSI Mean Reversion`, `EMA Trend Following (20/50)`, `Grid Trading`, `CDC Action Zone`, `MACD Trend`
 - **ความเสี่ยงสูง / AI:** `Bollinger Breakout`, `Fast Momentum Scalper` และ **`Groq AI Trader (LLM_AI)`** ขับเคลื่อนด้วยโมเดล `openai/gpt-oss-120b` พร้อมระบบ Auto-Fallback
-- **ระบบบริหารความเสี่ยง:** Stop-Loss, Take-Profit, Trailing Stop, Cooldown, **Global Daily Circuit Breaker (%)** รายบัญชี และ **โหมดจำลอง (Paper Mode) ฟรี 100%** (รันได้ครบทั้ง 9 กลยุทธ์โดยไม่ต้องใส่ Bitkub API Key)
+- **ออกแบบเอง:** `Custom Rules` ให้สมาชิกตั้งเงื่อนไขซื้อขายจาก RSI, EMA, ราคา, % เปลี่ยนแปลง และปริมาณซื้อขาย
+- **ระบบบริหารความเสี่ยง:** Stop-Loss, Take-Profit, Trailing Stop, Cooldown, **Global Daily Circuit Breaker (%)** รายบัญชี และ **โหมดจำลอง (Paper Mode) ฟรี 100%** (รันได้ครบทุกกลยุทธ์โดยไม่ต้องใส่ Bitkub API Key)
 
 #### 2. SmartTrade Terminal (`/smart-trade`)
 - กราฟราคาสดจาก Bitkub (`15m / 1H / 4H / 1D`) พร้อมเส้นประ **Entry / TP1 / TP2 / TP3 / Stop-Loss** บนกราฟแบบเรียลไทม์
