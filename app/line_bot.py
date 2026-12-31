@@ -1010,7 +1010,7 @@ def build_morning_briefing_flex(tickers: dict = None, matrix_rows: list = None, 
                         'style': 'primary',
                         'color': '#1F5FA8',
                         'height': 'sm',
-                        'action': {'type': 'uri', 'label': 'เปิด Signal Matrix', 'uri': f'{WEB_BASE_URL}/octobot'},
+                        'action': {'type': 'uri', 'label': 'เปิดแดชบอร์ด', 'uri': f'{WEB_BASE_URL}/dashboard'},
                     }
                 ],
             },
@@ -1288,7 +1288,7 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
             return [build_ai_signal_flex(sym, analysis)]
 
         if not user:
-            return [_text_msg(f'ยังไม่พบบัญชีที่เชื่อมไว้ กรุณาสร้างรหัสเชื่อมบัญชี (LNK-XXXXXX) ที่ {WEB_BASE_URL}/octobot แล้วส่ง "เชื่อมบัญชี LNK-XXXXXX"')]
+            return [_text_msg(f'ยังไม่พบบัญชีที่เชื่อมไว้ กรุณาสร้างรหัสเชื่อมบัญชี (LNK-XXXXXX) ที่ {WEB_BASE_URL}/settings#alerts แล้วส่ง "เชื่อมบัญชี LNK-XXXXXX"')]
 
         if action == 'portfolio':
             return [build_portfolio_flex(user)]
@@ -1326,7 +1326,7 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
         target_user = User.query.filter_by(line_link_code=code).first()
         now_utc = datetime.utcnow()
         if not target_user or not target_user.line_link_expires_at or target_user.line_link_expires_at < now_utc:
-            return [_text_msg(f'รหัสเชื่อมบัญชี "{code}" ไม่ถูกต้องหรือหมดอายุแล้ว (มีอายุ 10 นาที) กรุณากดสร้างรหัสใหม่ที่ {WEB_BASE_URL}/octobot')]
+            return [_text_msg(f'รหัสเชื่อมบัญชี "{code}" ไม่ถูกต้องหรือหมดอายุแล้ว (มีอายุ 10 นาที) กรุณากดสร้างรหัสใหม่ที่ {WEB_BASE_URL}/settings#alerts')]
         if source_user_id:
             # Detach this LINE ID from any other user to keep 1:1 isolation
             User.query.filter(User.line_user_id == source_user_id, User.id != target_user.id).update({'line_user_id': ''})
@@ -1337,7 +1337,7 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
         return [build_link_confirmation_flex(target_user)]
 
     if re.match(r'^(?:เชื่อมบัญชี|link)(?:\s+.*)?$', raw, re.IGNORECASE):
-        return [_text_msg(f'เพื่อความปลอดภัย กรุณาล็อกอินที่ {WEB_BASE_URL}/octobot แล้วกดปุ่ม "สร้างรหัสเชื่อม LINE" (LNK-XXXXXX) จากนั้นส่งข้อความ: เชื่อมบัญชี LNK-XXXXXX')]
+        return [_text_msg(f'เพื่อความปลอดภัย กรุณาล็อกอินที่ {WEB_BASE_URL}/settings#alerts แล้วกดปุ่ม "สร้างรหัสเชื่อม LINE" (LNK-XXXXXX) จากนั้นส่งข้อความ: เชื่อมบัญชี LNK-XXXXXX')]
 
     user = _resolve_user_for_line(source_user_id)
 
@@ -1369,7 +1369,7 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
             or bool(re.match(r'^(?:เปิดบอท|ปิดบอท|เตือน|alert)\b', raw, re.IGNORECASE))
         )
         if is_account_cmd:
-            return [_text_msg(f'ยังไม่พบบัญชีที่เชื่อมไว้ กรุณาสร้างรหัสเชื่อมบัญชี (LNK-XXXXXX) ที่ {WEB_BASE_URL}/octobot แล้วพิมพ์: เชื่อมบัญชี LNK-XXXXXX')]
+            return [_text_msg(f'ยังไม่พบบัญชีที่เชื่อมไว้ กรุณาสร้างรหัสเชื่อมบัญชี (LNK-XXXXXX) ที่ {WEB_BASE_URL}/settings#alerts แล้วพิมพ์: เชื่อมบัญชี LNK-XXXXXX')]
         # Unlinked users stay safely in read-only Q&A mode (no account actions)
         answer = _ask_groq_chat_assistant(raw)
         return [_text_msg(answer)]

@@ -46,7 +46,7 @@ BKK_OFFSET = timedelta(hours=7)
 ALLOWED_PAPER_STRATEGIES = {'DCA', 'RSI', 'TREND_EMA', 'GRID', 'LLM_AI', 'VALUE_AVG', 'BREAKOUT', 'MOMENTUM'}
 ALLOWED_INTERNAL_LINKS = {
     '/dashboard', '/bot', '/smart-trade', '/simulation', '/wallets',
-    '/octobot', '/community', '/profile', '/settings', '/pricing', '/contact',
+    '/community', '/profile', '/settings', '/pricing', '/contact',
 }
 
 
@@ -262,7 +262,7 @@ def _execute_agent_tool(user: User, name: str, args: dict, tickers: dict) -> dic
                 'tool': tool_name,
                 'ok': True,
                 'summary': f"ตั้งเตือนราคา #{alert.id} {norm_sym} {dir_th} ฿{target_px:,.2f} แล้ว",
-                'link': {'label': 'ตั้งค่า LINE OA', 'url': '/octobot'},
+                'link': {'label': 'ตั้งค่า LINE OA', 'url': '/settings#alerts'},
                 'data': {'alert_id': alert.id, 'symbol': norm_sym, 'target_price': target_px, 'direction': direction},
             }
 
@@ -346,7 +346,7 @@ def _execute_agent_tool(user: User, name: str, args: dict, tickers: dict) -> dic
             rows = compute_evaluator_matrix() or []
             top3 = rows[:3]
             if not top3:
-                return {'tool': tool_name, 'ok': False, 'summary': 'ยังดึงคะแนน Signal Matrix ไม่ได้ในขณะนี้', 'link': {'label': 'เปิด OctoBot Hub', 'url': '/octobot'}, 'data': {}}
+                return {'tool': tool_name, 'ok': False, 'summary': 'ยังดึงคะแนน Signal Matrix ไม่ได้ในขณะนี้', 'link': {'label': 'เปิดแดชบอร์ด', 'url': '/dashboard'}, 'data': {}}
             txt = ' | '.join(
                 f"{r['symbol'].replace('_THB', '')}: {r['verdict']} ({r['consensus']:+.2f}, ฿{r['price']:,.2f})"
                 for r in top3
@@ -355,7 +355,7 @@ def _execute_agent_tool(user: User, name: str, args: dict, tickers: dict) -> dic
                 'tool': tool_name,
                 'ok': True,
                 'summary': f"3 เหรียญเด่นตาม Signal Matrix: {txt}",
-                'link': {'label': 'ดู Matrix สด', 'url': '/octobot'},
+                'link': {'label': 'เปิดแดชบอร์ด', 'url': '/dashboard'},
                 'data': {'top3': top3},
             }
 
@@ -483,8 +483,8 @@ def run_agentic_chat(user: User, message: str, channel: str = 'web') -> dict:
         '/bot (9 strategies: DCA + 3Commas Safety Orders, REBALANCE Single & Multi-Coin Basket, VALUE_AVG, RSI, TREND_EMA, GRID, BREAKOUT, MOMENTUM, LLM_AI), '
         '/smart-trade (3Commas SmartTrade: Market/Limit, Split TP1/TP2/TP3, Trailing TP, SL, Move SL to Breakeven), '
         '/simulation (Paper Studio 100k THB), /wallets (Multi-Wallet Vaults & Hard Budget Caps), '
-        '/octobot (TradingView Webhook, Evaluator Matrix, One-Click Profiles, LINE OA), /community & /profile (Social Trading), '
-        '/settings (Fernet API keys, Global Circuit Breaker, Referral). The product is free after admin approval: no paid plans and no credit purchases. '
+        '/community & /profile (Social Trading), '
+        '/settings (Fernet API keys, Global Circuit Breaker, Referral, personal LINE OA linking). Admin manages global LINE OA at /admin/#line. The product is free after admin approval: no paid plans and no credit purchases. '
         'Respond ONLY with valid JSON: '
         '{"reply_th": "helpful concise Thai (or English if user wrote English) reply under 700 chars", '
         '"tool_calls": [{"name": "tool_name", "args": {...}}], '

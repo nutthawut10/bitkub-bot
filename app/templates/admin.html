@@ -53,6 +53,7 @@
         <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('reports', this)">รายงาน ({{ stats.open_reports }})</button>
         <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('platform', this)">ประกาศ / AI</button>
         <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('gmail', this)">อีเมล</button>
+        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('line', this)">LINE OA</button>
         <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('testers', this)">ผู้ทดสอบ ({{ stats.tester_new }})</button>
         <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('playstore', this)">แอป</button>
         <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('audit', this)">บันทึก</button>
@@ -555,6 +556,77 @@
         </div>
     </section>
 
+    <section id="adminTab_line" class="ios-card p-3 p-md-4 mb-4 d-none">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+            <div class="min-w-0">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <h6 class="fw-bold mb-0"><i class="fab fa-line text-success me-2"></i>LINE OA ของระบบ</h6>
+                    <span id="lineStatusPill" class="ios-pill bg-secondary-subtle text-secondary fw-semibold" style="font-size:0.7rem;">รอตั้งค่า</span>
+                    <span id="lineLastMorningBadge" class="text-secondary d-none" style="font-size:0.72rem;"></span>
+                </div>
+                <p class="text-secondary small mb-0">ตั้งค่า Channel, ส่งสรุปเช้า และติดตั้ง Rich Menu จากหน้านี้ สมาชิกเชื่อมบัญชีส่วนตัวได้ที่ <a href="/settings#alerts">ตั้งค่า → แจ้งเตือน</a></p>
+            </div>
+        </div>
+
+        <div class="mb-3">
+            <label for="lineWebhookUrl" class="form-label small fw-semibold text-secondary mb-1">LINE Webhook URL สำหรับ Messaging API</label>
+            <div class="input-group copy-url-group">
+                <input type="text" id="lineWebhookUrl" class="form-control ios-input small" style="min-width:0;" value="https://saving.nutthawut.dev/api/line/webhook" readonly>
+                <button type="button" class="ios-btn-secondary px-3 fw-semibold" onclick="copyLineWebhookUrl()">คัดลอก</button>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+            <div class="col-12 col-md-6">
+                <label for="lineChannelToken" class="form-label small fw-semibold text-secondary mb-1">Channel Access Token</label>
+                <input type="password" id="lineChannelToken" class="form-control ios-input" autocomplete="off" placeholder="วาง Channel Access Token (Long-lived)">
+            </div>
+            <div class="col-12 col-md-6">
+                <label for="lineChannelSecret" class="form-label small fw-semibold text-secondary mb-1">Channel Secret</label>
+                <input type="password" id="lineChannelSecret" class="form-control ios-input" autocomplete="off" placeholder="วาง Channel Secret สำหรับตรวจ Signature">
+            </div>
+            <div class="col-12 col-md-6">
+                <label for="lineTargetUserId" class="form-label small fw-semibold text-secondary mb-1">LINE User ID สำรองสำหรับทดสอบ</label>
+                <input type="text" id="lineTargetUserId" class="form-control ios-input" autocomplete="off" placeholder="U1234... ใช้เมื่อแอดมินยังไม่ผูกบัญชี">
+            </div>
+            <div class="col-12 col-md-6">
+                <label for="lineMorningTime" class="form-label small fw-semibold text-secondary mb-1">เวลาส่งเหรียญเด่นตอนเช้า (เวลาไทย)</label>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <input type="time" id="lineMorningTime" class="form-control ios-input" style="width:132px;flex-shrink:0;" value="08:00">
+                    <label class="d-inline-flex align-items-center gap-2 small mb-0" style="cursor:pointer;">
+                        <input type="checkbox" class="ios-toggle" id="lineMorningEnabled" checked>
+                        <span class="fw-semibold">เปิดส่งอัตโนมัติทุกเช้า</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <button type="button" id="btnSaveLineConfig" class="ios-btn-primary ios-btn-sm px-3 py-2 fw-semibold" onclick="saveLineConfig(this)">บันทึกการตั้งค่า LINE</button>
+            <button type="button" id="btnTestLineFlex" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="sendLineTestFlex(this)">ทดสอบส่ง Flex Menu</button>
+            <button type="button" id="btnSendLineMorning" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="sendLineMorningNow(this)">ส่งเหรียญเด่นเช้านี้ทันที</button>
+            <button type="button" id="btnInstallRichMenu" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold" onclick="installLineRichMenu(this)">ติดตั้ง Rich Menu 6 ปุ่ม</button>
+        </div>
+
+        <div class="mb-3 p-2 p-sm-3 rounded-4 border" style="background:rgba(120,120,128,0.05);border-color:var(--ios-separator) !important;">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="small fw-semibold text-secondary">ตัวอย่าง Rich Menu</span>
+                <span class="ios-pill bg-success-subtle text-success fw-semibold" style="font-size:0.68rem;">2500 × 1686 px</span>
+            </div>
+            <img src="{{ url_for('static', filename='img/line-rich-menu.png') }}" alt="LINE Rich Menu Preview" class="img-fluid rounded-3 border w-100" style="max-width:520px;display:block;" loading="lazy">
+        </div>
+
+        <div class="pt-2 border-top d-flex flex-wrap align-items-center gap-2" style="border-color:var(--ios-separator) !important;">
+            <span class="small fw-semibold text-secondary" style="font-size:0.75rem;">คำสั่งในแชท LINE:</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">เมนู</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">พอร์ต</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">บอท</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">วิเคราะห์ BTC</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">เด่น</span>
+            <span class="ios-pill bg-body-secondary text-body" style="font-size:0.72rem;">เชื่อมบัญชี</span>
+        </div>
+    </section>
+
     {% set tstats = tester_stats if tester_stats is defined else {'NEW': 0, 'ADDED': 0, 'INVITED': 0, 'JOINED': 0, 'REJECTED': 0, 'total': 0, 'google': 0} %}
     {% set tester_rows = testers if testers is defined else [] %}
     {% set tester_names = tester_user_map if tester_user_map is defined else {} %}
@@ -811,7 +883,11 @@
 
 {% block scripts %}
 <script>
-    const ADMIN_TABS = ['approvals', 'users', 'payments', 'inbox', 'reports', 'platform', 'gmail', 'testers', 'playstore', 'audit'];
+    const ADMIN_TABS = ['approvals', 'users', 'payments', 'inbox', 'reports', 'platform', 'gmail', 'line', 'testers', 'playstore', 'audit'];
+    const ADMIN_CSRF = "{{ csrf_token() }}";
+    function adminToast(msg, type) {
+        if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast(msg, type || 'info');
+    }
     function switchAdminTab(tab, btn) {
         document.querySelectorAll('#adminTabs .ios-segmented-btn').forEach(b => b.classList.remove('active'));
         const targetBtn = btn || document.querySelector(`#adminTabs button[onclick*="'${tab}'"]`);
@@ -820,6 +896,135 @@
             document.getElementById(`adminTab_${t}`)?.classList.toggle('d-none', t !== tab);
         });
         if (history.replaceState) history.replaceState(null, '', '#' + tab);
+        if (tab === 'line') loadLineConfig();
+    }
+    function copyLineWebhookUrl() {
+        const el = document.getElementById('lineWebhookUrl');
+        if (el && navigator.clipboard) navigator.clipboard.writeText(el.value);
+        adminToast('คัดลอก LINE Webhook URL แล้ว', 'success');
+    }
+    function applyLineConfigUI(data) {
+        if (!data) return;
+        const statusPill = document.getElementById('lineStatusPill');
+        const configured = !!(data.has_token && data.has_secret);
+        if (statusPill) {
+            statusPill.textContent = configured ? 'ตั้งค่าแล้ว' : 'รอตั้งค่า';
+            statusPill.className = configured ? 'ios-pill ios-badge-low fw-semibold' : 'ios-pill bg-secondary-subtle text-secondary fw-semibold';
+            statusPill.style.fontSize = '0.7rem';
+        }
+        if (data.webhook_url) {
+            const wh = document.getElementById('lineWebhookUrl');
+            if (wh) wh.value = data.webhook_url;
+        }
+        const tokenEl = document.getElementById('lineChannelToken');
+        if (tokenEl) {
+            tokenEl.value = '';
+            tokenEl.placeholder = data.has_token ? `บันทึกแล้ว (${data.token_masked || '****'}) — เว้นว่างหากไม่เปลี่ยน` : 'วาง Channel Access Token (Long-lived)';
+        }
+        const secretEl = document.getElementById('lineChannelSecret');
+        if (secretEl) {
+            secretEl.value = '';
+            secretEl.placeholder = data.has_secret ? `บันทึกแล้ว (${data.secret_masked || '****'}) — เว้นว่างหากไม่เปลี่ยน` : 'วาง Channel Secret สำหรับตรวจ Signature';
+        }
+        const targetEl = document.getElementById('lineTargetUserId');
+        if (targetEl) targetEl.value = data.default_user_id || data.linked_line_id || '';
+        const timeEl = document.getElementById('lineMorningTime');
+        if (timeEl && data.morning_time) timeEl.value = data.morning_time;
+        const enabledEl = document.getElementById('lineMorningEnabled');
+        if (enabledEl && typeof data.morning_enabled === 'boolean') enabledEl.checked = data.morning_enabled;
+        const lastBadge = document.getElementById('lineLastMorningBadge');
+        if (lastBadge) {
+            if (data.last_morning_date) {
+                lastBadge.textContent = 'ส่งล่าสุด: ' + data.last_morning_date;
+                lastBadge.classList.remove('d-none');
+            } else {
+                lastBadge.classList.add('d-none');
+            }
+        }
+    }
+    async function loadLineConfig() {
+        try {
+            const r = await fetch('/api/line/config', { credentials: 'same-origin' });
+            if (!r.ok) return;
+            const data = await r.json();
+            if (data && data.ok) applyLineConfigUI(data);
+        } catch (e) {}
+    }
+    async function saveLineConfig(btn) {
+        if (btn) btn.disabled = true;
+        try {
+            const targetId = (document.getElementById('lineTargetUserId')?.value || '').trim();
+            const payload = {
+                default_user_id: targetId,
+                channel_access_token: (document.getElementById('lineChannelToken')?.value || '').trim(),
+                channel_secret: (document.getElementById('lineChannelSecret')?.value || '').trim(),
+                morning_time: document.getElementById('lineMorningTime')?.value || '08:00',
+                morning_enabled: !!document.getElementById('lineMorningEnabled')?.checked,
+            };
+            const data = await window.IOSUI.apiFetch('/api/line/config', { method: 'POST', body: payload });
+            if (data && data.ok) {
+                applyLineConfigUI(data);
+                adminToast('บันทึกการตั้งค่า LINE OA แล้ว', 'success');
+            }
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+    async function sendLineTestFlex(btn) {
+        if (btn) btn.disabled = true;
+        try {
+            const r = await fetch('/api/line/send-test', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': ADMIN_CSRF },
+                body: '{}'
+            });
+            const data = await r.json().catch(() => ({}));
+            adminToast(r.ok && data.ok ? 'ส่ง Flex Menu เข้า LINE แล้ว' : (data.error || 'ส่งทดสอบไม่สำเร็จ'), r.ok && data.ok ? 'success' : 'warning');
+        } catch (e) {
+            adminToast('ส่งทดสอบ LINE ไม่สำเร็จ', 'danger');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+    async function sendLineMorningNow(btn) {
+        if (btn) btn.disabled = true;
+        try {
+            const r = await fetch('/api/line/send-morning', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': ADMIN_CSRF },
+                body: '{}'
+            });
+            const data = await r.json().catch(() => ({}));
+            if (r.ok && data.ok) {
+                adminToast('ส่งเหรียญเด่นเช้านี้เข้า LINE แล้ว', 'success');
+                loadLineConfig();
+            } else {
+                adminToast(data.error || 'ส่งเหรียญเด่นไม่สำเร็จ', 'warning');
+            }
+        } catch (e) {
+            adminToast('ส่งเหรียญเด่นไม่สำเร็จ', 'danger');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+    async function installLineRichMenu(btn) {
+        if (btn) btn.disabled = true;
+        try {
+            const r = await fetch('/api/line/rich-menu/install', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': ADMIN_CSRF },
+                body: '{}'
+            });
+            const data = await r.json().catch(() => ({}));
+            adminToast(r.ok && data.ok ? 'ติดตั้ง LINE Rich Menu แล้ว' : (data.error || 'ติดตั้ง Rich Menu ไม่สำเร็จ'), r.ok && data.ok ? 'success' : 'warning');
+        } catch (e) {
+            adminToast('ติดตั้ง Rich Menu ไม่สำเร็จ', 'danger');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     }
     function filterAdminUsers() {
         const q = (document.getElementById('adminUserSearch')?.value || '').trim().toLowerCase();

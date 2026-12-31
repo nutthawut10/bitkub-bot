@@ -3281,6 +3281,36 @@ class TestAdminApprovalAndFreeReferral(unittest.TestCase):
         self.assertNotIn('+15 วัน', html)
         self.assertIn('ใช้ติดตามว่าใครสมัครผ่านลิงก์คุณ', html)
 
+    def test_octobot_hub_redirects_and_line_oa_lives_in_admin(self):
+        member = self._client(self.member_id)
+        member_hub = member.get('/octobot', follow_redirects=False)
+        self.assertEqual(member_hub.status_code, 302)
+        self.assertIn('/settings', member_hub.headers.get('Location', ''))
+        self.assertIn('#alerts', member_hub.headers.get('Location', ''))
+
+        member_settings = member.get('/settings')
+        self.assertEqual(member_settings.status_code, 200)
+        member_html = member_settings.get_data(as_text=True)
+        self.assertIn('เชื่อมต่อ LINE OA ส่วนตัว', member_html)
+        self.assertNotIn('OctoBot Hub', member_html)
+
+        member_admin = member.get('/admin/', follow_redirects=False)
+        self.assertEqual(member_admin.status_code, 403)
+
+        admin = self._client(self.admin_id)
+        admin_hub = admin.get('/octobot', follow_redirects=False)
+        self.assertEqual(admin_hub.status_code, 302)
+        self.assertIn('/admin', admin_hub.headers.get('Location', ''))
+        self.assertIn('#line', admin_hub.headers.get('Location', ''))
+
+        admin_page = admin.get('/admin/')
+        self.assertEqual(admin_page.status_code, 200)
+        admin_html = admin_page.get_data(as_text=True)
+        self.assertIn('adminTab_line', admin_html)
+        self.assertIn('LINE OA ของระบบ', admin_html)
+        self.assertIn('Channel Access Token', admin_html)
+        self.assertNotIn('OctoBot Hub', admin_html)
+
 
 class TestDashboardPnlAndComposerLayout(unittest.TestCase):
     def test_collapsed_snapshot_does_not_explode_period_pnl(self):

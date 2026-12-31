@@ -14,7 +14,7 @@ import secrets
 import threading
 import time
 import requests
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, jsonify, redirect, request, url_for
 from flask_login import current_user, login_required
 
 from app import db
@@ -267,22 +267,9 @@ def compute_evaluator_matrix(symbols=None, client=None, use_cache=True):
 @bp.route('/octobot')
 @login_required
 def octobot_hub():
-    token = ensure_user_webhook_token(current_user)
-    webhook_url = f"{request.host_url.rstrip('/')}/api/webhook/tradingview/{token}"
-    logs = (
-        WebhookLog.query
-        .filter_by(user_id=current_user.id)
-        .order_by(WebhookLog.timestamp.desc())
-        .limit(20)
-        .all()
-    )
-    return render_template(
-        'octobot.html',
-        webhook_token=token,
-        webhook_url=webhook_url,
-        profiles=OCTOBOT_PROFILES,
-        webhook_logs=logs,
-    )
+    if getattr(current_user, 'is_admin', False):
+        return redirect(url_for('admin.index') + '#line')
+    return redirect(url_for('main.settings') + '#alerts')
 
 
 @bp.route('/api/octobot/matrix', methods=['GET'])
@@ -512,7 +499,7 @@ def api_octobot_notify_save():
 @bp.route('/api/octobot/notifications/test', methods=['POST'])
 @login_required
 def api_octobot_notify_test():
-    res = send_user_notification(current_user, '✅ ทดสอบการแจ้งเตือนจาก Bitkub Bot (OctoBot Hub) สำเร็จ!')
+    res = send_user_notification(current_user, '✅ ทดสอบการแจ้งเตือนจาก Bitkub Bot สำเร็จ!')
     sent = any(v is True for v in res.values())
     if not sent:
         return jsonify({'ok': False, 'error': 'ยังไม่ได้ตั้งค่า Telegram/Discord หรือ Token ไม่ถูกต้อง', 'results': res}), 200
