@@ -681,6 +681,9 @@
                                 <a href="{{ url_for('main.wallets_page') }}" class="text-primary text-decoration-none fw-semibold text-nowrap" style="font-size:0.68rem;">เติมเงิน</a>
                             </div>
                             <div class="bot-wallet-meta text-secondary tabular-nums mt-1">
+                                {% if wc_bot %}
+                                <span>มูลค่า <strong class="text-body">฿{{ "{:,.2f}".format(wc_bot.vault_equity) }}</strong></span>
+                                {% endif %}
                                 <span>เงินสด <strong class="text-body">฿{{ "{:,.2f}".format(w_bot.balance_thb or 0) if w_bot else '0.00' }}</strong></span>
                                 {% if wc_bot %}
                                 {% set vn_pnl = wc_bot.get('net_profit_thb', 0.0) or 0.0 %}
@@ -1688,9 +1691,61 @@
         window.BacktestModal.openForConfig(cfg);
     }
 
+    function renderFundDonuts() {
+        if (typeof Chart === 'undefined') return;
+        const canvases = document.querySelectorAll('canvas.js-fund-donut');
+        canvases.forEach((canvas) => {
+            const fundId = canvas.getAttribute('data-fund-id');
+            const dataEl = document.querySelector('.js-fund-donut-data[data-fund-id="' + fundId + '"]');
+            if (!dataEl) return;
+            let legs = [];
+            try { legs = JSON.parse(dataEl.textContent || '[]'); } catch (err) { legs = []; }
+            const values = legs.map((leg) => Number(leg.value_thb) || 0);
+            const labels = legs.map((leg) => leg.base || '');
+            const sum = values.reduce((acc, n) => acc + n, 0);
+            if (sum <= 0) return;
+            if (canvas._fundChart) {
+                canvas._fundChart.destroy();
+            }
+            const kit = window.IOSUI && window.IOSUI.chart;
+            const pal = (window.IOSUI && window.IOSUI.getChartPalette) ? window.IOSUI.getChartPalette() : null;
+            const colors = BASKET_COLORS;
+            canvas._fundChart = new Chart(canvas, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: values,
+                        backgroundColor: labels.map((_, i) => colors[i % colors.length]),
+                        borderWidth: 0,
+                        hoverOffset: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '68%',
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: kit && pal ? kit.tooltip(pal, {
+                            label: function (ctx) {
+                                const val = Number(ctx.parsed) || 0;
+                                const pct = sum > 0 ? ((val / sum) * 100).toFixed(1) : '0.0';
+                                return ctx.label + ': ฿' + val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' (' + pct + '%)';
+                            }
+                        }) : {},
+                        datalabels: { display: false }
+                    }
+                },
+                plugins: kit ? kit.plugins() : []
+            });
+        });
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         toggleStratFields();
         syncBilingualTexts();
+        renderFundDonuts();
         const hashTab = (location.hash || '').replace('#', '');
         if (hashTab === 'create' || hashTab === 'ai' || hashTab === 'mybots') {
             switchBotTab(hashTab);

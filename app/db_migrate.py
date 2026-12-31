@@ -114,6 +114,7 @@ WALLET_ACCOUNT_COLUMNS = {
     'strategy_id': ('INTEGER', 'INT'),
     'held_symbol': ("VARCHAR(20) DEFAULT ''", "VARCHAR(20) DEFAULT ''"),
     'held_qty': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
+    'holdings_json': ("TEXT DEFAULT '{}'", 'TEXT'),
     'cost_basis_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
     'total_deposited_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),
     'total_fees_thb': ('FLOAT DEFAULT 0.0', 'DOUBLE DEFAULT 0.0'),

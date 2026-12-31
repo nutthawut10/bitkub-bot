@@ -865,7 +865,7 @@ def dashboard():
         from app.wallets import get_user_wallets_summary
         thb_item = asset_breakdown.get('THB', {})
         bitkub_thb_val = thb_item.get('amount') if isinstance(thb_item, dict) else None
-        wallet_summary = get_user_wallets_summary(current_user.id, bitkub_thb=bitkub_thb_val)
+        wallet_summary = get_user_wallets_summary(current_user.id, bitkub_thb=bitkub_thb_val, tickers=tickers)
     except Exception:
         pass
 
@@ -1363,9 +1363,16 @@ def bot_control():
         pass
 
     wallet_summary = {'wallets': [], 'wallet_map': {}, 'wallet_card_map': {}}
+    fund_map = {}
     try:
-        from app.wallets import get_user_wallets_summary
+        from app.wallets import build_fund_snapshots, get_user_wallets_summary
         wallet_summary = get_user_wallets_summary(current_user.id, tickers=tickers)
+        fund_map = build_fund_snapshots(
+            strategies,
+            basket_map,
+            tickers=tickers,
+            wallet_map=wallet_summary.get('wallet_map', {}),
+        )
     except Exception:
         pass
 
@@ -1373,6 +1380,7 @@ def bot_control():
         'bot_control.html',
         strategies=strategies,
         basket_map=basket_map,
+        fund_map=fund_map,
         bot_pnl=bot_pnl,
         bot_logs=bot_logs,
         wallets=wallet_summary.get('wallets', []),

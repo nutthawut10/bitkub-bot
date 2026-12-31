@@ -752,6 +752,8 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
     gap: 0.65rem;
     text-decoration: none;
     color: var(--ios-text);
+    flex-shrink: 0;
+    min-width: 0;
 }
 
 .brand-icon {
@@ -772,6 +774,7 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
     font-weight: 700;
     letter-spacing: -0.025em;
     color: var(--ios-text);
+    white-space: nowrap;
 }
 
 .brand-sub {
@@ -942,24 +945,9 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
     text-transform: uppercase;
 }
 
-/* Tablet Top Nav Pills (768px - 991px) */
+/* Tablet inline pills are unused: compact header + tab bar cover < 992px */
 .ios-tablet-nav {
-    display: none;
-}
-
-@media (min-width: 768px) and (max-width: 991.98px) {
-    .ios-tablet-nav {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.35rem;
-        margin-left: 0.75rem;
-        max-width: min(100%, 420px);
-        overflow-x: auto;
-        flex-wrap: nowrap;
-        scrollbar-width: none;
-    }
-    .ios-tablet-nav::-webkit-scrollbar { display: none; }
-    .ios-tablet-nav .ios-pill { flex: 0 0 auto; }
+    display: none !important;
 }
 
 /* Main Content Wrapper */
@@ -977,7 +965,7 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
 }
 
 /* ==========================================================================
-   Native iOS Mobile Experience (< 768px)
+   Compact App Shell (< 992px): phones, Fold cover, and tablets
    ========================================================================== */
 
 .ios-mobile-header {
@@ -988,7 +976,7 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
     display: none;
 }
 
-@media (max-width: 767.98px) {
+@media (max-width: 991.98px) {
     .ios-desktop-navbar {
         display: none !important;
     }
@@ -1030,6 +1018,10 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
         margin-top: calc(var(--mobile-header-height) + env(safe-area-inset-top, 0px));
         margin-left: 0 !important;
         padding: 1rem 0 calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px) + 2.25rem);
+    }
+
+    .ios-tab-bar {
+        display: grid;
     }
 
     .auth-layout {
@@ -1112,6 +1104,19 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
 
     .main-content-wrapper {
         padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px) + 4.5rem);
+    }
+}
+
+@media (min-width: 768px) and (max-width: 991.98px) {
+    .ios-tab-bar {
+        left: 50% !important;
+        right: auto !important;
+        width: min(520px, calc(100% - 32px)) !important;
+        transform: translateX(-50%);
+    }
+    .ios-mobile-header {
+        padding-left: 1.25rem;
+        padding-right: 1.25rem;
     }
 }
 
@@ -1352,7 +1357,7 @@ label.ios-toggle input:checked + .ios-toggle-slider::before {
     pointer-events: none;
 }
 
-@media (max-width: 767.98px) {
+@media (max-width: 991.98px) {
     #ios-toast-container {
         top: calc(var(--mobile-header-height) + env(safe-area-inset-top, 0px) + 10px);
         left: 12px;
@@ -3399,7 +3404,7 @@ html, body {
     z-index: 1070;
 }
 
-@media (max-width: 767.98px) {
+@media (max-width: 991.98px) {
     .ios-notif-dropdown-mobile.show {
         position: fixed !important;
         left: 12px !important;
@@ -3897,7 +3902,7 @@ html, body {
     40% { opacity: 1; transform: scale(1.1); }
 }
 
-@media (max-width: 767.98px) {
+@media (max-width: 991.98px) {
     .web-chat-panel {
         left: 10px;
         right: 10px;
@@ -4687,4 +4692,135 @@ body, button, input, select, textarea {
     .hero-balance { font-size: 1.55rem !important; }
     .octobot-title { font-size: 1.05rem !important; }
     .social-filter-bar { overflow-x: auto; flex-wrap: nowrap; }
+}
+
+/* Fund allocation donut + wallet vault layout */
+.fund-donut-wrap {
+    display: grid;
+    grid-template-columns: 132px minmax(0, 1fr);
+    gap: 0.75rem;
+    align-items: center;
+    margin-bottom: 0.35rem;
+}
+.fund-donut-chart {
+    position: relative;
+    width: 132px;
+    height: 132px;
+}
+.fund-donut-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    text-align: center;
+    line-height: 1.15;
+}
+.fund-donut-center span {
+    font-size: 0.62rem;
+    color: var(--ios-text-secondary);
+}
+.fund-donut-center strong {
+    font-size: 0.78rem;
+    color: var(--ios-text);
+}
+.fund-donut-legend {
+    display: flex;
+    flex-direction: column;
+    gap: 0.38rem;
+    min-width: 0;
+}
+.fund-donut-row {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr);
+    gap: 0.45rem;
+    align-items: start;
+    font-size: 0.72rem;
+}
+.fund-donut-swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-top: 0.28rem;
+}
+.wallet-hero-total {
+    font-size: clamp(1.7rem, 4vw, 2.35rem);
+    line-height: 1.15;
+}
+.wallet-alloc-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem 0.9rem;
+}
+.wallet-alloc-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--ios-text-secondary);
+    font-size: 0.74rem;
+    min-width: 0;
+}
+.wallet-alloc-legend i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+}
+.wallet-alloc-legend strong { color: var(--ios-text); }
+.wallet-alloc-legend em {
+    font-style: normal;
+    color: var(--ios-text-tertiary);
+}
+.wallet-cash-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.8rem;
+    color: var(--ios-text-secondary);
+    font-size: 0.72rem;
+    margin-bottom: 0.55rem;
+}
+.wallet-cash-row strong { color: var(--ios-text); }
+.wallet-holdings {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.55rem 0.65rem;
+    border-radius: 12px;
+    background: var(--ios-glass-bg-subtle);
+    border: 1px solid var(--ios-separator);
+}
+.wallet-holding-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-size: 0.74rem;
+}
+.wallet-holding-row span { margin-left: 0.35rem; }
+.wallet-history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    max-height: 320px;
+    overflow-y: auto;
+}
+.wallet-history-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.65rem 0.75rem;
+    border-radius: 12px;
+    background: var(--ios-glass-bg-subtle);
+    border: 1px solid var(--ios-separator);
+}
+
+@media (max-width: 420px) {
+    .fund-donut-wrap {
+        grid-template-columns: 1fr;
+        justify-items: center;
+    }
+    .fund-donut-legend { width: 100%; }
 }

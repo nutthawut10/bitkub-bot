@@ -1120,6 +1120,17 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
 
     target_symbol = symbol_override or strategy.symbol
 
+    if side_u == 'SELL' and is_dedicated_vault:
+        from app.wallets import wallet_holding_qty
+        held_now = wallet_holding_qty(assigned_wallet, target_symbol)
+        if held_now <= 1e-12:
+            _log_guard_block(strategy, f'No {target_symbol} holding in dedicated vault')
+            return False
+        if amt > held_now:
+            amt = held_now
+            asset_qty = held_now
+            cost_thb = asset_qty * price
+
     if cost_thb < MIN_ORDER_THB:
         logger.info("Order skipped (< %.2f THB min): %s %s %.2f THB", MIN_ORDER_THB, side_u, target_symbol, cost_thb)
         return False
@@ -1142,17 +1153,26 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             net_thb = round(max(0.0, gross_thb - fee_thb), 4)
             asset_qty = net_thb / price
             record_vault_buy_fill(assigned_wallet, target_symbol, gross_thb, price, asset_qty, fee_thb)
+            from app.wallets import wallet_holding_qty
             old_qty = _safe_float(_get_attr(strategy, 'current_asset_qty', 0.0))
             old_entry = _safe_float(_get_attr(strategy, 'last_entry_price', 0.0))
-            new_qty = _safe_float(assigned_wallet.held_qty, old_qty + asset_qty)
-            w_avg = (assigned_wallet.cost_basis_thb / new_qty) if (new_qty > 0 and assigned_wallet.cost_basis_thb > 0) else price
+            new_qty = wallet_holding_qty(assigned_wallet, target_symbol) or (old_qty + asset_qty)
+            coin_basis = 0.0
+            try:
+                from app.wallets import ensure_wallet_holdings, _norm_hold_symbol
+                slot = ensure_wallet_holdings(assigned_wallet).get(_norm_hold_symbol(target_symbol) or '', {})
+                coin_basis = _safe_float(slot.get('cost_basis'), 0.0)
+            except Exception:
+                coin_basis = _safe_float(assigned_wallet.cost_basis_thb, 0.0)
+            w_avg = (coin_basis / new_qty) if (new_qty > 0 and coin_basis > 0) else price
             _set_attr_if_exists(strategy, 'current_asset_qty', new_qty)
             _set_attr_if_exists(strategy, 'current_cash_qty', _safe_float(assigned_wallet.balance_thb, 0.0))
             _set_attr_if_exists(strategy, 'last_entry_price', w_avg)
             _set_attr_if_exists(strategy, 'highest_price_since_entry', max(price, _safe_float(_get_attr(strategy, 'highest_price_since_entry', 0.0))))
             cost_log = gross_thb
         else:
-            held_now = _safe_float(assigned_wallet.held_qty, 0.0)
+            from app.wallets import wallet_holding_qty
+            held_now = wallet_holding_qty(assigned_wallet, target_symbol)
             sell_qty = min(asset_qty, held_now)
             if sell_qty * price < MIN_ORDER_THB:
                 return False
@@ -1161,9 +1181,10 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             net_thb = round(max(0.0, gross_thb - fee_thb), 4)
             realized_pnl = record_vault_sell_fill(assigned_wallet, target_symbol, sell_qty, price, gross_thb, fee_thb)
             asset_qty = sell_qty
-            _set_attr_if_exists(strategy, 'current_asset_qty', _safe_float(assigned_wallet.held_qty, 0.0))
+            remaining_qty = wallet_holding_qty(assigned_wallet, target_symbol)
+            _set_attr_if_exists(strategy, 'current_asset_qty', remaining_qty)
             _set_attr_if_exists(strategy, 'current_cash_qty', _safe_float(assigned_wallet.balance_thb, 0.0))
-            if reset_entry_on_sell and _safe_float(assigned_wallet.held_qty, 0.0) <= 1e-10:
+            if reset_entry_on_sell and remaining_qty <= 1e-10:
                 _set_attr_if_exists(strategy, 'last_entry_price', 0.0)
                 _set_attr_if_exists(strategy, 'highest_price_since_entry', 0.0)
                 _set_attr_if_exists(strategy, 'safety_orders_filled', 0)
@@ -1369,7 +1390,8 @@ def _get_position_and_funds(client, strategy, current_price):
     wallet = _get_assigned_wallet(strategy)
     if _is_bot_vault(wallet):
         vault_cash = _safe_float(wallet.balance_thb, 0.0)
-        vault_qty = _safe_float(wallet.held_qty, 0.0)
+        from app.wallets import wallet_holding_qty
+        vault_qty = wallet_holding_qty(wallet, strategy.symbol)
         if bool(_get_attr(strategy, 'paper_mode', False)):
             return vault_cash, vault_qty
         thb_avail, real_asset = get_available_balances(client, strategy.symbol)
@@ -1728,12 +1750,21 @@ def _execute_basket_rebalance(strategy, basket, client, tickers, real_balances, 
     total_coin_value = 0.0
     paper_user = db.session.get(User, strategy.user_id) if (paper_mode and getattr(strategy, 'user_id', None)) else None
     paper_holdings = _load_paper_holdings(paper_user) if paper_user is not None else {}
+    assigned_wallet = _get_assigned_wallet(strategy)
+    vault_isolated = _is_bot_vault(assigned_wallet)
+    if vault_isolated:
+        from app.wallets import ensure_wallet_holdings, wallet_holding_qty
+        ensure_wallet_holdings(assigned_wallet)
 
     for leg in basket:
         base = leg['base']
         if base == 'THB':
             continue
-        if paper_mode:
+        if vault_isolated:
+            qty = wallet_holding_qty(assigned_wallet, f'{base}_THB')
+            if not paper_mode and isinstance(real_balances, dict):
+                qty = min(qty, _safe_float((real_balances.get(base) or {}).get('available'), 0.0))
+        elif paper_mode:
             qty = _safe_float(paper_holdings.get(base), 0.0)
         elif isinstance(real_balances, dict):
             qty = _safe_float((real_balances.get(base) or {}).get('available'), 0.0)
@@ -1744,7 +1775,11 @@ def _execute_basket_rebalance(strategy, basket, client, tickers, real_balances, 
 
     # Determine THB cash pool belonging to this basket
     budget = _safe_float(strategy.budget, 0.0)
-    if paper_mode:
+    if vault_isolated:
+        cash_pool = _safe_float(assigned_wallet.balance_thb, 0.0)
+        if not paper_mode:
+            cash_pool = min(cash_pool, _safe_float(real_thb_free, 0.0))
+    elif paper_mode:
         if paper_user is not None and hasattr(paper_user, 'paper_thb'):
             cash_pool = _safe_float(paper_user.paper_thb, 0.0)
             if budget > 0 and cash_pool > budget:

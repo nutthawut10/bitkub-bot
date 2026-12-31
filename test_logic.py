@@ -2954,5 +2954,147 @@ class TestProductionBackendHardening(unittest.TestCase):
         self.assertIn('โควตา', payload['error'])
 
 
+class TestMultiCoinVaultHoldingsAndFundSnapshot(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            u = User(username='fund_alice', password_hash='x', paper_thb=100000.0)
+            db.session.add(u)
+            db.session.commit()
+            self.uid = u.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def test_multi_coin_vault_keeps_separate_qty_and_correct_equity(self):
+        from app.models import TradeHistory, WalletAccount
+        from app.wallets import (
+            build_fund_snapshots,
+            create_dedicated_bot_wallet,
+            ensure_default_wallets,
+            get_user_wallets_summary,
+            record_vault_buy_fill,
+            record_vault_sell_fill,
+            wallet_holding_qty,
+        )
+
+        with self.app.app_context():
+            ensure_default_wallets(self.uid, initial_main_thb=0.0)
+            strat = TradeSettings(
+                user_id=self.uid,
+                symbol='BTC_THB',
+                strategy_type='REBALANCE',
+                paper_mode=False,
+                is_active=True,
+                rebalance_basket='[{"symbol":"BTC_THB","target_pct":40},{"symbol":"ETH_THB","target_pct":25},{"symbol":"ADA_THB","target_pct":10},{"symbol":"THB","target_pct":25}]',
+            )
+            db.session.add(strat)
+            db.session.commit()
+            vault = create_dedicated_bot_wallet(self.uid, strat)
+            vault.balance_thb = 10000.0
+            vault.total_deposited_thb = 10000.0
+            db.session.commit()
+
+            record_vault_buy_fill(vault, 'BTC_THB', 4000.0, 2000000.0, 0.002, 10.0)
+            record_vault_buy_fill(vault, 'ETH_THB', 2500.0, 50000.0, 0.05, 6.25)
+            record_vault_buy_fill(vault, 'ADA_THB', 1000.0, 5.0, 200.0, 2.5)
+            db.session.commit()
+
+            vault = db.session.get(WalletAccount, vault.id)
+            self.assertAlmostEqual(wallet_holding_qty(vault, 'BTC_THB'), 0.002, places=8)
+            self.assertAlmostEqual(wallet_holding_qty(vault, 'ETH_THB'), 0.05, places=8)
+            self.assertAlmostEqual(wallet_holding_qty(vault, 'ADA_THB'), 200.0, places=8)
+            self.assertEqual(vault.held_symbol, 'MULTI')
+            self.assertAlmostEqual(vault.held_qty, 0.0, places=8)
+            self.assertAlmostEqual(vault.balance_thb, 2500.0, places=2)
+
+            sold = record_vault_sell_fill(vault, 'ETH_THB', 0.02, 50000.0, 1000.0, 2.5)
+            db.session.commit()
+            vault = db.session.get(WalletAccount, vault.id)
+            self.assertAlmostEqual(wallet_holding_qty(vault, 'ETH_THB'), 0.03, places=8)
+            self.assertAlmostEqual(wallet_holding_qty(vault, 'BTC_THB'), 0.002, places=8)
+            self.assertAlmostEqual(wallet_holding_qty(vault, 'ADA_THB'), 200.0, places=8)
+            self.assertGreater(vault.balance_thb, 2500.0)
+            self.assertIsInstance(sold, float)
+
+            summary = get_user_wallets_summary(
+                self.uid,
+                tickers={
+                    'THB_BTC': {'last': 2000000.0},
+                    'THB_ETH': {'last': 50000.0},
+                    'THB_ADA': {'last': 5.0},
+                },
+            )
+            card = summary['wallet_card_map'][vault.id]
+            bases = {row['base'] for row in card['holdings']}
+            self.assertEqual(bases, {'BTC', 'ETH', 'ADA'})
+            self.assertGreater(card['vault_equity'], card['balance_thb'])
+            self.assertAlmostEqual(summary['total_vault_equity_thb'], sum(c['vault_equity'] for c in summary['wallet_cards']), places=2)
+            equity_pct = sum(c['pct_of_total'] for c in summary['wallet_cards'] if c['vault_equity'] > 0)
+            self.assertAlmostEqual(equity_pct, 100.0, places=0)
+
+            snaps = build_fund_snapshots(
+                [strat],
+                {strat.id: [
+                    {'symbol': 'BTC_THB', 'target_pct': 40},
+                    {'symbol': 'ETH_THB', 'target_pct': 25},
+                    {'symbol': 'ADA_THB', 'target_pct': 10},
+                    {'symbol': 'THB', 'target_pct': 25},
+                ]},
+                tickers={
+                    'THB_BTC': {'last': 2000000.0},
+                    'THB_ETH': {'last': 50000.0},
+                    'THB_ADA': {'last': 5.0},
+                },
+                wallet_map={vault.id: vault},
+            )
+            fund = snaps[strat.id]
+            by_base = {leg['base']: leg for leg in fund['legs']}
+            self.assertAlmostEqual(by_base['BTC']['value_thb'], 4000.0, places=2)
+            self.assertAlmostEqual(by_base['ETH']['value_thb'], 1500.0, places=2)
+            self.assertAlmostEqual(by_base['ADA']['value_thb'], 1000.0, places=2)
+            self.assertAlmostEqual(by_base['THB']['value_thb'], vault.balance_thb, places=2)
+            self.assertAlmostEqual(fund['total_thb'], by_base['BTC']['value_thb'] + by_base['ETH']['value_thb'] + by_base['ADA']['value_thb'] + by_base['THB']['value_thb'], places=2)
+            self.assertAlmostEqual(sum(leg['current_pct'] for leg in fund['legs']), 100.0, places=0)
+
+    def test_rebuild_mixed_legacy_qty_from_trades(self):
+        from app.models import TradeHistory, WalletAccount
+        from app.wallets import create_dedicated_bot_wallet, ensure_default_wallets, ensure_wallet_holdings, wallet_holding_qty
+
+        with self.app.app_context():
+            ensure_default_wallets(self.uid, initial_main_thb=0.0)
+            strat = TradeSettings(
+                user_id=self.uid,
+                symbol='BTC_THB',
+                strategy_type='REBALANCE',
+                paper_mode=False,
+                is_active=True,
+            )
+            db.session.add(strat)
+            db.session.commit()
+            vault = create_dedicated_bot_wallet(self.uid, strat)
+            vault.holdings_json = '{}'
+            vault.held_symbol = 'ADA_THB'
+            vault.held_qty = 200.052
+            vault.cost_basis_thb = 6500.0
+            db.session.add_all([
+                TradeHistory(user_id=self.uid, strategy_id=strat.id, symbol='BTC_THB', side='BUY', price=2000000.0, amount=0.002, cost=4000.0, gross_cost=4000.0),
+                TradeHistory(user_id=self.uid, strategy_id=strat.id, symbol='ETH_THB', side='BUY', price=50000.0, amount=0.05, cost=2500.0, gross_cost=2500.0),
+                TradeHistory(user_id=self.uid, strategy_id=strat.id, symbol='ADA_THB', side='BUY', price=5.0, amount=200.0, cost=1000.0, gross_cost=1000.0),
+            ])
+            db.session.commit()
+
+            holdings = ensure_wallet_holdings(vault)
+            self.assertAlmostEqual(holdings['BTC_THB']['qty'], 0.002, places=8)
+            self.assertAlmostEqual(holdings['ETH_THB']['qty'], 0.05, places=8)
+            self.assertAlmostEqual(holdings['ADA_THB']['qty'], 200.0, places=8)
+            self.assertAlmostEqual(wallet_holding_qty(vault, 'ADA_THB'), 200.0, places=8)
+            vault = db.session.get(WalletAccount, vault.id)
+            self.assertEqual(vault.held_symbol, 'MULTI')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -186,7 +186,7 @@
                         <span class="text-secondary dash-wallet-name">{{ w.name }}</span>
                         {% if w.is_locked %}<i class="fas fa-lock text-danger" style="font-size:0.65rem;" title="ล็อกอยู่"></i>{% endif %}
                     </div>
-                    <div class="fw-bold tabular-nums text-body" style="font-size:0.95rem;">฿{{ "{:,.0f}".format(card.balance_thb) }}</div>
+                    <div class="fw-bold tabular-nums text-body" style="font-size:0.95rem;">฿{{ "{:,.0f}".format(card.vault_equity if card.vault_equity is defined else card.balance_thb) }}</div>
                 </a>
             </div>
             {% endfor %}

@@ -5,36 +5,33 @@
 {% block content %}
 <div class="mx-auto" style="max-width: 1280px;">
     <!-- 1. Hero Multi-Wallet Summary -->
-    <section class="ios-card p-3 p-md-4 mb-4">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
-            <div>
-                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                    <span class="fw-semibold small text-body" data-i18n="wallets.title">กระเป๋าเงิน</span>
-                    <span class="text-secondary small" data-i18n="wallets.subtitle">แยกเงินตามกลยุทธ์ กันบอทใช้เกินงบ</span>
-                </div>
-                <div class="fw-bold tabular-nums" style="font-size: clamp(1.7rem, 4vw, 2.4rem); line-height:1.15;">
-                    ฿{{ "{:,.2f}".format(summary.total_vault_thb) }}
+    <section class="ios-card p-3 p-md-4 mb-4 wallet-hero">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+            <div class="min-w-0">
+                <div class="text-secondary small mb-1">มูลค่ารวมทุกกระเป๋า</div>
+                <div class="fw-bold tabular-nums wallet-hero-total">
+                    ฿{{ "{:,.2f}".format(summary.total_vault_equity_thb) }}
                 </div>
                 <div class="d-flex flex-wrap gap-2 mt-2">
                     <span class="ios-pill bg-body-secondary text-secondary small tabular-nums">
-                        <i class="fas fa-lock text-secondary me-1"></i>ล็อกปลอดภัย: ฿{{ "{:,.2f}".format(summary.total_locked_thb) }}
+                        เงินสด ฿{{ "{:,.2f}".format(summary.total_vault_thb) }}
                     </span>
                     <span class="ios-pill bg-body-secondary text-secondary small tabular-nums">
-                        <i class="fas fa-robot text-secondary me-1"></i>วงเงินบอทเปิดอยู่: ฿{{ "{:,.2f}".format(summary.total_bot_cap_thb) }}
+                        เหรียญ ฿{{ "{:,.2f}".format(summary.total_coin_value_thb or 0) }}
+                    </span>
+                    <span class="ios-pill bg-body-secondary text-secondary small tabular-nums">
+                        <i class="fas fa-lock text-secondary me-1"></i>ล็อก ฿{{ "{:,.2f}".format(summary.total_locked_thb) }}
                     </span>
                     {% set tot_net_pnl = summary.get('total_net_profit_thb', 0.0) or 0.0 %}
                     {% set tot_fees = summary.get('total_fees_thb', 0.0) or 0.0 %}
                     {% if tot_fees > 0 or tot_net_pnl != 0 %}
                     <span class="ios-pill {{ 'ios-badge-low' if tot_net_pnl >= 0 else 'ios-badge-high' }} small tabular-nums fw-semibold">
-                        กำไรสุทธิ (หัก 0.25%): {{ '+' if tot_net_pnl > 0 else ('-' if tot_net_pnl < 0 else '') }}฿{{ "{:,.2f}".format(tot_net_pnl|abs) }}
-                    </span>
-                    <span class="ios-pill bg-body-secondary text-secondary small tabular-nums">
-                        ค่าธรรมเนียมสะสม: ฿{{ "{:,.2f}".format(tot_fees) }}
+                        กำไรสุทธิ {{ '+' if tot_net_pnl > 0 else ('-' if tot_net_pnl < 0 else '') }}฿{{ "{:,.2f}".format(tot_net_pnl|abs) }}
                     </span>
                     {% endif %}
                     {% if summary.bitkub_thb is not none %}
                     <span class="ios-pill bg-body-secondary text-secondary small tabular-nums fw-semibold">
-                        <i class="fas fa-link me-1"></i>Bitkub THB สด: ฿{{ "{:,.2f}".format(summary.bitkub_thb) }}
+                        Bitkub THB ฿{{ "{:,.2f}".format(summary.bitkub_thb) }}
                     </span>
                     {% endif %}
                 </div>
@@ -43,11 +40,11 @@
                 <form method="POST" action="{{ url_for('main.wallets_sync_bitkub') }}" class="m-0">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold">
-                        <i class="fas fa-rotate text-primary me-1"></i>ซิงก์ THB จาก Bitkub
+                        <i class="fas fa-rotate text-primary me-1"></i>ซิงก์ THB
                     </button>
                 </form>
                 <a href="{{ url_for('main.bot_control') }}" class="ios-btn-primary ios-btn-sm px-3 fw-semibold text-decoration-none">
-                    <i class="fas fa-robot me-1"></i>ตั้งวงเงินบอท
+                    <i class="fas fa-robot me-1"></i>จัดการบอท
                 </a>
             </div>
         </div>
@@ -55,13 +52,12 @@
         {% if summary.over_allocated %}
         <div class="alert alert-warning rounded-4 py-2 px-3 small mb-3">
             <i class="fas fa-triangle-exclamation me-1"></i>
-            ยอดรวมในกระเป๋าจัดสรร (฿{{ "{:,.2f}".format(summary.total_vault_thb) }}) มากกว่าเงินบาทจริงใน Bitkub (฿{{ "{:,.2f}".format(summary.bitkub_thb) }}) — แนะนำกด "ซิงก์ THB จาก Bitkub" หรือปรับยอดให้ตรงกัน
+            เงินสดในกระเป๋า (฿{{ "{:,.2f}".format(summary.total_vault_thb) }}) มากกว่าเงินบาทจริงใน Bitkub (฿{{ "{:,.2f}".format(summary.bitkub_thb) }}) — กดซิงก์ THB หรือปรับยอดให้ตรงกัน
         </div>
         {% endif %}
 
-        <!-- Multi-Wallet Visual Allocation Bar -->
-        {% if summary.total_vault_thb > 0 %}
-        <div class="progress rounded-pill mb-2" style="height: 12px; background: rgba(120,120,128,0.14);">
+        {% if summary.total_vault_equity_thb > 0 %}
+        <div class="progress rounded-pill mb-2" style="height: 10px; background: rgba(31,95,168,0.10);">
             {% for card in summary.wallet_cards %}
             {% if card.pct_of_total > 0 %}
             <div class="progress-bar" role="progressbar"
@@ -70,12 +66,16 @@
             {% endif %}
             {% endfor %}
         </div>
-        <div class="d-flex flex-wrap gap-3 small">
+        <div class="wallet-alloc-legend">
             {% for card in summary.wallet_cards %}
-            <span class="d-inline-flex align-items-center gap-1 text-secondary" style="font-size:0.74rem;">
-                <span style="width:9px;height:9px;border-radius:50%;background:{{ card.wallet.color }};display:inline-block;"></span>
-                {{ card.wallet.name }} <strong class="text-body tabular-nums">{{ card.pct_of_total }}%</strong>
+            {% if card.vault_equity > 0 %}
+            <span>
+                <i style="background:{{ card.wallet.color }};"></i>
+                {{ card.wallet.name }}
+                <strong class="tabular-nums">฿{{ "{:,.0f}".format(card.vault_equity) }}</strong>
+                <em class="tabular-nums">{{ card.pct_of_total }}%</em>
             </span>
+            {% endif %}
             {% endfor %}
         </div>
         {% endif %}
@@ -84,14 +84,14 @@
     <!-- 2. Wallet Vault Cards -->
     <section class="mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <h5 class="fw-bold mb-0"><i class="fas fa-wallet text-primary me-2"></i>กระเป๋าเงินทั้งหมด ({{ summary.wallet_cards|length }})</h5>
-            <small class="text-secondary">ล็อกกระเป๋าเพื่อห้ามบอทดึงเงิน</small>
+            <h5 class="fw-bold mb-0">กระเป๋าทั้งหมด {{ summary.wallet_cards|length }} ใบ</h5>
+            <small class="text-secondary">ตัวเลขหลักคือมูลค่ารวมเงินสดและเหรียญ</small>
         </div>
         <div class="row g-3">
             {% for card in summary.wallet_cards %}
             {% set w = card.wallet %}
-            <div class="col-12 col-sm-6 col-xl-3">
-                <div class="ios-card p-3 h-100 d-flex flex-column justify-content-between gap-2" style="border-top: 3px solid {{ w.color }};">
+            <div class="col-12 col-md-6">
+                <div class="ios-card p-3 h-100 d-flex flex-column justify-content-between gap-2 wallet-card" style="border-top: 3px solid {{ w.color }};">
                     <div>
                         <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                             <div class="d-flex align-items-center gap-2 min-w-0">
@@ -100,9 +100,10 @@
                                     <i class="fas {{ w.icon }}"></i>
                                 </div>
                                 <div class="min-w-0">
-                                    <div class="fw-bold small text-truncate">{{ w.name }}</div>
-                                    <div class="text-secondary" style="font-size:0.68rem;">
-                                        {{ 'กระเป๋าแยกบอท' if w.wallet_type == 'BOT_VAULT' else w.wallet_type }} • {{ card.active_bot_count }} บอทใช้งาน
+                                    <div class="fw-bold text-truncate">{{ w.name }}</div>
+                                    <div class="text-secondary" style="font-size:0.7rem;">
+                                        {{ 'กระเป๋าแยกบอท' if w.wallet_type == 'BOT_VAULT' else w.wallet_type }}
+                                        {% if card.active_bot_count %} · {{ card.active_bot_count }} บอททำงาน{% endif %}
                                     </div>
                                 </div>
                             </div>
@@ -116,21 +117,27 @@
                         </div>
 
                         {% set v_eq = card.get('vault_equity', card.balance_thb) %}
-                        <div class="fw-bold fs-4 tabular-nums mb-0">฿{{ "{:,.2f}".format(v_eq) }}</div>
-                        <div class="text-secondary tabular-nums mb-2" style="font-size:0.72rem;">
-                            เงินสดรอซื้อ: <strong class="text-body">฿{{ "{:,.2f}".format(card.balance_thb) }}</strong>
+                        <div class="fw-bold tabular-nums mb-1" style="font-size:1.45rem;">฿{{ "{:,.2f}".format(v_eq) }}</div>
+                        <div class="wallet-cash-row tabular-nums">
+                            <span>เงินสด <strong>฿{{ "{:,.2f}".format(card.balance_thb) }}</strong></span>
+                            <span>เหรียญ <strong>฿{{ "{:,.2f}".format(card.net_coin_value or 0) }}</strong></span>
+                            <span>{{ card.pct_of_total }}% ของพอร์ต</span>
                         </div>
 
-                        {% if card.get('held_qty', 0) > 0 and card.get('held_symbol') %}
-                        <div class="p-2 rounded-3 mb-2 small tabular-nums" style="background: var(--ios-glass-bg-subtle); border: 1px solid var(--ios-separator); font-size:0.71rem;">
-                            <div class="d-flex justify-content-between">
-                                <span class="text-secondary">ถือครอง {{ card.held_symbol.replace('_THB','') }}</span>
-                                <strong class="text-body">{{ "{:,.6f}".format(card.held_qty) }}</strong>
+                        {% if card.get('holdings') %}
+                        <div class="wallet-holdings">
+                            {% for h in card.holdings %}
+                            <div class="wallet-holding-row">
+                                <div>
+                                    <strong>{{ h.base }}</strong>
+                                    <span class="text-secondary tabular-nums">{{ "{:,.6f}".format(h.qty) }}</span>
+                                </div>
+                                <div class="text-end tabular-nums">
+                                    <strong>฿{{ "{:,.2f}".format(h.net_value_thb) }}</strong>
+                                    <div class="text-secondary">ทุน ฿{{ "{:,.2f}".format(h.cost_basis_thb) }}</div>
+                                </div>
                             </div>
-                            <div class="d-flex justify-content-between">
-                                <span class="text-secondary">ทุนเฉลี่ยสุทธิ</span>
-                                <span>฿{{ "{:,.2f}".format(card.get('avg_cost_net', 0)) }}</span>
-                            </div>
+                            {% endfor %}
                         </div>
                         {% endif %}
 
@@ -139,27 +146,23 @@
                         {% set tot_dep = card.get('total_deposited_thb', 0.0) or 0.0 %}
                         {% set tot_fee = card.get('total_fees_thb', 0.0) or 0.0 %}
                         {% if w.wallet_type == 'BOT_VAULT' or tot_dep > 0 or tot_fee > 0 or net_p != 0 %}
-                        <div class="d-flex flex-column gap-1 mb-2 tabular-nums" style="font-size:0.7rem;">
+                        <div class="d-flex flex-column gap-1 mt-2 tabular-nums" style="font-size:0.72rem;">
                             <div class="d-flex justify-content-between">
-                                <span class="text-secondary">กำไรสุทธิ (หัก 0.25%)</span>
+                                <span class="text-secondary">กำไรสุทธิ</span>
                                 <span class="fw-semibold {{ 'text-success' if net_p >= 0 else 'text-danger' }}">
                                     {{ '+' if net_p > 0 else ('-' if net_p < 0 else '') }}฿{{ "{:,.2f}".format(net_p|abs) }}
                                     ({{ '+' if net_roi > 0 else '' }}{{ "{:,.2f}".format(net_roi) }}%)
                                 </span>
                             </div>
                             <div class="d-flex justify-content-between text-secondary">
-                                <span>ออมสะสม: ฿{{ "{:,.0f}".format(tot_dep) }}</span>
-                                <span>ค่าธรรมเนียม: ฿{{ "{:,.2f}".format(tot_fee) }}</span>
+                                <span>ฝากสะสม ฿{{ "{:,.0f}".format(tot_dep) }}</span>
+                                <span>ค่าธรรมเนียม ฿{{ "{:,.2f}".format(tot_fee) }}</span>
                             </div>
                         </div>
                         {% endif %}
 
                         {% if w.is_locked %}
-                        <span class="ios-pill ios-badge-high" style="font-size:0.64rem;"><i class="fas fa-shield me-1"></i>ล็อกอยู่ • บอทห้ามดึงเงิน</span>
-                        {% elif card.allocated_cap_thb > 0 %}
-                        <div class="small text-secondary tabular-nums" style="font-size:0.7rem;">
-                            กันวงเงินบอท: ฿{{ "{:,.0f}".format(card.allocated_cap_thb) }} • เหลืออิสระ ฿{{ "{:,.0f}".format(card.unallocated_thb) }}
-                        </div>
+                        <span class="ios-pill ios-badge-high mt-2" style="font-size:0.64rem;"><i class="fas fa-shield me-1"></i>ล็อกอยู่ บอทใช้เงินไม่ได้</span>
                         {% endif %}
                     </div>
 
@@ -167,17 +170,17 @@
                         {% if w.code != 'MAIN' %}
                         <button type="button" class="ios-btn-primary ios-btn-sm flex-grow-1 py-1 px-2" style="font-size:0.72rem;"
                                 onclick="openTopupModal({{ w.id }}, '{{ w.name|e }}')">
-                            <i class="fas fa-plus me-1"></i>เติมเงิน
+                            เติมเงิน
                         </button>
                         {% else %}
                         <button type="button" class="ios-btn-secondary ios-btn-sm flex-grow-1 py-1 px-2" style="font-size:0.72rem;"
                                 onclick="prefillDeposit({{ w.id }}, '{{ w.name|e }}')">
-                            <i class="fas fa-plus-circle text-secondary me-1"></i>ปรับยอด
+                            ปรับยอด
                         </button>
                         {% endif %}
                         <button type="button" class="ios-btn-secondary ios-btn-sm flex-grow-1 py-1 px-2" style="font-size:0.72rem;"
                                 onclick="prefillTransfer({{ w.id }})">
-                            <i class="fas fa-arrow-right-arrow-left text-secondary me-1"></i>โอนย้าย
+                            โอนย้าย
                         </button>
                         {% if w.wallet_type in ('CUSTOM', 'BOT_VAULT') and card.active_bot_count == 0 %}
                         <form method="POST" action="{{ url_for('main.wallets_delete', wallet_id=w.id) }}" class="m-0 js-delete-wallet-form"
@@ -463,38 +466,27 @@
                     <h6 class="fw-bold mb-0"><i class="fas fa-clock-rotate-left text-primary me-2"></i>ประวัติโอนย้าย / ปรับยอด</h6>
                     <span class="ios-pill bg-body-secondary text-secondary small">{{ summary.transfers|length }}</span>
                 </div>
-                <div class="table-responsive" style="max-height: 300px; overflow-y:auto;">
-                    <table class="table table-sm table-hover align-middle mb-0 ios-table table-sticky">
-                        <thead>
-                            <tr class="small text-secondary">
-                                <th class="text-nowrap">เวลา</th>
-                                <th>รายการ</th>
-                                <th class="text-end text-nowrap">จำนวน</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for tx in summary.transfers %}
-                            <tr class="small">
-                                <td class="text-secondary tabular-nums text-nowrap">{{ tx.timestamp|bkk_time('%d/%m %H:%M') }}</td>
-                                <td>
-                                    <div class="fw-semibold" style="font-size:0.78rem;">
-                                        {% if tx.from_wallet_id %}
-                                        {{ summary.wallet_name_map.get(tx.from_wallet_id, 'กระเป๋า') }} → {{ summary.wallet_name_map.get(tx.to_wallet_id, 'กระเป๋า') }}
-                                        {% else %}
-                                        {{ summary.wallet_name_map.get(tx.to_wallet_id, 'กระเป๋า') }}
-                                        {% endif %}
-                                    </div>
-                                    <div class="text-secondary" style="font-size:0.68rem;">{{ tx.note }}</div>
-                                </td>
-                                <td class="text-end fw-bold tabular-nums">฿{{ "{:,.2f}".format(tx.amount_thb) }}</td>
-                            </tr>
-                            {% else %}
-                            <tr>
-                                <td colspan="3" class="text-center text-secondary py-4 small">ยังไม่มีประวัติการโอนย้าย</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+                <div class="wallet-history-list">
+                    {% for tx in summary.transfers %}
+                    <div class="wallet-history-item">
+                        <div class="min-w-0">
+                            <div class="fw-semibold text-truncate" style="font-size:0.8rem;">
+                                {% if tx.from_wallet_id %}
+                                {{ summary.wallet_name_map.get(tx.from_wallet_id, 'กระเป๋า') }} → {{ summary.wallet_name_map.get(tx.to_wallet_id, 'กระเป๋า') }}
+                                {% else %}
+                                {{ summary.wallet_name_map.get(tx.to_wallet_id, 'กระเป๋า') }}
+                                {% endif %}
+                            </div>
+                            <div class="text-secondary" style="font-size:0.68rem;">
+                                {{ tx.timestamp|bkk_time('%d/%m %H:%M') }}
+                                {% if tx.note %} · {{ tx.note }}{% endif %}
+                            </div>
+                        </div>
+                        <strong class="tabular-nums text-nowrap">฿{{ "{:,.2f}".format(tx.amount_thb) }}</strong>
+                    </div>
+                    {% else %}
+                    <div class="text-center text-secondary py-4 small">ยังไม่มีประวัติการโอนย้าย</div>
+                    {% endfor %}
                 </div>
             </div>
         </div>

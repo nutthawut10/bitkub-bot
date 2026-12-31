@@ -139,7 +139,7 @@
         ''
     ) %}
 
-    <!-- Minimal Translucent Desktop Top Navbar (>= 768px, 56px height) -->
+    <!-- Desktop Top Navbar (>= 992px, 56px height) -->
     <header class="ios-desktop-navbar">
         <div class="container-fluid d-flex align-items-center justify-content-between px-1 px-lg-2">
             <div class="d-flex align-items-center gap-3 min-w-0">
@@ -153,15 +153,6 @@
                     <span class="nav-status-dot" aria-hidden="true"></span>
                     <span {% if default_page_i18n %}data-i18n="{{ default_page_i18n }}"{% endif %}>{{ default_page_title }}</span>
                 </span>
-
-                <!-- Tablet inline navigation (768px - 991px) -->
-                <nav class="ios-tablet-nav" aria-label="Tablet Navigation">
-                    <a class="ios-pill {% if endpoint == 'main.dashboard' %}active{% endif %}" href="{{ url_for('main.dashboard') }}" data-i18n="nav.dashboard">แดชบอร์ด</a>
-                    <a class="ios-pill {% if req_path.startswith('/community') %}active{% endif %}" href="/community" data-i18n="nav.community_short">ชุมชน</a>
-                    <a class="ios-pill {% if endpoint == 'main.bot_control' %}active{% endif %}" href="{{ url_for('main.bot_control') }}" data-i18n="nav.bot">บอท</a>
-                    <a class="ios-pill {% if endpoint == 'main.wallets_page' %}active{% endif %}" href="{{ url_for('main.wallets_page') }}" data-i18n="nav.wallets_short">กระเป๋า</a>
-                    <a class="ios-pill {% if req_path == '/profile' or req_path.startswith('/u/') %}active{% endif %}" href="/profile" data-i18n="nav.profile">โปรไฟล์</a>
-                </nav>
                 {% else %}
                 <nav class="d-none d-md-inline-flex align-items-center gap-2 ms-1" aria-label="Public Navigation">
                     <a class="ios-pill {% if req_path.startswith('/community') %}active{% endif %}" href="/community" data-i18n="nav.community_short">ชุมชน</a>
@@ -235,7 +226,7 @@
         </div>
     </header>
 
-    <!-- Native iOS 26 Liquid Glass Mobile Sticky Header (< 768px, 344px Fold 7 clean) -->
+    <!-- Compact sticky header (< 992px, including Fold 7 and tablets) -->
     <header class="ios-mobile-header">
         <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1 overflow-hidden" style="min-width:0;flex:1;">
             <a href="{{ url_for('main.dashboard') if current_user.is_authenticated else url_for('auth.login') }}" aria-label="Bitkub Bot Home" style="text-decoration:none;flex-shrink:0;">
@@ -480,7 +471,7 @@
         </div>
     </main>
 
-    <!-- Native iOS Floating 5-Tab Bottom Bar (< 768px, Fold 7 344px safe) -->
+    <!-- Floating 5-tab bar (< 992px, Fold 7 344px safe) -->
     {% if current_user.is_authenticated %}
     {% set more_active = endpoint in ['simulation.simulation_page', 'octobot.octobot_hub', 'main.settings'] or req_path.startswith('/smart-trade') or req_path.startswith('/credits') or req_path.startswith('/pricing') or req_path.startswith('/contact') or req_path.startswith('/admin') or req_path == '/profile' or req_path.startswith('/u/') %}
     <nav class="ios-tab-bar ios-tab-bar-5" aria-label="Mobile Tab Bar">

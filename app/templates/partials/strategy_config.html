@@ -5,22 +5,49 @@
 
     {% elif s.strategy_type == 'REBALANCE' %}
         {% set basket = basket_map.get(s.id, []) if basket_map is defined else [] %}
+        {% set fund = fund_map.get(s.id) if fund_map is defined else None %}
         {% if basket %}
-            <div class="d-flex align-items-center gap-1 mb-1">
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
                 <span class="ios-pill bg-primary-subtle text-primary" style="font-size: 0.68rem;">
-                    <i class="fas fa-chart-pie me-1"></i>กองทุน {{ basket|length }} เหรียญ
+                    <i class="fas fa-chart-pie me-1"></i>กองทุน {{ basket|length }} สินทรัพย์
                 </span>
-                <span class="text-secondary" style="font-size: 0.72rem;">±{{ s.rebalance_threshold or 5 }}%</span>
-            </div>
-            <div class="d-flex flex-wrap gap-1">
-                {% set b_colors = ['#1F5FA8', '#34C759', '#FF9500', '#AF52DE', '#FF2D55', '#5AC8FA'] %}
-                {% for leg in basket %}
-                <span class="ios-pill bg-body-secondary tabular-nums" style="font-size: 0.7rem;">
-                    <span style="width:7px;height:7px;border-radius:50%;background:{{ b_colors[loop.index0 % b_colors|length] }};display:inline-block;margin-right:4px;"></span>
-                    <strong>{{ leg.symbol.replace('_THB', '') }}</strong> {{ "{:g}".format(leg.target_pct) }}%
+                <span class="text-secondary tabular-nums" style="font-size: 0.72rem;">
+                    ±{{ s.rebalance_threshold or 5 }}%
+                    {% if fund %} · รวม ฿{{ "{:,.2f}".format(fund.total_thb) }}{% endif %}
                 </span>
-                {% endfor %}
             </div>
+            {% if fund and fund.legs %}
+            <div class="fund-donut-wrap">
+                <div class="fund-donut-chart">
+                    <canvas id="fundDonut{{ s.id }}" class="js-fund-donut" data-fund-id="{{ s.id }}" aria-label="สัดส่วนกองทุนปัจจุบัน"></canvas>
+                    <div class="fund-donut-center">
+                        <span>มูลค่า</span>
+                        <strong class="tabular-nums">฿{{ "{:,.0f}".format(fund.total_thb) }}</strong>
+                    </div>
+                </div>
+                <div class="fund-donut-legend">
+                    {% set b_colors = ['#1F5FA8', '#2F6B4F', '#B45309', '#3D5A80', '#0F766E', '#1D4ED8'] %}
+                    {% for leg in fund.legs %}
+                    <div class="fund-donut-row">
+                        <span class="fund-donut-swatch" style="background:{{ b_colors[loop.index0 % b_colors|length] }};"></span>
+                        <div class="min-w-0">
+                            <div class="d-flex justify-content-between gap-2">
+                                <strong>{{ leg.base }}</strong>
+                                <span class="tabular-nums">{{ "{:,.1f}".format(leg.current_pct) }}%</span>
+                            </div>
+                            <div class="d-flex justify-content-between gap-2 text-secondary">
+                                <span class="tabular-nums">฿{{ "{:,.2f}".format(leg.value_thb) }}</span>
+                                <span class="tabular-nums">เป้า {{ "{:g}".format(leg.target_pct) }}%</span>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <script type="application/json" class="js-fund-donut-data" data-fund-id="{{ s.id }}">{{ fund.legs | tojson }}</script>
+            {% else %}
+            <div class="text-secondary" style="font-size:0.74rem;">ยังไม่มีมูลค่าปัจจุบันให้แสดงสัดส่วน</div>
+            {% endif %}
         {% else %}
             <div>
                 เป้าหมาย: <strong>{{ s.target_percent or 0 }}%</strong>

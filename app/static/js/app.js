@@ -243,7 +243,9 @@
                 return sumData > 0 && (ctx.dataset.data[ctx.dataIndex] / sumData) >= 0.07;
             },
             formatter: function (value, ctx) {
-                return ctx.chart.data.labels[ctx.dataIndex] + '\n' + ((value / sumData) * 100).toFixed(1) + '%';
+                const pct = ((value / sumData) * 100).toFixed(1) + '%';
+                const amount = formatCompactTHB(value);
+                return ctx.chart.data.labels[ctx.dataIndex] + '\n' + pct + '\n' + amount;
             }
         };
     }

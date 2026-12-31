@@ -4,11 +4,12 @@ and Institutional Net-Fee (0.25%) Cost-Basis Accounting Manager.
 """
 
 from datetime import datetime, timedelta, timezone
+import json
 import logging
 import re
 
 from app import db
-from app.models import TradeSettings, WalletAccount, WalletDcaRule, WalletTransfer
+from app.models import TradeHistory, TradeSettings, WalletAccount, WalletDcaRule, WalletTransfer
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,143 @@ def _resolve_ticker_price(tickers: dict, symbol: str) -> float:
             except (TypeError, ValueError):
                 pass
     return 0.0
+
+
+def _norm_hold_symbol(symbol: str) -> str:
+    raw = str(symbol or '').strip().upper()
+    if not raw or raw in ('THB', 'THB_THB', 'MULTI'):
+        return ''
+    base = raw.replace('THB_', '').replace('_THB', '')
+    return f'{base}_THB' if base else ''
+
+
+def load_wallet_holdings(wallet) -> dict:
+    """Return {SYMBOL_THB: {qty, cost_basis}} for a vault, with legacy single-coin fallback."""
+    holdings = {}
+    raw = str(getattr(wallet, 'holdings_json', '') or '').strip()
+    parsed = None
+    if raw and raw not in ('{}', 'null', 'None'):
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            parsed = None
+    if isinstance(parsed, dict):
+        for sym, item in parsed.items():
+            key = _norm_hold_symbol(sym)
+            if not key:
+                continue
+            if isinstance(item, dict):
+                qty = max(0.0, float(item.get('qty') or 0.0))
+                basis = max(0.0, float(item.get('cost_basis') or 0.0))
+            else:
+                qty = max(0.0, float(item or 0.0))
+                basis = 0.0
+            if qty > 1e-12:
+                holdings[key] = {'qty': round(qty, 8), 'cost_basis': round(basis, 4)}
+        if holdings or (raw and raw not in ('', '{}')):
+            return holdings
+
+    held_sym = _norm_hold_symbol(getattr(wallet, 'held_symbol', ''))
+    held_qty = max(0.0, float(getattr(wallet, 'held_qty', 0.0) or 0.0))
+    if held_sym and held_qty > 1e-12:
+        holdings[held_sym] = {
+            'qty': round(held_qty, 8),
+            'cost_basis': round(max(0.0, float(getattr(wallet, 'cost_basis_thb', 0.0) or 0.0)), 4),
+        }
+    return holdings
+
+
+def save_wallet_holdings(wallet, holdings: dict):
+    """Persist per-coin holdings and keep legacy single-coin columns in sync."""
+    clean = {}
+    total_basis = 0.0
+    for sym, item in (holdings or {}).items():
+        key = _norm_hold_symbol(sym)
+        if not key or not isinstance(item, dict):
+            continue
+        qty = max(0.0, float(item.get('qty') or 0.0))
+        basis = max(0.0, float(item.get('cost_basis') or 0.0))
+        if qty <= 1e-12:
+            continue
+        clean[key] = {'qty': round(qty, 8), 'cost_basis': round(basis, 4)}
+        total_basis += clean[key]['cost_basis']
+
+    wallet.holdings_json = json.dumps(clean, separators=(',', ':'), ensure_ascii=True)
+    wallet.cost_basis_thb = round(total_basis, 4)
+    if len(clean) == 1:
+        only_sym, only_item = next(iter(clean.items()))
+        wallet.held_symbol = only_sym
+        wallet.held_qty = only_item['qty']
+    elif not clean:
+        wallet.held_qty = 0.0
+    else:
+        wallet.held_symbol = 'MULTI'
+        wallet.held_qty = 0.0
+    db.session.add(wallet)
+    return clean
+
+
+def rebuild_vault_holdings_from_trades(wallet) -> bool:
+    """Rebuild per-coin qty and cost basis from this vault's strategy trades."""
+    if wallet is None or not getattr(wallet, 'strategy_id', None):
+        return False
+    trades = (
+        TradeHistory.query
+        .filter_by(strategy_id=wallet.strategy_id)
+        .order_by(TradeHistory.timestamp.asc(), TradeHistory.id.asc())
+        .all()
+    )
+    if not trades:
+        return False
+
+    holdings = {}
+    for trade in trades:
+        key = _norm_hold_symbol(trade.symbol)
+        if not key:
+            continue
+        qty = max(0.0, float(trade.amount or 0.0))
+        cost = max(0.0, float(getattr(trade, 'gross_cost', 0.0) or trade.cost or 0.0))
+        slot = holdings.setdefault(key, {'qty': 0.0, 'cost_basis': 0.0})
+        side = str(trade.side or '').upper()
+        if side == 'BUY':
+            slot['qty'] += qty
+            slot['cost_basis'] += cost
+        elif side == 'SELL':
+            before = slot['qty']
+            sold = min(qty, before) if before > 0 else 0.0
+            proportion = min(1.0, sold / before) if before > 1e-12 else 0.0
+            slot['qty'] = max(0.0, before - sold)
+            slot['cost_basis'] = max(0.0, slot['cost_basis'] * (1.0 - proportion))
+    save_wallet_holdings(wallet, holdings)
+    return True
+
+
+def ensure_wallet_holdings(wallet) -> dict:
+    """Load holdings, rebuilding from trade history when a multi-coin vault was stored as one mixed qty."""
+    if wallet is None:
+        return {}
+    raw = str(getattr(wallet, 'holdings_json', '') or '').strip()
+    if raw and raw not in ('{}', 'null', 'None'):
+        return load_wallet_holdings(wallet)
+
+    # '{}' is a valid empty book after a full sell. Rebuild only for legacy vaults
+    # that still have a mixed held_qty and have never stored per-coin holdings.
+    legacy_qty = max(0.0, float(getattr(wallet, 'held_qty', 0.0) or 0.0))
+    if (
+        str(getattr(wallet, 'wallet_type', '') or '').upper() == 'BOT_VAULT'
+        and legacy_qty > 1e-12
+        and rebuild_vault_holdings_from_trades(wallet)
+    ):
+        return load_wallet_holdings(wallet)
+    return load_wallet_holdings(wallet)
+
+
+def wallet_holding_qty(wallet, symbol: str) -> float:
+    holdings = ensure_wallet_holdings(wallet)
+    key = _norm_hold_symbol(symbol)
+    if not key:
+        return 0.0
+    return max(0.0, float((holdings.get(key) or {}).get('qty') or 0.0))
 
 
 def ensure_default_wallets(user_id, initial_main_thb=0.0):
@@ -157,6 +295,7 @@ def create_dedicated_bot_wallet(user_id: int, strategy: TradeSettings) -> Wallet
         strategy_id=strategy.id,
         held_symbol=strategy.symbol,
         held_qty=0.0,
+        holdings_json='{}',
         cost_basis_thb=0.0,
         total_deposited_thb=0.0,
         total_fees_thb=0.0,
@@ -189,11 +328,17 @@ def record_vault_buy_fill(wallet: WalletAccount, symbol: str, gross_spent_thb: f
     if gross <= 0 or qty <= 0:
         return
 
+    hold_sym = _norm_hold_symbol(symbol or wallet.held_symbol)
+    holdings = ensure_wallet_holdings(wallet)
+    slot = holdings.get(hold_sym, {'qty': 0.0, 'cost_basis': 0.0})
+    slot['qty'] = round(float(slot.get('qty') or 0.0) + qty, 8)
+    slot['cost_basis'] = round(float(slot.get('cost_basis') or 0.0) + gross, 4)
+    if hold_sym:
+        holdings[hold_sym] = slot
+
     wallet.balance_thb = round(max(0.0, float(wallet.balance_thb or 0.0) - gross), 2)
-    wallet.held_symbol = str(symbol or wallet.held_symbol or '').upper()[:20]
-    wallet.held_qty = round(float(wallet.held_qty or 0.0) + qty, 8)
-    wallet.cost_basis_thb = round(float(wallet.cost_basis_thb or 0.0) + gross, 4)
     wallet.total_fees_thb = round(float(wallet.total_fees_thb or 0.0) + fee, 4)
+    save_wallet_holdings(wallet, holdings)
 
     db.session.add(WalletTransfer(
         user_id=wallet.user_id,
@@ -201,7 +346,7 @@ def record_vault_buy_fill(wallet: WalletAccount, symbol: str, gross_spent_thb: f
         to_wallet_id=None,
         amount_thb=round(gross, 2),
         transfer_type='BOT_TRADE',
-        note=f'BUY {wallet.held_symbol} {qty:.6f} @ ฿{float(fill_price or 0):,.2f} (fee ฿{fee:,.2f})'[:200],
+        note=f'BUY {hold_sym or symbol} {qty:.6f} @ ฿{float(fill_price or 0):,.2f} (fee ฿{fee:,.2f})'[:200],
         timestamp=_utcnow(),
     ))
 
@@ -217,14 +362,19 @@ def record_vault_sell_fill(wallet: WalletAccount, symbol: str, sell_qty: float, 
     """
     if wallet is None:
         return 0.0
-    held_before = max(0.0, float(wallet.held_qty or 0.0))
+    hold_sym = _norm_hold_symbol(symbol or wallet.held_symbol)
+    holdings = ensure_wallet_holdings(wallet)
+    slot = holdings.get(hold_sym) or {'qty': 0.0, 'cost_basis': 0.0}
+    held_before = max(0.0, float(slot.get('qty') or 0.0))
     req_qty = max(0.0, float(sell_qty or 0.0))
-    actual_qty = min(req_qty, held_before) if held_before > 0 else req_qty
+    if held_before <= 1e-12 or req_qty <= 0:
+        return 0.0
+    actual_qty = min(req_qty, held_before)
     gross = max(0.0, float(gross_proceeds or 0.0))
     fee = max(0.0, float(fee_thb or 0.0))
     net_proceeds = max(0.0, gross - fee)
 
-    basis_before = max(0.0, float(wallet.cost_basis_thb or 0.0))
+    basis_before = max(0.0, float(slot.get('cost_basis') or 0.0))
     proportion = min(1.0, actual_qty / held_before) if held_before > 1e-12 else 1.0
     sold_basis = basis_before * proportion
     realized_pnl = round(net_proceeds - sold_basis, 4)
@@ -232,16 +382,16 @@ def record_vault_sell_fill(wallet: WalletAccount, symbol: str, sell_qty: float, 
     new_qty = max(0.0, round(held_before - actual_qty, 8))
     new_basis = max(0.0, round(basis_before - sold_basis, 4))
     if new_qty <= 1e-9:
-        new_qty = 0.0
-        new_basis = 0.0
+        holdings.pop(hold_sym, None)
+    else:
+        holdings[hold_sym] = {'qty': new_qty, 'cost_basis': new_basis}
 
     wallet.balance_thb = round(float(wallet.balance_thb or 0.0) + net_proceeds, 2)
-    wallet.held_qty = new_qty
-    wallet.cost_basis_thb = new_basis
     wallet.total_fees_thb = round(float(wallet.total_fees_thb or 0.0) + fee, 4)
     wallet.realized_pnl_thb = round(float(wallet.realized_pnl_thb or 0.0) + realized_pnl, 4)
+    save_wallet_holdings(wallet, holdings)
 
-    sym_lbl = str(symbol or wallet.held_symbol or '').upper()[:20]
+    sym_lbl = str(hold_sym or symbol or wallet.held_symbol or '').upper()[:20]
     db.session.add(WalletTransfer(
         user_id=wallet.user_id,
         from_wallet_id=None,
@@ -274,11 +424,23 @@ def get_user_wallets_summary(user_id, bitkub_thb=None, tickers=None):
         if r.wallet_id in rules_by_wallet:
             rules_by_wallet[r.wallet_id].append(r)
 
+    holdings_dirty = False
+    for w in wallets:
+        if str(getattr(w, 'wallet_type', '') or '').upper() == 'BOT_VAULT':
+            before = str(getattr(w, 'holdings_json', '') or '')
+            ensure_wallet_holdings(w)
+            after = str(getattr(w, 'holdings_json', '') or '')
+            if after != before:
+                holdings_dirty = True
+    if holdings_dirty:
+        db.session.commit()
+
     total_vault_thb = sum(float(w.balance_thb or 0.0) for w in wallets)
-    total_locked_thb = sum(float(w.balance_thb or 0.0) for w in wallets if w.is_locked)
     total_bot_cap_thb = sum(float(s.max_allocation_thb or 0.0) for s in strategies if s.is_active)
     total_bot_used_thb = sum(float(s.used_allocation_thb or 0.0) for s in strategies if s.is_active)
     total_vault_equity_thb = 0.0
+    total_coin_value_thb = 0.0
+    total_locked_equity_thb = 0.0
     total_fees_all = 0.0
     total_net_profit_all = 0.0
 
@@ -290,21 +452,56 @@ def get_user_wallets_summary(user_id, bitkub_thb=None, tickers=None):
         cap_sum = sum(float(b.max_allocation_thb or 0.0) for b in active_assigned)
         used_sum = sum(float(b.used_allocation_thb or 0.0) for b in active_assigned)
         bal = float(w.balance_thb or 0.0)
-        pct_of_total = (bal / total_vault_thb * 100.0) if total_vault_thb > 0 else 0.0
 
-        held_sym = (getattr(w, 'held_symbol', '') or '').strip().upper()
-        held_qty = max(0.0, float(getattr(w, 'held_qty', 0.0) or 0.0))
-        cost_basis = max(0.0, float(getattr(w, 'cost_basis_thb', 0.0) or 0.0))
+        holdings = ensure_wallet_holdings(w)
+        holding_rows = []
+        net_coin_val = 0.0
+        cost_basis = 0.0
+        priced_any = False
+        for sym, item in holdings.items():
+            qty = max(0.0, float(item.get('qty') or 0.0))
+            basis = max(0.0, float(item.get('cost_basis') or 0.0))
+            live_price = _resolve_ticker_price(tk, sym)
+            if live_price > 0:
+                gross_val = qty * live_price
+                coin_val = round(gross_val * (1.0 - DEFAULT_EXCHANGE_FEE_RATE), 2)
+                priced_any = True
+            else:
+                coin_val = round(basis, 2)
+            net_coin_val += coin_val
+            cost_basis += basis
+            holding_rows.append({
+                'symbol': sym,
+                'base': sym.replace('_THB', ''),
+                'qty': round(qty, 8),
+                'cost_basis_thb': round(basis, 2),
+                'avg_cost_net': round(basis / qty, 4) if qty > 1e-12 else 0.0,
+                'live_price': round(live_price, 4),
+                'net_value_thb': round(coin_val, 2),
+            })
+        holding_rows.sort(key=lambda row: row['net_value_thb'], reverse=True)
+        net_coin_val = round(net_coin_val, 2)
+        cost_basis = round(cost_basis if holdings else max(0.0, float(getattr(w, 'cost_basis_thb', 0.0) or 0.0)), 2)
+
+        held_sym = ''
+        held_qty = 0.0
+        avg_cost_net = 0.0
+        live_price = 0.0
+        if len(holding_rows) == 1:
+            held_sym = holding_rows[0]['symbol']
+            held_qty = holding_rows[0]['qty']
+            avg_cost_net = holding_rows[0]['avg_cost_net']
+            live_price = holding_rows[0]['live_price']
+        elif len(holding_rows) > 1:
+            held_sym = 'MULTI'
+            held_qty = 0.0
+
         total_dep = max(0.0, float(getattr(w, 'total_deposited_thb', 0.0) or 0.0))
         total_fees = max(0.0, float(getattr(w, 'total_fees_thb', 0.0) or 0.0))
         realized_pnl = float(getattr(w, 'realized_pnl_thb', 0.0) or 0.0)
 
-        avg_cost_net = round(cost_basis / held_qty, 4) if held_qty > 1e-12 else 0.0
-        live_price = _resolve_ticker_price(tk, held_sym) if (held_sym and held_qty > 0) else 0.0
-        gross_coin_val = held_qty * live_price if live_price > 0 else cost_basis
-        net_coin_val = round(gross_coin_val * (1.0 - DEFAULT_EXCHANGE_FEE_RATE), 2) if (held_qty > 0 and live_price > 0) else round(cost_basis, 2)
         vault_equity = round(bal + net_coin_val, 2)
-        unrealized_pnl = round(net_coin_val - cost_basis, 2) if (held_qty > 0 and live_price > 0) else 0.0
+        unrealized_pnl = round(net_coin_val - cost_basis, 2) if (holding_rows and (priced_any or cost_basis > 0)) else 0.0
         net_profit = round(realized_pnl + unrealized_pnl, 2)
         if abs(net_profit) < 0.005:
             net_profit = 0.0
@@ -315,13 +512,16 @@ def get_user_wallets_summary(user_id, bitkub_thb=None, tickers=None):
             net_roi_pct = 0.0
 
         total_vault_equity_thb += vault_equity
+        total_coin_value_thb += net_coin_val
+        if w.is_locked:
+            total_locked_equity_thb += vault_equity
         total_fees_all += total_fees
         total_net_profit_all += net_profit
 
         wallet_cards.append({
             'wallet': w,
             'balance_thb': round(bal, 2),
-            'pct_of_total': round(pct_of_total, 1),
+            'pct_of_total': 0.0,
             'bot_count': len(assigned),
             'active_bot_count': len(active_assigned),
             'allocated_cap_thb': round(cap_sum, 2),
@@ -329,6 +529,7 @@ def get_user_wallets_summary(user_id, bitkub_thb=None, tickers=None):
             'unallocated_thb': round(max(0.0, bal - cap_sum), 2),
             'held_symbol': held_sym,
             'held_qty': round(held_qty, 8),
+            'holdings': holding_rows,
             'cost_basis_thb': round(cost_basis, 2),
             'avg_cost_net': avg_cost_net,
             'live_price': round(live_price, 4),
@@ -342,6 +543,11 @@ def get_user_wallets_summary(user_id, bitkub_thb=None, tickers=None):
             'net_roi_pct': net_roi_pct,
             'dca_rules': rules_by_wallet.get(w.id, []),
         })
+
+    equity_base = total_vault_equity_thb if total_vault_equity_thb > 0 else total_vault_thb
+    for card in wallet_cards:
+        share = card['vault_equity'] if total_vault_equity_thb > 0 else card['balance_thb']
+        card['pct_of_total'] = round((share / equity_base * 100.0), 1) if equity_base > 0 else 0.0
 
     transfers = (
         WalletTransfer.query
@@ -361,15 +567,139 @@ def get_user_wallets_summary(user_id, bitkub_thb=None, tickers=None):
         'dca_rules': dca_rules,
         'total_vault_thb': round(total_vault_thb, 2),
         'total_vault_equity_thb': round(total_vault_equity_thb, 2),
+        'total_coin_value_thb': round(total_coin_value_thb, 2),
         'total_fees_thb': round(total_fees_all, 2),
         'total_net_profit_thb': round(total_net_profit_all, 2),
-        'total_locked_thb': round(total_locked_thb, 2),
+        'total_locked_thb': round(total_locked_equity_thb, 2),
+        'total_locked_cash_thb': round(sum(float(w.balance_thb or 0.0) for w in wallets if w.is_locked), 2),
         'total_bot_cap_thb': round(total_bot_cap_thb, 2),
         'total_bot_used_thb': round(total_bot_used_thb, 2),
         'bitkub_thb': round(float(bitkub_thb), 2) if bitkub_thb is not None else None,
         'over_allocated': (bitkub_thb is not None and total_vault_thb > float(bitkub_thb) + 0.01),
         'transfers': transfers,
     }
+
+
+def _reconstruct_strategy_holdings(strategy_id):
+    holdings = {}
+    if not strategy_id:
+        return holdings
+    trades = (
+        TradeHistory.query
+        .filter_by(strategy_id=strategy_id)
+        .order_by(TradeHistory.timestamp.asc(), TradeHistory.id.asc())
+        .all()
+    )
+    for trade in trades:
+        key = _norm_hold_symbol(trade.symbol)
+        if not key:
+            continue
+        qty = max(0.0, float(trade.amount or 0.0))
+        slot = holdings.setdefault(key, 0.0)
+        side = str(trade.side or '').upper()
+        if side == 'BUY':
+            holdings[key] = slot + qty
+        elif side == 'SELL':
+            holdings[key] = max(0.0, slot - qty)
+    return {sym: round(qty, 8) for sym, qty in holdings.items() if qty > 1e-10}
+
+
+def build_fund_snapshots(strategies, basket_map, tickers=None, wallet_map=None):
+    """Current fund allocation with live THB amounts for donut charts."""
+    tk = tickers if isinstance(tickers, dict) else {}
+    wallets = wallet_map if isinstance(wallet_map, dict) else {}
+    snapshots = {}
+    for strategy in strategies or []:
+        basket = (basket_map or {}).get(strategy.id) or []
+        if str(getattr(strategy, 'strategy_type', '') or '').upper() != 'REBALANCE' or not basket:
+            continue
+
+        wallet = wallets.get(getattr(strategy, 'wallet_id', None))
+        qty_map = {}
+        cash_thb = 0.0
+        if wallet is not None and str(getattr(wallet, 'wallet_type', '') or '').upper() == 'BOT_VAULT':
+            holdings = ensure_wallet_holdings(wallet)
+            qty_map = {sym: float(item.get('qty') or 0.0) for sym, item in holdings.items()}
+            cash_thb = max(0.0, float(wallet.balance_thb or 0.0))
+        else:
+            qty_map = _reconstruct_strategy_holdings(strategy.id)
+            if wallet is not None:
+                cash_thb = max(0.0, float(wallet.balance_thb or 0.0))
+            else:
+                cash_thb = max(0.0, float(getattr(strategy, 'current_cash_qty', 0.0) or 0.0))
+
+        legs = []
+        total_value = cash_thb
+        seen = set()
+        for leg in basket:
+            raw_sym = str(leg.get('symbol') or '').upper()
+            target_pct = float(leg.get('target_pct') or 0.0)
+            if raw_sym in ('THB', 'THB_THB'):
+                legs.append({
+                    'symbol': 'THB',
+                    'base': 'THB',
+                    'target_pct': round(target_pct, 2),
+                    'qty': round(cash_thb, 2),
+                    'price': 1.0,
+                    'value_thb': round(cash_thb, 2),
+                    'current_pct': 0.0,
+                })
+                seen.add('THB')
+                continue
+            key = _norm_hold_symbol(raw_sym)
+            qty = max(0.0, float(qty_map.get(key) or 0.0))
+            price = _resolve_ticker_price(tk, key)
+            value = round(qty * price, 2) if price > 0 else 0.0
+            total_value += value
+            seen.add(key)
+            legs.append({
+                'symbol': key,
+                'base': key.replace('_THB', ''),
+                'target_pct': round(target_pct, 2),
+                'qty': round(qty, 8),
+                'price': round(price, 4),
+                'value_thb': value,
+                'current_pct': 0.0,
+            })
+
+        for key, qty in qty_map.items():
+            if key in seen or qty <= 1e-12:
+                continue
+            price = _resolve_ticker_price(tk, key)
+            value = round(qty * price, 2) if price > 0 else 0.0
+            total_value += value
+            legs.append({
+                'symbol': key,
+                'base': key.replace('_THB', ''),
+                'target_pct': 0.0,
+                'qty': round(qty, 8),
+                'price': round(price, 4),
+                'value_thb': value,
+                'current_pct': 0.0,
+            })
+
+        if 'THB' not in seen and cash_thb > 0:
+            legs.append({
+                'symbol': 'THB',
+                'base': 'THB',
+                'target_pct': 0.0,
+                'qty': round(cash_thb, 2),
+                'price': 1.0,
+                'value_thb': round(cash_thb, 2),
+                'current_pct': 0.0,
+            })
+
+        total_value = round(total_value, 2)
+        for leg in legs:
+            leg['current_pct'] = round((leg['value_thb'] / total_value) * 100.0, 1) if total_value > 0 else 0.0
+
+        snapshots[strategy.id] = {
+            'total_thb': total_value,
+            'cash_thb': round(cash_thb, 2),
+            'coin_thb': round(max(0.0, total_value - cash_thb), 2),
+            'legs': legs,
+        }
+    return snapshots
 
 
 def transfer_between_wallets(user_id, from_wallet_id, to_wallet_id, amount_thb, note='', transfer_type='TRANSFER'):

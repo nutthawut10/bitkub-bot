@@ -414,6 +414,7 @@ class WalletAccount(db.Model):
     strategy_id = db.Column(db.Integer, nullable=True, index=True)
     held_symbol = db.Column(db.String(20), default='')
     held_qty = db.Column(db.Float, default=0.0)
+    holdings_json = db.Column(db.Text, default='{}')
     cost_basis_thb = db.Column(db.Float, default=0.0)
     total_deposited_thb = db.Column(db.Float, default=0.0)
     total_fees_thb = db.Column(db.Float, default=0.0)
