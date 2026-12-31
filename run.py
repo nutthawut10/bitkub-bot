@@ -91,6 +91,9 @@ def run_server(port):
             threads=threads,
             channel_timeout=60,
             connection_limit=200,
+            # Nginx terminates TLS on localhost; trust its forwarded proto/host.
+            trusted_proxy='127.0.0.1',
+            trusted_proxy_headers={'x-forwarded-for', 'x-forwarded-proto', 'x-forwarded-host'},
         )
     except ImportError:
         print(f'  Server: Flask dev on 0.0.0.0:{port}\n')
