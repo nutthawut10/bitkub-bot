@@ -315,14 +315,14 @@
                 </div>
 
                 {% if chart_data %}
-                <div class="position-relative mx-auto my-2 chart-canvas-wrap dash-donut-wrap" style="height: 260px; width: 100%; max-width: 360px;">
+                <div class="position-relative mx-auto my-2 chart-canvas-wrap dash-donut-wrap" style="height: 256px; width: 100%; max-width: 300px;">
                     <canvas id="allocationDonutChart"></canvas>
                     <div id="donutCenterCallout" class="donut-center-callout">
-                        <div class="text-secondary fw-semibold" style="font-size: 0.68rem;">รวมทั้งหมด</div>
-                        <div class="fw-bold tabular-nums fs-5">฿{{ "{:,.0f}".format(total_balance) }}</div>
+                        <div class="donut-sub">รวมทั้งหมด</div>
+                        <div class="donut-val tabular-nums">฿{{ "{:,.0f}".format(total_balance) }}</div>
                     </div>
                 </div>
-                <div id="allocationLegend" class="d-flex flex-wrap justify-content-center gap-2 mt-auto pt-2"></div>
+                <div id="allocationLegend" class="alloc-legend-grid mt-auto pt-2" role="group" aria-label="สัดส่วนสินทรัพย์"></div>
                 {% else %}
                 <div class="flex-grow-1 d-flex flex-column align-items-center justify-content-center text-secondary py-4 text-center">
                     <i class="fas fa-chart-pie fa-2x mb-2 opacity-50"></i>
@@ -370,6 +370,9 @@
                 <h6 class="fw-bold mb-0"><i class="fas fa-chart-line text-primary me-2"></i>กราฟเทรดสด <span id="liveChartSymbol" class="text-primary">BTC/THB</span></h6>
                 <span class="fw-bold tabular-nums" id="liveChartPrice">-</span>
                 <span class="ios-pill tabular-nums fw-bold" id="liveChartPct" style="font-size:0.72rem;">0.00%</span>
+                <button type="button" class="live-refresh-pill is-live" id="liveChartAutoBtn" onclick="toggleLiveChartAuto()" title="เปิด/ปิดรีเฟรชราคาอัตโนมัติทุก 60 วินาที">
+                    <span class="live-dot" aria-hidden="true"></span><span>Live 60s</span>
+                </button>
             </div>
             <div class="d-flex align-items-center gap-1 flex-wrap" id="liveChartPeriods">
                 <button type="button" class="bt-period-pill" data-days="7" onclick="setLiveChartDays(7, this)">7D</button>
@@ -501,13 +504,18 @@
     <section class="ios-card p-3 p-md-4 mb-4" id="activity-section">
         <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
             <h6 class="fw-bold mb-0" data-i18n="dash.recent_activity">ประวัติรายการล่าสุด</h6>
-            <div class="ios-segmented" style="max-width: 340px; width: 100%;" id="historySegmented">
-                <button type="button" class="ios-segmented-btn active" onclick="switchHistoryTab('trades', this)">
-                    <span data-i18n="dash.tab_trades">ซื้อ-ขาย</span> ({{ history|length }})
-                </button>
-                <button type="button" class="ios-segmented-btn" onclick="switchHistoryTab('transfers', this)">
-                    <span data-i18n="dash.tab_txns">ฝาก/ถอน</span> ({{ transactions|length }})
-                </button>
+            <div class="d-flex align-items-center gap-2 flex-wrap justify-content-sm-end">
+                <a href="{{ url_for('main.export_trades_csv') }}" class="ios-btn-secondary ios-btn-sm px-3 text-decoration-none d-inline-flex align-items-center gap-1" id="btnExportTradesCsv" title="ดาวน์โหลดประวัติซื้อ-ขายเป็น CSV (เปิดใน Excel ได้ทันที)">
+                    <i class="fas fa-file-arrow-down"></i><span>CSV</span>
+                </a>
+                <div class="ios-segmented" style="max-width: 300px; width: auto; flex: 1 1 210px;" id="historySegmented">
+                    <button type="button" class="ios-segmented-btn active text-nowrap" onclick="switchHistoryTab('trades', this)">
+                        <span data-i18n="dash.tab_trades">ซื้อ-ขาย</span> ({{ history|length }})
+                    </button>
+                    <button type="button" class="ios-segmented-btn text-nowrap" onclick="switchHistoryTab('transfers', this)">
+                        <span data-i18n="dash.tab_txns">ฝาก/ถอน</span> ({{ transactions|length }})
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -547,14 +555,14 @@
                         {% for t in history %}
                         <tr>
                             <td class="text-secondary small tabular-nums text-nowrap">{{ t.timestamp|bkk_time('%d %b %H:%M') }}</td>
-                            <td class="fw-bold small">{{ t.symbol }}</td>
-                            <td><span class="ios-pill {{ 'ios-badge-low' if t.side == 'BUY' else 'ios-badge-high' }}">{{ t.side }}</span></td>
-                            <td class="d-none d-md-table-cell">
+                            <td class="fw-bold small text-nowrap">{{ t.symbol.replace('_THB', '/THB') }}</td>
+                            <td class="text-nowrap"><span class="ios-pill {{ 'ios-badge-low' if t.side == 'BUY' else 'ios-badge-high' }} text-nowrap">{{ t.side }}</span></td>
+                            <td class="d-none d-md-table-cell text-nowrap">
                                 {% set lbl = t.strategy_label or 'Manual' %}
-                                <span class="ios-pill bg-body-secondary text-secondary">{{ lbl }}</span>
+                                <span class="ios-pill bg-body-secondary text-secondary text-nowrap">{{ lbl }}</span>
                             </td>
-                            <td class="text-end tabular-nums small d-none d-sm-table-cell">฿{{ "{:,.2f}".format(t.price or 0) }}</td>
-                            <td class="text-end fw-bold tabular-nums small">฿{{ "{:,.2f}".format(t.cost or 0) }}</td>
+                            <td class="text-end tabular-nums small text-nowrap d-none d-sm-table-cell">฿{{ "{:,.2f}".format(t.price or 0) }}</td>
+                            <td class="text-end fw-bold tabular-nums small text-nowrap">฿{{ "{:,.2f}".format(t.cost or 0) }}</td>
                         </tr>
                         {% else %}
                         <tr><td colspan="6" class="text-center py-4 text-secondary small" data-i18n="dash.no_trades">ยังไม่มีประวัติการซื้อ-ขาย</td></tr>
@@ -571,7 +579,7 @@
                     <div class="d-flex justify-content-between align-items-start gap-2">
                         <div class="min-w-0">
                             <div class="fw-bold">{{ tx.currency }}</div>
-                            <div class="text-secondary" style="font-size:0.72rem;">{{ tx.timestamp.strftime('%d %b %Y %H:%M') }}</div>
+                            <div class="text-secondary" style="font-size:0.72rem;">{{ tx.timestamp|bkk_time('%d %b %Y %H:%M') }}</div>
                         </div>
                         <span class="ios-pill {{ 'ios-badge-low' if tx.txn_type == 'DEPOSIT' else 'ios-badge-medium' }}">{{ tx.txn_type }}</span>
                     </div>
@@ -598,11 +606,11 @@
                     <tbody>
                         {% for tx in transactions %}
                         <tr>
-                            <td class="text-secondary small tabular-nums text-nowrap">{{ tx.timestamp.strftime('%d %b %Y %H:%M') }}</td>
-                            <td><span class="ios-pill {{ 'ios-badge-low' if tx.txn_type == 'DEPOSIT' else 'ios-badge-medium' }}">{{ tx.txn_type }}</span></td>
-                            <td class="fw-bold small">{{ tx.currency }}</td>
-                            <td class="text-end fw-bold tabular-nums small">{{ "{:,.6f}".format(tx.amount or 0) }}</td>
-                            <td class="text-end"><span class="ios-pill bg-body-secondary text-secondary">{{ tx.status or 'complete' }}</span></td>
+                            <td class="text-secondary small tabular-nums text-nowrap">{{ tx.timestamp|bkk_time('%d %b %Y %H:%M') }}</td>
+                            <td class="text-nowrap"><span class="ios-pill {{ 'ios-badge-low' if tx.txn_type == 'DEPOSIT' else 'ios-badge-medium' }} text-nowrap">{{ tx.txn_type }}</span></td>
+                            <td class="fw-bold small text-nowrap">{{ tx.currency }}</td>
+                            <td class="text-end fw-bold tabular-nums small text-nowrap">{{ "{:,.6f}".format(tx.amount or 0) }}</td>
+                            <td class="text-end text-nowrap"><span class="ios-pill bg-body-secondary text-secondary text-nowrap">{{ tx.status or 'complete' }}</span></td>
                         </tr>
                         {% else %}
                         <tr><td colspan="5" class="text-center py-4 text-secondary small" data-i18n="dash.no_txns">ยังไม่มีรายการฝาก-ถอน</td></tr>
@@ -630,13 +638,11 @@
         .pnl-pill-pct { font-size: 0.82rem; }
         .pnl-pill-card { padding: 8px 10px; }
     }
-    .donut-center-callout { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; width: 58%; }
     .coin-avatar { width: 36px; height: 36px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; font-size: 0.72rem; }
     .alloc-bar-track { width: 120px; max-width: 100%; height: 5px; background: rgba(120, 120, 128, 0.16); border-radius: 999px; overflow: hidden; }
     .alloc-bar-fill { height: 100%; border-radius: 999px; }
     .preset-pill { cursor: pointer; border: 1px solid rgba(120, 120, 128, 0.22); background: rgba(120, 120, 128, 0.08); color: inherit; font-size: 0.76rem; font-weight: 600; }
     .preset-pill:hover { background: rgba(var(--bs-primary-rgb), 0.12); border-color: rgba(var(--bs-primary-rgb), 0.32); }
-    .ios-table th { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bs-secondary-color); }
 </style>
 {% endblock %}
 
@@ -650,7 +656,7 @@
     const TOTAL_BALANCE = {{ total_balance | default(0) }};
     const PERF_LABELS = {{ perf_labels | tojson }};
     const PERF_DATA = {{ perf_data | tojson }};
-    const IOS_PALETTE = ['#1F5FA8', '#34C759', '#FF9500', '#AF52DE', '#FF2D55', '#5AC8FA', '#FFCC00', '#5856D6'];
+    const IOS_PALETTE = ['#2563EB', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#F97316', '#14B8A6'];
     const CHART_FONT = "'Prompt', -apple-system, BlinkMacSystemFont, sans-serif";
 
     let currentTradeSide = 'BUY';
@@ -788,115 +794,152 @@
 
     function renderCharts() {
         if (typeof Chart === 'undefined') return;
-        const hasDataLabels = typeof ChartDataLabels !== 'undefined';
+        const kit = window.IOSUI && window.IOSUI.chart;
+        const pal = (window.IOSUI && window.IOSUI.getChartPalette) ? window.IOSUI.getChartPalette() : null;
         const dark = isDarkMode();
-        const textColor = dark ? '#E5E5EA' : '#1C1C1E';
-        const mutedColor = dark ? '#98989D' : '#6C6C70';
-        const gridColor = dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
-        const borderColor = dark ? '#1C1C1E' : '#FFFFFF';
+        const textColor = dark ? '#E8F0FA' : '#10243F';
+        const mutedColor = dark ? '#9BB0C8' : '#4A6280';
+        const gridColor = dark ? 'rgba(107, 168, 224, 0.14)' : 'rgba(31, 95, 168, 0.09)';
+        const borderColor = dark ? '#121C2E' : '#FFFFFF';
+        const palette = (pal && pal.colors) ? pal.colors : IOS_PALETTE;
         const totalLabel = tr('dash.total_balance', 'รวมทั้งหมด');
 
+        // 1. Modern Interactive Allocation Doughnut (ZERO overlapping slice labels!)
         const donutCanvas = document.getElementById('allocationDonutChart');
         if (donutCanvas && ALLOC_DATA.length > 0) {
             if (allocationChartInstance) allocationChartInstance.destroy();
-            const sumData = ALLOC_DATA.reduce((a, b) => a + b, 0) || TOTAL_BALANCE || 1;
+            const sumData = ALLOC_DATA.reduce((a, b) => a + Number(b || 0), 0) || TOTAL_BALANCE || 1;
             const centerCallout = document.getElementById('donutCenterCallout');
-            const resetCenter = () => {
-                if (!centerCallout) return;
-                centerCallout.innerHTML = `<div class="text-secondary fw-semibold" style="font-size: 0.68rem;">${totalLabel}</div><div class="fw-bold tabular-nums fs-5">${fmtTHB(TOTAL_BALANCE)}</div>`;
+            const legendEl = document.getElementById('allocationLegend');
+            let pinnedIdx = -1;
+
+            const updateCenter = (idx) => {
+                if (centerCallout) {
+                    if (idx >= 0 && idx < ALLOC_LABELS.length) {
+                        const val = Number(ALLOC_DATA[idx] || 0);
+                        const pct = ((val / sumData) * 100).toFixed(1);
+                        const dotColor = palette[idx % palette.length];
+                        centerCallout.innerHTML = `<div class="donut-sub"><span class="alloc-legend-dot" style="background:${dotColor};"></span><span>${ALLOC_LABELS[idx]}</span></div><div class="donut-val tabular-nums">${fmtTHB(val)}</div><div class="donut-pct text-primary tabular-nums">${pct}%</div>`;
+                    } else {
+                        centerCallout.innerHTML = `<div class="donut-sub">${totalLabel}</div><div class="donut-val tabular-nums">${fmtTHB(TOTAL_BALANCE)}</div>`;
+                    }
+                }
+                if (legendEl) {
+                    legendEl.querySelectorAll('.alloc-legend-pill').forEach((btn, i) => {
+                        btn.classList.toggle('is-active', idx >= 0 && i === idx);
+                        btn.classList.toggle('is-dimmed', idx >= 0 && i !== idx);
+                    });
+                }
             };
-            resetCenter();
+            updateCenter(-1);
+
+            const onSliceActive = (idx, mode) => {
+                if (mode === 'click') {
+                    pinnedIdx = (idx === pinnedIdx) ? -1 : idx;
+                    updateCenter(pinnedIdx);
+                    if (allocationChartInstance) {
+                        allocationChartInstance.setActiveElements(pinnedIdx >= 0 ? [{ datasetIndex: 0, index: pinnedIdx }] : []);
+                        allocationChartInstance.update('none');
+                    }
+                    return;
+                }
+                updateCenter(idx >= 0 ? idx : pinnedIdx);
+            };
 
             allocationChartInstance = new Chart(donutCanvas, {
                 type: 'doughnut',
-                plugins: hasDataLabels ? [ChartDataLabels] : [],
                 data: {
                     labels: ALLOC_LABELS,
-                    datasets: [{ data: ALLOC_DATA, backgroundColor: ALLOC_LABELS.map((_, i) => IOS_PALETTE[i % IOS_PALETTE.length]), borderColor, borderWidth: 2, hoverOffset: 8 }]
+                    datasets: [{
+                        data: ALLOC_DATA,
+                        backgroundColor: ALLOC_LABELS.map((_, i) => palette[i % palette.length]),
+                        borderColor,
+                        borderWidth: 2,
+                        borderRadius: 5,
+                        spacing: 2,
+                        hoverOffset: 7
+                    }]
                 },
-                options: {
-                    responsive: true, maintainAspectRatio: false, cutout: '66%', layout: { padding: 14 },
-                    plugins: {
-                        legend: { display: false },
-                        tooltip: {
-                            backgroundColor: dark ? 'rgba(28,28,30,0.94)' : 'rgba(255,255,255,0.95)',
-                            titleColor: textColor, bodyColor: textColor, titleFont: { family: CHART_FONT }, bodyFont: { family: CHART_FONT },
-                            borderColor: gridColor, borderWidth: 1, padding: 10, cornerRadius: 12,
-                            callbacks: { label: (ctx) => ` ${ctx.label}: ${fmtTHB(ctx.parsed)} (${((ctx.parsed / sumData) * 100).toFixed(1)}%)` }
-                        },
-                        datalabels: hasDataLabels ? {
-                            color: '#FFFFFF', font: { weight: '700', size: 11, family: CHART_FONT }, textAlign: 'center',
-                            textShadowBlur: 4, textShadowColor: 'rgba(0,0,0,0.45)',
-                            display: (ctx) => (ctx.dataset.data[ctx.dataIndex] / sumData) >= 0.06,
-                            formatter: (value, ctx) => `${ctx.chart.data.labels[ctx.dataIndex]}\n${((value / sumData) * 100).toFixed(1)}%`
-                        } : false
-                    },
-                    onHover: (_, elements) => {
-                        if (!centerCallout) return;
-                        if (elements && elements.length > 0) {
-                            const idx = elements[0].index;
-                            centerCallout.innerHTML = `<div class="text-secondary fw-bold" style="font-size:0.7rem;">${ALLOC_LABELS[idx]}</div><div class="fw-bold text-primary tabular-nums fs-5">${fmtTHB(ALLOC_DATA[idx])}</div><div class="text-success fw-semibold small tabular-nums">${((ALLOC_DATA[idx] / sumData) * 100).toFixed(1)}%</div>`;
-                        } else { resetCenter(); }
-                    }
-                }
+                options: (kit && pal && kit.donutOptions)
+                    ? kit.donutOptions(pal, sumData, onSliceActive)
+                    : { responsive: true, maintainAspectRatio: false, cutout: '72%', plugins: { legend: { display: false }, datalabels: { display: false } } }
             });
 
-            const legendEl = document.getElementById('allocationLegend');
             if (legendEl) {
-                legendEl.innerHTML = ALLOC_LABELS.map((sym, i) => `
-                    <span class="ios-pill bg-body-secondary small d-inline-flex align-items-center gap-1 tabular-nums">
-                        <span style="width:8px;height:8px;border-radius:50%;background:${IOS_PALETTE[i % IOS_PALETTE.length]};display:inline-block;"></span>
-                        <strong>${sym}</strong> ${((ALLOC_DATA[i] / sumData) * 100).toFixed(1)}%
-                    </span>
-                `).join('');
+                legendEl.innerHTML = ALLOC_LABELS.map((sym, i) => {
+                    const pct = ((Number(ALLOC_DATA[i] || 0) / sumData) * 100).toFixed(1);
+                    return `<button type="button" class="alloc-legend-pill tabular-nums" data-idx="${i}">
+                        <span class="alloc-legend-dot" style="background:${palette[i % palette.length]};"></span>
+                        <strong>${sym}</strong><span class="text-secondary">${pct}%</span>
+                    </button>`;
+                }).join('');
+                legendEl.querySelectorAll('.alloc-legend-pill').forEach((btn) => {
+                    const idx = Number(btn.dataset.idx);
+                    btn.addEventListener('mouseenter', () => {
+                        updateCenter(idx);
+                        if (allocationChartInstance) { allocationChartInstance.setActiveElements([{ datasetIndex: 0, index: idx }]); allocationChartInstance.update('none'); }
+                    });
+                    btn.addEventListener('mouseleave', () => {
+                        updateCenter(pinnedIdx);
+                        if (allocationChartInstance) { allocationChartInstance.setActiveElements(pinnedIdx >= 0 ? [{ datasetIndex: 0, index: pinnedIdx }] : []); allocationChartInstance.update('none'); }
+                    });
+                    btn.addEventListener('click', () => onSliceActive(idx, 'click'));
+                });
             }
         }
 
+        // 2. Modern Smooth Gradient Portfolio Performance Area (Zero overlapping labels!)
         const areaCanvas = document.getElementById('performanceAreaChart');
         if (areaCanvas && PERF_DATA.length > 0) {
             if (performanceChartInstance) performanceChartInstance.destroy();
             const ctx2d = areaCanvas.getContext('2d');
             const isUp = PERF_DATA.length < 2 || PERF_DATA[PERF_DATA.length - 1] >= PERF_DATA[0];
-            const lineColor = isUp ? '#34C759' : '#FF3B30';
-            const gradient = ctx2d.createLinearGradient(0, 0, 0, 260);
-            gradient.addColorStop(0, isUp ? 'rgba(52, 199, 89, 0.30)' : 'rgba(255, 59, 48, 0.28)');
-            gradient.addColorStop(1, isUp ? 'rgba(52, 199, 89, 0.00)' : 'rgba(255, 59, 48, 0.00)');
-            const labelStep = Math.max(1, Math.ceil(PERF_DATA.length / (window.innerWidth < 420 ? 3 : 6)));
+            const lineColor = isUp ? '#10B981' : '#EF4444';
+            const lastIdx = PERF_DATA.length - 1;
+            const gradient = ctx2d.createLinearGradient(0, 0, 0, 240);
+            gradient.addColorStop(0, isUp ? 'rgba(16, 185, 129, 0.30)' : 'rgba(239, 68, 68, 0.26)');
+            gradient.addColorStop(1, isUp ? 'rgba(16, 185, 129, 0.00)' : 'rgba(239, 68, 68, 0.00)');
 
             performanceChartInstance = new Chart(areaCanvas, {
                 type: 'line',
-                plugins: hasDataLabels ? [ChartDataLabels] : [],
                 data: {
                     labels: PERF_LABELS,
                     datasets: [{
-                        label: 'THB', data: PERF_DATA, borderColor: lineColor, backgroundColor: gradient,
-                        fill: true, tension: 0.38, borderWidth: 2.5, pointRadius: PERF_DATA.length <= 12 ? 4 : 2.5,
-                        pointBackgroundColor: lineColor, pointBorderColor: borderColor, pointBorderWidth: 2
+                        label: 'THB',
+                        data: PERF_DATA,
+                        borderColor: lineColor,
+                        backgroundColor: gradient,
+                        fill: true,
+                        cubicInterpolationMode: 'monotone',
+                        tension: 0.38,
+                        borderWidth: 2.6,
+                        pointRadius: (ctx) => ctx.dataIndex === lastIdx ? 4.5 : (PERF_DATA.length <= 7 ? 3 : 0),
+                        pointHoverRadius: 6,
+                        pointBackgroundColor: lineColor,
+                        pointBorderColor: borderColor,
+                        pointBorderWidth: 2
                     }]
                 },
                 options: {
-                    responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-                    layout: { padding: { top: 22, right: 12, left: 4, bottom: 0 } },
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    layout: { padding: { top: 14, right: 12, left: 4, bottom: 0 } },
                     plugins: {
                         legend: { display: false },
-                        tooltip: {
-                            backgroundColor: dark ? 'rgba(28,28,30,0.94)' : 'rgba(255,255,255,0.95)',
-                            titleColor: textColor, bodyColor: textColor, titleFont: { family: CHART_FONT }, bodyFont: { family: CHART_FONT },
+                        datalabels: { display: false },
+                        tooltip: (kit && pal) ? kit.tooltip(pal, {
+                            label: (ctx) => ` ฿${Number(ctx.parsed.y).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        }) : {
+                            backgroundColor: dark ? 'rgba(14,23,40,0.96)' : 'rgba(255,255,255,0.97)',
+                            titleColor: textColor, bodyColor: textColor,
                             borderColor: gridColor, borderWidth: 1, padding: 10, cornerRadius: 12,
                             callbacks: { label: (ctx) => ` ฿${Number(ctx.parsed.y).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }
-                        },
-                        datalabels: hasDataLabels ? {
-                            align: 'top', offset: 6, clamp: true, clip: false, color: textColor, font: { weight: '600', size: window.innerWidth < 420 ? 9 : 10, family: CHART_FONT },
-                            display: (ctx) => {
-                                if (window.innerWidth < 420) return ctx.dataIndex === 0 || ctx.dataIndex === ctx.dataset.data.length - 1;
-                                return ctx.dataIndex === 0 || ctx.dataIndex === ctx.dataset.data.length - 1 || (ctx.dataIndex % labelStep === 0);
-                            },
-                            formatter: (value) => fmtCompactTHB(value)
-                        } : false
+                        }
                     },
                     scales: {
-                        x: { grid: { display: false }, ticks: { color: mutedColor, maxRotation: 0, autoSkipPadding: 14, font: { size: 11, family: CHART_FONT } } },
-                        y: { grid: { color: gridColor }, border: { display: false }, ticks: { color: mutedColor, font: { size: 11, family: CHART_FONT }, callback: (v) => fmtCompactTHB(v) } }
+                        x: { grid: { display: false }, border: { display: false }, ticks: { color: mutedColor, maxTicksLimit: window.innerWidth < 460 ? 4 : 7, maxRotation: 0, autoSkipPadding: 14, font: { size: 10.5, family: CHART_FONT } } },
+                        y: { grid: { color: gridColor }, border: { display: false, dash: [4, 4] }, ticks: { color: mutedColor, maxTicksLimit: 5, font: { size: 10.5, family: CHART_FONT }, callback: (v) => fmtCompactTHB(v) } }
                     }
                 }
             });
@@ -906,6 +949,18 @@
     let liveTradeChartInstance = null;
     let liveTradeDays = 30;
     let liveTradeSymbol = 'BTC_THB';
+    let liveChartAutoEnabled = true;
+    let liveChartAutoTimer = null;
+
+    function toggleLiveChartAuto() {
+        liveChartAutoEnabled = !liveChartAutoEnabled;
+        const btn = document.getElementById('liveChartAutoBtn');
+        if (btn) {
+            btn.classList.toggle('is-live', liveChartAutoEnabled);
+            btn.lastElementChild.textContent = liveChartAutoEnabled ? 'Live 60s' : 'Paused';
+        }
+        if (liveChartAutoEnabled) loadLiveTradeChart(liveTradeSymbol);
+    }
 
     function setLiveChartDays(days, btn) {
         liveTradeDays = days;
@@ -959,19 +1014,22 @@
                     },
                     options: {
                         responsive: true, maintainAspectRatio: false,
+                        layout: { padding: { top: 20, right: 56, left: 4, bottom: 2 } },
                         interaction: { mode: 'index', intersect: false },
                         plugins: {
                             legend: { position: 'top', labels: { color: textColor, font: { family: CHART_FONT, size: 11 }, usePointStyle: true, boxWidth: 10 } },
-                            tooltip: {
-                                backgroundColor: dark ? 'rgba(28,28,30,0.94)' : 'rgba(255,255,255,0.95)',
+                            tooltip: (kit && window.IOSUI && window.IOSUI.getChartPalette) ? kit.tooltip(window.IOSUI.getChartPalette(), {
+                                label: (c) => c.parsed.y == null ? null : ` ${c.dataset.label}: ฿${Number(c.parsed.y).toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+                            }) : {
+                                backgroundColor: dark ? 'rgba(14,23,40,0.96)' : 'rgba(255,255,255,0.97)',
                                 titleColor: textColor, bodyColor: textColor,
                                 titleFont: { family: CHART_FONT }, bodyFont: { family: CHART_FONT },
                                 callbacks: { label: (c) => c.parsed.y == null ? null : `${c.dataset.label}: ฿${Number(c.parsed.y).toLocaleString('en-US', { maximumFractionDigits: 2 })}` }
                             }
                         },
                         scales: {
-                            x: { grid: { display: false }, ticks: { color: mutedColor, maxTicksLimit: 7, font: { size: 10, family: CHART_FONT } } },
-                            y: { grid: { color: gridColor }, ticks: { color: mutedColor, font: { size: 10, family: CHART_FONT }, callback: (v) => '฿' + Number(v).toLocaleString() } }
+                            x: { grid: { display: false }, border: { display: false }, ticks: { color: mutedColor, maxTicksLimit: window.innerWidth < 460 ? 5 : 7, font: { size: 10, family: CHART_FONT } } },
+                            y: { grid: { color: gridColor }, border: { display: false, dash: [4, 4] }, ticks: { color: mutedColor, maxTicksLimit: 6, font: { size: 10, family: CHART_FONT }, callback: (v) => fmtCompactTHB(v) } }
                         }
                     }
                 });
@@ -1008,8 +1066,18 @@
         renderCharts();
         updateQuickTradeBalance();
         loadLiveTradeChart();
+        liveChartAutoTimer = setInterval(() => {
+            if (liveChartAutoEnabled && !document.hidden) loadLiveTradeChart(liveTradeSymbol);
+        }, 60000);
     });
     window.addEventListener('themechange', () => { renderCharts(); loadLiveTradeChart(liveTradeSymbol); });
     window.addEventListener('langchange', () => { renderCharts(); switchTradeSide(currentTradeSide); });
+    if (window.IOSUI && window.IOSUI.chart && window.IOSUI.chart.onResize) {
+        window.IOSUI.chart.onResize(() => {
+            if (allocationChartInstance) allocationChartInstance.resize();
+            if (performanceChartInstance) performanceChartInstance.resize();
+            if (liveTradeChartInstance) liveTradeChartInstance.resize();
+        });
+    }
 </script>
 {% endblock %}

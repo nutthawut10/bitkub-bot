@@ -106,7 +106,18 @@ def compute_portfolio_pnl(current_balance, logs, now, delta_days, is_all_time=Fa
 def _compute_asset_version() -> str:
     base_dir = os.path.dirname(os.path.abspath(__file__))
     mtimes = []
-    for rel in ('static/css/modern.css', 'static/js/app.js', 'static/js/i18n.js', 'static/js/web_chat.js', 'static/js/modern_select.js', 'static/js/coin_picker.js'):
+    for rel in (
+        'static/css/modern.css',
+        'static/js/app.js',
+        'static/js/i18n.js',
+        'static/js/web_chat.js',
+        'static/js/modern_select.js',
+        'static/js/coin_picker.js',
+        'static/js/strategy_guide.js',
+        'static/js/backtest_modal.js',
+        'static/js/guided_tour.js',
+        'static/js/command_palette.js',
+    ):
         p = os.path.join(base_dir, rel)
         try:
             mtimes.append(int(os.path.getmtime(p)))
@@ -2310,3 +2321,61 @@ def api_clone_shared_bot():
     except Exception:
         pass
     return jsonify({'ok': True, 'strategy_id': new_strat.id, 'redirect': '/bot'})
+
+
+def _csv_safe_cell(value):
+    s = '' if value is None else str(value)
+    if s and s[0] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + s
+    return s
+
+
+@bp.route('/api/trades/export.csv')
+@login_required
+def export_trades_csv():
+    import csv
+    import io
+    from flask import Response
+
+    mode = (request.args.get('mode') or '').strip().lower()
+    q = TradeHistory.query.filter_by(user_id=current_user.id)
+    if mode == 'paper':
+        q = q.filter(TradeHistory.is_paper.is_(True))
+    elif mode == 'live':
+        q = q.filter(TradeHistory.is_paper.is_(False))
+    rows = q.order_by(TradeHistory.timestamp.desc()).limit(5000).all()
+
+    buf = io.StringIO()
+    buf.write('\ufeff')
+    writer = csv.writer(buf)
+    writer.writerow([
+        'เวลา (BKK)', 'โหมด', 'คู่เหรียญ', 'ฝั่ง', 'ราคา (THB)',
+        'จำนวนเหรียญ', 'มูลค่า (THB)', 'ค่าธรรมเนียม (THB)',
+        'กำไร/ขาดทุนจริง (THB)', 'กลยุทธ์', 'หมายเหตุ AI',
+    ])
+    for t in rows:
+        ts_bkk = (t.timestamp + timedelta(hours=7)).strftime('%Y-%m-%d %H:%M:%S') if t.timestamp else ''
+        writer.writerow([
+            ts_bkk,
+            'PAPER' if t.is_paper else 'LIVE',
+            _csv_safe_cell(t.symbol),
+            _csv_safe_cell(t.side),
+            f'{float(t.price or 0):.4f}',
+            f'{float(t.amount or 0):.8f}',
+            f'{float(t.cost or 0):.2f}',
+            f'{float(t.fee_thb if t.fee_thb is not None else (t.fee or 0)):.2f}',
+            f'{float(t.realized_pnl_thb or 0):.2f}',
+            _csv_safe_cell(t.strategy_label or 'Manual'),
+            _csv_safe_cell((t.ai_reason or '').replace('\r', ' ').replace('\n', ' ').strip()),
+        ])
+
+    stamp = (datetime.utcnow() + timedelta(hours=7)).strftime('%Y%m%d')
+    suffix = f'_{mode}' if mode in ('paper', 'live') else ''
+    return Response(
+        buf.getvalue(),
+        mimetype='text/csv; charset=utf-8',
+        headers={
+            'Content-Disposition': f'attachment; filename="stupidbot_trades{suffix}_{stamp}.csv"',
+            'X-Content-Type-Options': 'nosniff',
+        },
+    )

@@ -442,16 +442,22 @@
         const slPct = parseFloat(document.getElementById('stSlPct').value || '0');
         const tps = collectTpTargets();
 
+        const stCtx = canvas.getContext('2d');
+        const stGrad = stCtx.createLinearGradient(0, 0, 0, 260);
+        stGrad.addColorStop(0, 'rgba(37, 99, 235, 0.24)');
+        stGrad.addColorStop(1, 'rgba(37, 99, 235, 0)');
         const datasets = [
             {
                 label: data.symbol || 'Price',
                 data: prices,
-                borderColor: '#1F5FA8',
-                backgroundColor: 'rgba(31,95,168,0.12)',
+                borderColor: '#2563EB',
+                backgroundColor: stGrad,
                 fill: true,
-                borderWidth: 2.2,
-                tension: 0.25,
+                borderWidth: 2.4,
+                cubicInterpolationMode: 'monotone',
+                tension: 0.32,
                 pointRadius: 0,
+                pointHoverRadius: 5,
                 datalabels: { display: false }
             }
         ];
@@ -495,10 +501,11 @@
 
         if (stChartInstance) stChartInstance.destroy();
         const kit = window.IOSUI && window.IOSUI.chart;
-        if (datasets[0] && kit && window.IOSUI.getChartPalette) {
-            datasets[0].datalabels = kit.lastLabel(window.IOSUI.getChartPalette(), (v) => '฿' + Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 }), '#1F5FA8');
+        const pal = (window.IOSUI && window.IOSUI.getChartPalette) ? window.IOSUI.getChartPalette() : null;
+        if (datasets[0] && kit && pal) {
+            datasets[0].datalabels = kit.lastLabel(pal, (v) => '฿' + Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 }), '#2563EB');
         }
-        stChartInstance = new Chart(canvas.getContext('2d'), {
+        stChartInstance = new Chart(stCtx, {
             type: 'line',
             plugins: typeof ChartDataLabels !== 'undefined' ? [ChartDataLabels] : [],
             data: { labels, datasets },
@@ -506,16 +513,20 @@
                 responsive: true,
                 maintainAspectRatio: false,
                 animation: false,
+                layout: { padding: { top: 20, right: 56, left: 4, bottom: 2 } },
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
                     legend: {
                         position: 'top',
-                        labels: { color: textColor, boxWidth: 10, padding: 8, font: { size: 10 } }
+                        labels: { color: textColor, boxWidth: 10, padding: 10, usePointStyle: true, font: { family: "'Prompt', sans-serif", size: 10.5 } }
                     },
+                    tooltip: (kit && pal) ? kit.tooltip(pal, {
+                        label: (c) => ` ${c.dataset.label}: ฿${Number(c.parsed.y).toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+                    }) : {}
                 },
                 scales: {
-                    x: { grid: { display: false }, ticks: { color: textColor, maxTicksLimit: 6, font: { size: 10 } } },
-                    y: { grid: { color: gridColor }, ticks: { color: textColor, font: { size: 10 }, callback: (v) => '฿' + Number(v).toLocaleString() } }
+                    x: { grid: { display: false }, border: { display: false }, ticks: { color: textColor, maxTicksLimit: 6, font: { family: "'Prompt', sans-serif", size: 10 } } },
+                    y: { grid: { color: gridColor }, border: { display: false, dash: [4, 4] }, ticks: { color: textColor, font: { family: "'Prompt', sans-serif", size: 10 }, callback: (v) => '฿' + Number(v).toLocaleString() } }
                 }
             }
         });

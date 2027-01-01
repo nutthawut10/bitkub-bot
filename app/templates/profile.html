@@ -311,7 +311,7 @@
                              class="fb-avatar-ring"
                              style="background: {{ profile.avatar_color }};">
                             {% if profile.avatar_url %}
-                            <img src="{{ profile.avatar_url }}" alt="{{ profile.public_name }}">
+                            <img src="{{ profile.avatar_url }}" alt="{{ profile.public_name }}" decoding="async">
                             {% else %}
                             {{ profile.avatar_initials }}
                             {% endif %}
@@ -529,7 +529,7 @@
                             <a href="{{ post.author.profile_url }}"
                                class="fb-avatar-sm js-timeline-author-avatar"
                                style="background: {{ post.author.avatar_color }};">
-                                {% if post.author.avatar_url %}<img src="{{ post.author.avatar_url }}" alt="{{ post.author.public_name }}">{% else %}{{ post.author.avatar_initials }}{% endif %}
+                                {% if post.author.avatar_url %}<img src="{{ post.author.avatar_url }}" alt="{{ post.author.public_name }}" loading="lazy" decoding="async">{% else %}{{ post.author.avatar_initials }}{% endif %}
                             </a>
                             <div class="min-w-0">
                                 <div class="d-flex flex-wrap align-items-center gap-1">
@@ -703,7 +703,7 @@
                                 <a href="{{ c.author.profile_url }}"
                                    class="fb-avatar-xs"
                                    style="background: {{ c.author.avatar_color }};">
-                                    {% if c.author.avatar_url %}<img src="{{ c.author.avatar_url }}" alt="{{ c.author.public_name }}">{% else %}{{ c.author.avatar_initials }}{% endif %}
+                                    {% if c.author.avatar_url %}<img src="{{ c.author.avatar_url }}" alt="{{ c.author.public_name }}" loading="lazy" decoding="async">{% else %}{{ c.author.avatar_initials }}{% endif %}
                                 </a>
                                 <div class="comment-bubble flex-grow-1">
                                     <div class="d-flex align-items-center justify-content-between gap-2 mb-1">

@@ -74,8 +74,8 @@
             red: isDark ? '#F87171' : '#B91C1C',
             orange: isDark ? '#F59E0B' : '#B45309',
             colors: [
-                '#1F5FA8', '#2F74B8', '#3D5A80', '#0EA5E9', '#2F6B4F',
-                '#B45309', '#7C3AED', '#BE185D', '#0F766E', '#64748B'
+                '#2563EB', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899',
+                '#06B6D4', '#F97316', '#14B8A6', '#6366F1', '#64748B'
             ]
         };
     }
@@ -98,11 +98,14 @@
             bodyColor: pal.text,
             borderColor: pal.tooltipBorder,
             borderWidth: 1,
-            padding: 10,
+            padding: 12,
+            boxPadding: 6,
             cornerRadius: 12,
             displayColors: true,
-            titleFont: { family: pal.font, size: 12, weight: '600' },
-            bodyFont: { family: pal.font, size: 12 },
+            usePointStyle: true,
+            caretSize: 6,
+            titleFont: { family: pal.font, size: 12, weight: '700' },
+            bodyFont: { family: pal.font, size: 12, weight: '500' },
             callbacks: callbacks || {}
         };
     }
@@ -234,23 +237,59 @@
         };
     }
 
-    function donutLabels(pal, sumData) {
+    function donutLabels() {
+        // Always hidden on slices to prevent overlapping labels on small slices & center callouts.
+        return { display: false };
+    }
+
+    function donutOptions(pal, sumData, onActiveChange, labelFmt) {
         return {
-            color: '#FFFFFF',
-            font: { weight: '700', size: 11, family: pal.font },
-            textAlign: 'center',
-            textStrokeColor: 'rgba(16, 36, 63, 0.35)',
-            textStrokeWidth: 2,
-            display: function (ctx) {
-                return sumData > 0 && (ctx.dataset.data[ctx.dataIndex] / sumData) >= 0.07;
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '72%',
+            layout: { padding: 10 },
+            animation: { duration: 420, easing: 'easeOutQuart' },
+            plugins: {
+                legend: { display: false },
+                datalabels: { display: false },
+                tooltip: chartTooltip(pal, {
+                    label: labelFmt || function (ctx) {
+                        const val = Number(ctx.parsed || 0);
+                        const pct = sumData > 0 ? ((val / sumData) * 100).toFixed(1) : '0.0';
+                        return ' ' + ctx.label + ': ' + formatTHB(val) + ' (' + pct + '%)';
+                    }
+                })
             },
-            formatter: function (value, ctx) {
-                const pct = ((value / sumData) * 100).toFixed(1) + '%';
-                const amount = formatCompactTHB(value);
-                return ctx.chart.data.labels[ctx.dataIndex] + '\n' + pct + '\n' + amount;
+            onHover: function (evt, elements) {
+                if (evt && evt.native && evt.native.target) {
+                    evt.native.target.style.cursor = (elements && elements.length) ? 'pointer' : 'default';
+                }
+                if (typeof onActiveChange === 'function') {
+                    onActiveChange((elements && elements.length) ? elements[0].index : -1, 'hover');
+                }
+            },
+            onClick: function (_evt, elements) {
+                if (typeof onActiveChange === 'function') {
+                    onActiveChange((elements && elements.length) ? elements[0].index : -1, 'click');
+                }
             }
         };
     }
+
+    const _resizeCallbacks = [];
+    let _resizeTimer = null;
+    function onDebouncedResize(cb) {
+        if (typeof cb !== 'function') return;
+        _resizeCallbacks.push(cb);
+    }
+    window.addEventListener('resize', function () {
+        if (_resizeTimer) clearTimeout(_resizeTimer);
+        _resizeTimer = setTimeout(function () {
+            _resizeCallbacks.forEach(function (fn) {
+                try { fn(); } catch (e) {}
+            });
+        }, 180);
+    }, { passive: true });
 
     function makeAreaGradient(ctx, height, rgb, alphaTop) {
         const g = ctx.createLinearGradient(0, 0, 0, height || 280);
@@ -271,6 +310,8 @@
         sparseLabels: sparseValueLabels,
         markerLabel: markerLabels,
         donutLabel: donutLabels,
+        donutOptions: donutOptions,
+        onResize: onDebouncedResize,
         gradient: makeAreaGradient,
         compactTHB: formatCompactTHB
     };

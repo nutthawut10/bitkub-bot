@@ -223,9 +223,16 @@
         <div id="stab_charts" class="d-none">
             <div class="row g-3">
                 <div class="col-12 col-lg-5">
-                    <div class="p-3 rounded-4" style="background: rgba(120,120,128,0.06);">
+                    <div class="p-3 rounded-4 h-100 d-flex flex-column" style="background: rgba(120,120,128,0.06);">
                         <div class="fw-bold small mb-2">สัดส่วนสินทรัพย์จำลอง (THB + เหรียญ)</div>
-                        <div class="chart-canvas-wrap" style="height:230px; position:relative;"><canvas id="simAllocCanvas"></canvas></div>
+                        <div class="position-relative mx-auto my-1 chart-canvas-wrap" style="height:220px; width:100%; max-width:260px;">
+                            <canvas id="simAllocCanvas"></canvas>
+                            <div id="simDonutCenter" class="donut-center-callout">
+                                <div class="donut-sub">รวมทั้งหมด</div>
+                                <div class="donut-val tabular-nums">฿0</div>
+                            </div>
+                        </div>
+                        <div id="simAllocLegend" class="alloc-legend-grid mt-2" role="group" aria-label="สัดส่วนพอร์ตจำลอง"></div>
                     </div>
                 </div>
                 <div class="col-12 col-lg-7">
@@ -409,14 +416,14 @@ function renderHoldings(items) {
         const cls = h.pnl_thb >= 0 ? 'text-success' : 'text-danger';
         return `
         <tr class="small">
-            <td class="fw-bold"><a href="javascript:void(0)" class="text-decoration-none" onclick="pickSimCoin('${esc(h.symbol)}')">${esc(h.base)}/THB</a></td>
-            <td class="text-end tabular-nums d-none d-sm-table-cell">${Number(h.available).toFixed(6)}${h.reserved > 0 ? `<div class="text-secondary" style="font-size:0.65rem;">จอง ${Number(h.reserved).toFixed(4)}</div>` : ''}</td>
-            <td class="text-end tabular-nums text-secondary d-none d-md-table-cell">฿${Number(h.avg_cost).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
-            <td class="text-end tabular-nums fw-semibold d-none d-md-table-cell">฿${Number(h.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
-            <td class="text-end tabular-nums fw-bold">${fmtTHB(h.value_thb)}</td>
-            <td class="text-end tabular-nums fw-bold ${cls}">${fmtSignedTHB(h.pnl_thb)} <span style="font-size:0.7rem;">(${h.pnl_pct >= 0 ? '+' : ''}${h.pnl_pct}%)</span></td>
-            <td class="text-end">
-                <button type="button" class="ios-btn-secondary ios-btn-sm py-0 px-2 text-danger fw-semibold" style="font-size:0.7rem;" onclick="quickSellAll('${esc(h.symbol)}', ${h.available})">ขายทั้งหมด</button>
+            <td class="fw-bold text-nowrap"><a href="javascript:void(0)" class="text-decoration-none" onclick="pickSimCoin('${esc(h.symbol)}')">${esc(h.base)}/THB</a></td>
+            <td class="text-end tabular-nums text-nowrap d-none d-sm-table-cell">${Number(h.available).toFixed(6)}${h.reserved > 0 ? `<div class="text-secondary" style="font-size:0.65rem;">จอง ${Number(h.reserved).toFixed(4)}</div>` : ''}</td>
+            <td class="text-end tabular-nums text-secondary text-nowrap d-none d-md-table-cell">฿${Number(h.avg_cost).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+            <td class="text-end tabular-nums fw-semibold text-nowrap d-none d-md-table-cell">฿${Number(h.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+            <td class="text-end tabular-nums fw-bold text-nowrap">${fmtTHB(h.value_thb)}</td>
+            <td class="text-end tabular-nums fw-bold text-nowrap ${cls}">${fmtSignedTHB(h.pnl_thb)} <span style="font-size:0.7rem;">(${h.pnl_pct >= 0 ? '+' : ''}${h.pnl_pct}%)</span></td>
+            <td class="text-end col-actions">
+                <button type="button" class="ios-btn-secondary ios-btn-sm py-0 px-2 text-danger fw-semibold text-nowrap" style="font-size:0.7rem;" onclick="quickSellAll('${esc(h.symbol)}', ${h.available})">ขายทั้งหมด</button>
             </td>
         </tr>`;
     }).join('');
@@ -430,12 +437,12 @@ function renderOpenOrders(orders) {
     }
     tbody.innerHTML = orders.map(o => `
         <tr class="small">
-            <td class="text-secondary tabular-nums d-none d-sm-table-cell">${esc(o.created_at)}</td>
-            <td class="fw-bold">${esc(o.symbol)}</td>
-            <td><span class="ios-pill ${o.side === 'BUY' ? 'ios-badge-low' : 'ios-badge-high'}" style="font-size:0.64rem;">${esc(o.side)}</span></td>
-            <td class="text-end tabular-nums fw-semibold">฿${Number(o.limit_price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
-            <td class="text-end tabular-nums d-none d-md-table-cell">${fmtTHB(o.reserved_thb)}</td>
-            <td class="text-end"><button type="button" class="btn btn-outline-danger btn-sm rounded-pill py-0 px-2" style="font-size:0.7rem;" onclick="cancelSimOrder('${esc(o.id)}')">ยกเลิก</button></td>
+            <td class="text-secondary tabular-nums text-nowrap d-none d-sm-table-cell">${esc(o.created_at)}</td>
+            <td class="fw-bold text-nowrap">${esc(o.symbol)}</td>
+            <td class="text-nowrap"><span class="ios-pill ${o.side === 'BUY' ? 'ios-badge-low' : 'ios-badge-high'} text-nowrap" style="font-size:0.64rem;">${esc(o.side)}</span></td>
+            <td class="text-end tabular-nums fw-semibold text-nowrap">฿${Number(o.limit_price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+            <td class="text-end tabular-nums text-nowrap d-none d-md-table-cell">${fmtTHB(o.reserved_thb)}</td>
+            <td class="text-end col-actions"><button type="button" class="btn btn-outline-danger btn-sm rounded-pill py-0 px-2 text-nowrap" style="font-size:0.7rem;" onclick="cancelSimOrder('${esc(o.id)}')">ยกเลิก</button></td>
         </tr>
     `).join('');
 }
@@ -449,13 +456,13 @@ function renderTrades(trades) {
     tbody.innerHTML = trades.map(t => `
         <tr class="small">
             <td class="text-secondary tabular-nums text-nowrap">${esc(t.time)}</td>
-            <td class="d-none d-md-table-cell"><span class="ios-pill bg-body-secondary text-secondary" style="font-size:0.64rem;">${esc(t.label)}</span></td>
-            <td class="fw-bold">${esc(t.symbol)}</td>
-            <td><span class="ios-pill ${t.side === 'BUY' ? 'ios-badge-low' : 'ios-badge-high'}" style="font-size:0.64rem;">${esc(t.side)}</span></td>
-            <td class="text-end tabular-nums d-none d-sm-table-cell">฿${Number(t.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
-            <td class="text-end tabular-nums d-none d-lg-table-cell">${Number(t.amount).toFixed(6)}</td>
-            <td class="text-end tabular-nums fw-bold">${fmtTHB(t.cost)}</td>
-            <td class="text-secondary d-none d-lg-table-cell" style="font-size:0.72rem;">${esc(t.reason)}</td>
+            <td class="d-none d-md-table-cell text-nowrap"><span class="ios-pill bg-body-secondary text-secondary text-nowrap" style="font-size:0.64rem;">${esc(t.label)}</span></td>
+            <td class="fw-bold text-nowrap">${esc(t.symbol)}</td>
+            <td class="text-nowrap"><span class="ios-pill ${t.side === 'BUY' ? 'ios-badge-low' : 'ios-badge-high'} text-nowrap" style="font-size:0.64rem;">${esc(t.side)}</span></td>
+            <td class="text-end tabular-nums text-nowrap d-none d-sm-table-cell">฿${Number(t.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
+            <td class="text-end tabular-nums text-nowrap d-none d-lg-table-cell">${Number(t.amount).toFixed(6)}</td>
+            <td class="text-end tabular-nums fw-bold text-nowrap">${fmtTHB(t.cost)}</td>
+            <td class="text-secondary d-none d-lg-table-cell col-wrap" style="font-size:0.72rem;">${esc(t.reason)}</td>
         </tr>
     `).join('');
 }
@@ -651,11 +658,17 @@ function loadSimChart(sym) {
                 },
                 options: {
                     responsive: true, maintainAspectRatio: false,
+                    layout: { padding: { top: 20, right: 56, left: 4, bottom: 2 } },
                     interaction: { mode: 'index', intersect: false },
-                    plugins: { legend: { position: 'top', labels: { color: textColor, font: { family: CHART_FONT, size: 11 }, usePointStyle: true, boxWidth: 10 } } },
+                    plugins: {
+                        legend: { position: 'top', labels: { color: textColor, font: { family: CHART_FONT, size: 11 }, usePointStyle: true, boxWidth: 10 } },
+                        tooltip: (kit && window.IOSUI && window.IOSUI.getChartPalette) ? kit.tooltip(window.IOSUI.getChartPalette(), {
+                            label: (c) => c.parsed.y == null ? null : ` ${c.dataset.label}: ฿${Number(c.parsed.y).toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+                        }) : {}
+                    },
                     scales: {
-                        x: { grid: { display: false }, ticks: { color: mutedColor, maxTicksLimit: 7, font: { size: 10, family: CHART_FONT } } },
-                        y: { grid: { color: gridColor }, ticks: { color: mutedColor, font: { size: 10, family: CHART_FONT }, callback: v => '฿' + Number(v).toLocaleString() } }
+                        x: { grid: { display: false }, border: { display: false }, ticks: { color: mutedColor, maxTicksLimit: 7, font: { size: 10, family: CHART_FONT } } },
+                        y: { grid: { color: gridColor }, border: { display: false, dash: [4, 4] }, ticks: { color: mutedColor, font: { size: 10, family: CHART_FONT }, callback: v => '฿' + Number(v).toLocaleString() } }
                     }
                 }
             });
@@ -665,43 +678,146 @@ function loadSimChart(sym) {
 function renderPortfolioCharts() {
     if (!simState || typeof Chart === 'undefined') return;
     const dark = (window.IOSUI && window.IOSUI.chart && window.IOSUI.chart.isDark) ? window.IOSUI.chart.isDark() : (document.documentElement.getAttribute('data-bs-theme') === 'dark');
+    const kit = window.IOSUI && window.IOSUI.chart;
+    const pal = (window.IOSUI && window.IOSUI.getChartPalette) ? window.IOSUI.getChartPalette() : null;
     const textColor = dark ? '#F5F5F7' : '#1C1C1E';
     const mutedColor = dark ? '#8E8E93' : '#6E6E73';
     const gridColor = dark ? 'rgba(255,255,255,0.08)' : 'rgba(60,60,67,0.09)';
 
-    // 1. Allocation Donut
+    // 1. Modern Interactive Allocation Donut (Zero overlapping slice labels!)
     if (simAllocChart) { simAllocChart.destroy(); simAllocChart = null; }
     const aLabels = ['เงินสด THB'];
-    const aData = [simState.summary.cash_thb + simState.summary.reserved_buy_thb];
-    (simState.holdings || []).forEach(h => { aLabels.push(h.base); aData.push(h.value_thb); });
-    const palette = ['#1F5FA8','#34C759','#FF9500','#AF52DE','#5AC8FA','#FF2D55','#FFCC00'];
-    simAllocChart = new Chart(document.getElementById('simAllocCanvas').getContext('2d'), {
-        type: 'doughnut',
-        data: { labels: aLabels, datasets: [{ data: aData, backgroundColor: palette, borderWidth: 2, borderColor: dark ? '#1C1C1E' : '#FFFFFF' }] },
-        options: {
-            responsive: true, maintainAspectRatio: false, cutout: '64%',
-            plugins: { legend: { position: window.innerWidth < 576 ? 'bottom' : 'right', labels: { color: textColor, font: { family: CHART_FONT, size: 11 } } } }
-        }
-    });
+    const aData = [Number(simState.summary.cash_thb || 0) + Number(simState.summary.reserved_buy_thb || 0)];
+    (simState.holdings || []).forEach(h => { aLabels.push(h.base); aData.push(Number(h.value_thb || 0)); });
+    const totalSimVal = aData.reduce((a, b) => a + b, 0) || 1;
+    const palette = (pal && pal.colors) ? pal.colors : ['#2563EB','#10B981','#F59E0B','#8B5CF6','#06B6D4','#EC4899','#F97316'];
+    const centerEl = document.getElementById('simDonutCenter');
+    const legendEl = document.getElementById('simAllocLegend');
+    let simPinnedIdx = -1;
 
-    // 2. Equity Curve
+    const updateSimCenter = (idx) => {
+        if (!centerEl) return;
+        if (idx >= 0 && idx < aLabels.length) {
+            const pct = ((aData[idx] / totalSimVal) * 100).toFixed(1);
+            const dot = `<span class="alloc-legend-dot" style="background:${palette[idx % palette.length]};"></span>`;
+            centerEl.innerHTML = `<div class="donut-sub">${dot}<span>${esc(aLabels[idx])}</span></div><div class="donut-val tabular-nums">${fmtTHB(aData[idx])}</div><div class="donut-pct text-primary tabular-nums">${pct}%</div>`;
+        } else {
+            centerEl.innerHTML = `<div class="donut-sub">รวมทั้งหมด</div><div class="donut-val tabular-nums">${fmtTHB(totalSimVal)}</div>`;
+        }
+        if (legendEl) {
+            legendEl.querySelectorAll('.alloc-legend-pill').forEach((btn, i) => {
+                btn.classList.toggle('is-active', idx >= 0 && i === idx);
+                btn.classList.toggle('is-dimmed', idx >= 0 && i !== idx);
+            });
+        }
+    };
+    updateSimCenter(-1);
+
+    const onSimSliceChange = (idx, mode) => {
+        if (mode === 'click') {
+            simPinnedIdx = (idx === simPinnedIdx) ? -1 : idx;
+            updateSimCenter(simPinnedIdx);
+            if (simAllocChart) {
+                simAllocChart.setActiveElements(simPinnedIdx >= 0 ? [{ datasetIndex: 0, index: simPinnedIdx }] : []);
+                simAllocChart.update('none');
+            }
+            return;
+        }
+        updateSimCenter(idx >= 0 ? idx : simPinnedIdx);
+    };
+
+    const allocCanvas = document.getElementById('simAllocCanvas');
+    if (allocCanvas) {
+        simAllocChart = new Chart(allocCanvas.getContext('2d'), {
+            type: 'doughnut',
+            data: {
+                labels: aLabels,
+                datasets: [{
+                    data: aData,
+                    backgroundColor: aLabels.map((_, i) => palette[i % palette.length]),
+                    borderWidth: 2,
+                    borderRadius: 5,
+                    spacing: 2,
+                    hoverOffset: 7,
+                    borderColor: dark ? '#121C2E' : '#FFFFFF'
+                }]
+            },
+            options: (kit && pal && kit.donutOptions)
+                ? kit.donutOptions(pal, totalSimVal, onSimSliceChange)
+                : { responsive: true, maintainAspectRatio: false, cutout: '72%', plugins: { legend: { display: false }, datalabels: { display: false } } }
+        });
+    }
+    if (legendEl) {
+        legendEl.innerHTML = aLabels.map((lbl, i) => {
+            const pct = ((aData[i] / totalSimVal) * 100).toFixed(1);
+            return `<button type="button" class="alloc-legend-pill tabular-nums" data-idx="${i}">
+                <span class="alloc-legend-dot" style="background:${palette[i % palette.length]};"></span>
+                <strong>${esc(lbl)}</strong><span class="text-secondary">${pct}%</span>
+            </button>`;
+        }).join('');
+        legendEl.querySelectorAll('.alloc-legend-pill').forEach((btn) => {
+            const idx = Number(btn.dataset.idx);
+            btn.addEventListener('mouseenter', () => {
+                updateSimCenter(idx);
+                if (simAllocChart) { simAllocChart.setActiveElements([{ datasetIndex: 0, index: idx }]); simAllocChart.update('none'); }
+            });
+            btn.addEventListener('mouseleave', () => {
+                updateSimCenter(simPinnedIdx);
+                if (simAllocChart) { simAllocChart.setActiveElements(simPinnedIdx >= 0 ? [{ datasetIndex: 0, index: simPinnedIdx }] : []); simAllocChart.update('none'); }
+            });
+            btn.addEventListener('click', () => onSimSliceChange(idx, 'click'));
+        });
+    }
+
+    // 2. Modern Gradient Equity Curve
     if (simEquityChart) { simEquityChart.destroy(); simEquityChart = null; }
     const hist = simState.equity_history || [];
-    simEquityChart = new Chart(document.getElementById('simEquityCanvas').getContext('2d'), {
-        type: 'line',
-        data: {
-            labels: hist.map(x => x.label),
-            datasets: [{ label: 'มูลค่าพอร์ตจำลอง (THB)', data: hist.map(x => x.val), borderColor: '#1F5FA8', backgroundColor: 'rgba(31,95,168,0.16)', fill: true, tension: 0.3, borderWidth: 2.3 }]
-        },
-        options: {
-            responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: {
-                x: { grid: { display: false }, ticks: { color: mutedColor, font: { family: CHART_FONT, size: 10 } } },
-                y: { grid: { color: gridColor }, ticks: { color: mutedColor, font: { family: CHART_FONT, size: 10 }, callback: v => '฿' + Number(v).toLocaleString() } }
+    const eqCanvas = document.getElementById('simEquityCanvas');
+    if (eqCanvas) {
+        const eqCtx = eqCanvas.getContext('2d');
+        const eqVals = hist.map(x => Number(x.val || 0));
+        const isUp = eqVals.length < 2 || eqVals[eqVals.length - 1] >= eqVals[0];
+        const eqColor = isUp ? '#10B981' : '#EF4444';
+        const eqGrad = eqCtx.createLinearGradient(0, 0, 0, 220);
+        eqGrad.addColorStop(0, isUp ? 'rgba(16, 185, 129, 0.28)' : 'rgba(239, 68, 68, 0.24)');
+        eqGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+        simEquityChart = new Chart(eqCtx, {
+            type: 'line',
+            data: {
+                labels: hist.map(x => x.label),
+                datasets: [{
+                    label: 'มูลค่าพอร์ตจำลอง (THB)',
+                    data: eqVals,
+                    borderColor: eqColor,
+                    backgroundColor: eqGrad,
+                    fill: true,
+                    cubicInterpolationMode: 'monotone',
+                    tension: 0.35,
+                    borderWidth: 2.5,
+                    pointRadius: eqVals.length <= 12 ? 3.5 : 0,
+                    pointHoverRadius: 5.5,
+                    pointBackgroundColor: eqColor,
+                    pointBorderColor: dark ? '#121C2E' : '#FFFFFF',
+                    pointBorderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                layout: { padding: { top: 10, right: 10, left: 2, bottom: 2 } },
+                plugins: {
+                    legend: { display: false },
+                    datalabels: { display: false },
+                    tooltip: (kit && pal) ? kit.tooltip(pal, { label: (c) => ` ${fmtTHB(c.parsed.y)}` }) : {}
+                },
+                scales: {
+                    x: { grid: { display: false }, border: { display: false }, ticks: { color: mutedColor, maxTicksLimit: 6, font: { family: CHART_FONT, size: 10 } } },
+                    y: { grid: { color: gridColor }, border: { display: false, dash: [4, 4] }, ticks: { color: mutedColor, font: { family: CHART_FONT, size: 10 }, callback: v => (kit && kit.compactTHB) ? kit.compactTHB(v) : '฿' + Number(v).toLocaleString() } }
+                }
             }
-        }
-    });
+        });
+    }
 }
 
 function openSimModal(mode) {
@@ -786,5 +902,12 @@ window.addEventListener('themechange', () => {
     loadSimChart(document.getElementById('simSymbolSelect').value || 'BTC_THB');
     if (!document.getElementById('stab_charts').classList.contains('d-none')) renderPortfolioCharts();
 });
+if (window.IOSUI && window.IOSUI.chart && window.IOSUI.chart.onResize) {
+    window.IOSUI.chart.onResize(() => {
+        if (simLiveChart) simLiveChart.resize();
+        if (simAllocChart) simAllocChart.resize();
+        if (simEquityChart) simEquityChart.resize();
+    });
+}
 </script>
 {% endblock %}

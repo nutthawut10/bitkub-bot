@@ -195,15 +195,15 @@
                             </div>
                             <div class="text-secondary small">{{ u.email or '-' }}</div>
                         </td>
-                        <td class="text-center tabular-nums">{{ bot_counts.get(u.id, 0) }}</td>
-                        <td class="text-end tabular-nums small">฿{{ "{:,.0f}".format(u.paper_thb or 0) }}</td>
-                        <td>
+                        <td class="text-center tabular-nums text-nowrap">{{ bot_counts.get(u.id, 0) }}</td>
+                        <td class="text-end tabular-nums small text-nowrap">฿{{ "{:,.0f}".format(u.paper_thb or 0) }}</td>
+                        <td class="text-nowrap">
                             <span class="ios-pill {{ 'ios-badge-low' if u.can_use_app else ('ios-badge-medium' if state == 'PENDING' else 'ios-badge-high') }}">
                                 {{ 'ใช้งานได้' if u.can_use_app else ('รออนุมัติ' if state == 'PENDING' else ('ปฏิเสธ' if state == 'REJECTED' else 'ระงับ')) }}
                             </span>
                         </td>
-                        <td class="text-end">
-                            <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                        <td class="text-end col-actions">
+                            <div class="d-inline-flex flex-nowrap justify-content-end gap-1">
                                 {% if state != 'APPROVED' %}
                                 <form method="POST" action="{{ url_for('admin.update_user', user_id=u.id) }}" class="d-inline m-0">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -296,18 +296,18 @@
                 <tbody>
                     {% for o in orders %}
                     <tr>
-                        <td class="font-monospace small fw-semibold">{{ o.order_ref }}</td>
-                        <td class="small">{{ user_map.get(o.user_id, '#' ~ o.user_id) }}</td>
-                        <td class="d-none d-sm-table-cell"><span class="ios-pill bg-primary-subtle text-primary">{{ o.plan_code }}</span></td>
-                        <td class="text-end fw-bold tabular-nums">฿{{ "{:,.0f}".format(o.amount_thb or 0) }}</td>
-                        <td class="small text-secondary d-none d-md-table-cell">{{ o.slip_ref or o.provider }}</td>
-                        <td>
+                        <td class="font-monospace small fw-semibold text-nowrap">{{ o.order_ref }}</td>
+                        <td class="small text-nowrap">{{ user_map.get(o.user_id, '#' ~ o.user_id) }}</td>
+                        <td class="d-none d-sm-table-cell text-nowrap"><span class="ios-pill bg-primary-subtle text-primary">{{ o.plan_code }}</span></td>
+                        <td class="text-end fw-bold tabular-nums text-nowrap">฿{{ "{:,.0f}".format(o.amount_thb or 0) }}</td>
+                        <td class="small text-secondary d-none d-md-table-cell col-wrap">{{ o.slip_ref or o.provider }}</td>
+                        <td class="text-nowrap">
                             <span class="ios-pill {{ 'ios-badge-low' if o.status == 'PAID' else ('ios-badge-medium' if o.status == 'PENDING' else 'ios-badge-high') }}">
                                 {{ o.status }}
                             </span>
                         </td>
-                        <td class="text-end">
-                            <span class="text-secondary small">{{ o.paid_at|bkk_time('%d %b %H:%M') if o.paid_at else '-' }}</span>
+                        <td class="text-end text-nowrap">
+                            <span class="text-secondary small tabular-nums">{{ o.paid_at|bkk_time('%d %b %H:%M') if o.paid_at else '-' }}</span>
                         </td>
                     </tr>
                     {% else %}
@@ -437,9 +437,9 @@
                     {% set is_post_report = (r.target_type or '')|upper == 'POST' %}
                     {% set rpost = report_posts.get(r.target_id) if (report_posts is defined and is_post_report) else None %}
                     <tr>
-                        <td class="small text-secondary tabular-nums">#{{ r.id }}</td>
-                        <td class="small fw-semibold">{{ user_map.get(r.reporter_id, '#' ~ r.reporter_id) }}</td>
-                        <td class="small" style="max-width: 280px;">
+                        <td class="small text-secondary tabular-nums text-nowrap">#{{ r.id }}</td>
+                        <td class="small fw-semibold text-nowrap">{{ user_map.get(r.reporter_id, '#' ~ r.reporter_id) }}</td>
+                        <td class="small col-wrap" style="max-width: 280px;">
                             <span class="ios-pill bg-body-secondary text-secondary me-1" style="font-size:0.65rem;">{{ r.target_type }} #{{ r.target_id }}</span>
                             {% if rpost %}
                             <div class="text-truncate text-secondary mt-1" style="font-size:0.76rem;">{{ rpost.content }}</div>
@@ -447,13 +447,13 @@
                             <div class="text-secondary mt-1" style="font-size:0.74rem;">(โพสต์ถูกลบแล้ว)</div>
                             {% endif %}
                         </td>
-                        <td class="small text-secondary d-none d-md-table-cell">{{ r.reason or '-' }}</td>
-                        <td>
+                        <td class="small text-secondary d-none d-md-table-cell col-wrap">{{ r.reason or '-' }}</td>
+                        <td class="text-nowrap">
                             <span class="ios-pill {{ 'ios-badge-medium' if r.status == 'OPEN' else ('ios-badge-low' if r.status == 'RESOLVED' else 'bg-body-secondary text-secondary') }}">
                                 {{ r.status }}
                             </span>
                         </td>
-                        <td class="text-end">
+                        <td class="text-end col-actions">
                             {% if r.status == 'OPEN' %}
                             <div class="d-inline-flex gap-1">
                                 <form method="POST" action="{{ url_for('admin.resolve_report', report_id=r.id) }}" class="d-inline m-0">

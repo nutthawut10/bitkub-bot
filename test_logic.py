@@ -3813,5 +3813,112 @@ class TestProductionHardeningAudit(unittest.TestCase):
             self.assertEqual(User.query.filter_by(email='other@example.com').count(), 0)
 
 
+class TestV4UiPerfTourAndCsvExport(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            u1 = User(username='v4_user1', email='v4u1@example.com', is_active_account=True, email_verified=True, approval_status='APPROVED')
+            u1.set_password('StrongPass123!')
+            u2 = User(username='v4_user2', email='v4u2@example.com', is_active_account=True, email_verified=True, approval_status='APPROVED')
+            u2.set_password('StrongPass123!')
+            db.session.add_all([u1, u2])
+            db.session.commit()
+            self.u1_id = u1.id
+            self.u2_id = u2.id
+            db.session.add_all([
+                TradeHistory(
+                    user_id=u1.id, symbol='BTC_THB', side='BUY', price=3000000.0,
+                    amount=0.001, cost=3000.0, fee_thb=7.5, realized_pnl_thb=0.0,
+                    strategy_label='=CMD()', ai_reason='+danger\nnote', is_paper=False,
+                    timestamp=datetime(2027, 1, 1, 3, 0, 0),
+                ),
+                TradeHistory(
+                    user_id=u1.id, symbol='ETH_THB', side='SELL', price=100000.0,
+                    amount=0.02, cost=2000.0, fee_thb=5.0, realized_pnl_thb=150.0,
+                    strategy_label='[PAPER] RSI', ai_reason='safe reason', is_paper=True,
+                    timestamp=datetime(2027, 1, 1, 4, 0, 0),
+                ),
+                TradeHistory(
+                    user_id=u2.id, symbol='SOL_THB', side='BUY', price=5000.0,
+                    amount=1.0, cost=5000.0, fee_thb=12.5, realized_pnl_thb=0.0,
+                    strategy_label='SECRET_OTHER_USER', ai_reason='must not leak', is_paper=False,
+                    timestamp=datetime(2027, 1, 1, 5, 0, 0),
+                ),
+            ])
+            db.session.commit()
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _client(self, user_id):
+        c = self.app.test_client()
+        with c.session_transaction() as sess:
+            sess['_user_id'] = str(user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'v4-csrf'
+        return c
+
+    def test_trades_export_csv_auth_isolation_bom_and_formula_safe(self):
+        # Guest blocked on /api/* (401 Unauthorized)
+        anon = self.app.test_client()
+        self.assertEqual(anon.get('/api/trades/export.csv').status_code, 401)
+
+        # Authenticated user gets only own trades, UTF-8 BOM, BKK +7h time, formula neutralized
+        c = self._client(self.u1_id)
+        resp = c.get('/api/trades/export.csv')
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('text/csv', resp.headers.get('Content-Type', ''))
+        self.assertEqual(resp.headers.get('X-Content-Type-Options'), 'nosniff')
+        text = resp.get_data(as_text=True)
+        self.assertTrue(text.startswith('\ufeff'))
+        self.assertIn('2027-01-01 10:00:00', text)  # 03:00 UTC -> 10:00 BKK
+        self.assertIn("'=CMD()", text)
+        self.assertIn("'+danger note", text)
+        self.assertNotIn('SECRET_OTHER_USER', text)
+
+        # Mode filter works cleanly
+        paper = c.get('/api/trades/export.csv?mode=paper').get_data(as_text=True)
+        self.assertIn('ETH_THB', paper)
+        self.assertNotIn('BTC_THB', paper)
+
+        live = c.get('/api/trades/export.csv?mode=live').get_data(as_text=True)
+        self.assertIn('BTC_THB', live)
+        self.assertNotIn('ETH_THB', live)
+
+    def test_public_pages_skip_heavy_cdn_assets(self):
+        anon = self.app.test_client()
+        for path in ('/login', '/download', '/contact'):
+            html = anon.get(path).get_data(as_text=True)
+            self.assertNotIn('chart.js', html, f'chart.js should not load for guests on {path}')
+            self.assertNotIn('select2', html, f'select2 should not load for guests on {path}')
+            self.assertNotIn('jquery-3.7.1', html, f'jquery should not load for guests on {path}')
+            self.assertNotIn('guided_tour.js', html, f'guided_tour.js should not load for guests on {path}')
+            self.assertNotIn('command_palette.js', html, f'command_palette.js should not load for guests on {path}')
+
+    def test_authenticated_dashboard_loads_v4_tour_cmdk_csv_and_no_pie_datalabels(self):
+        from unittest.mock import patch
+        c = self._client(self.u1_id)
+        with patch('app.main.get_client') as m_gc:
+            m_gc.return_value.get_tickers.return_value = {'THB_BTC': {'last': 3000000.0, 'percentChange': 2.0}}
+            m_gc.return_value.get_balances.return_value = {'THB': {'available': 10000.0, 'reserved': 0.0}}
+            resp = c.get('/dashboard')
+        self.assertEqual(resp.status_code, 200)
+        html = resp.get_data(as_text=True)
+        self.assertIn('guided_tour.js', html)
+        self.assertIn('command_palette.js', html)
+        self.assertIn('data-start-tour', html)
+        self.assertIn('data-open-cmdk', html)
+        self.assertIn('btnExportTradesCsv', html)
+        self.assertIn('/api/trades/export.csv', html)
+        self.assertIn('liveChartAutoBtn', html)
+        self.assertIn('kit.donutOptions', html)
+        self.assertIn('alloc-legend-pill', html)
+        self.assertNotIn("textShadowColor: 'rgba(0,0,0,0.45)'", html)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -825,16 +825,16 @@
                     {% for log in bot_logs %}
                     <tr>
                         <td class="text-secondary small tabular-nums text-nowrap">{{ log.timestamp|bkk_time('%m-%d %H:%M') }}</td>
-                        <td>
+                        <td class="text-nowrap">
                             {% set lbl = log.strategy_label or 'Bot' %}
-                            <span class="ios-pill bg-body-secondary text-secondary" style="font-size: 0.7rem;">{{ lbl }}</span>
+                            <span class="ios-pill bg-body-secondary text-secondary text-nowrap" style="font-size: 0.7rem;">{{ lbl }}</span>
                         </td>
                         <td class="fw-bold text-nowrap">{{ log.symbol.replace('_THB', '') }}</td>
-                        <td>
-                            <span class="ios-pill {{ 'ios-badge-low' if log.side == 'BUY' else 'ios-badge-high' }}" style="font-size: 0.7rem;">{{ log.side }}</span>
+                        <td class="text-nowrap">
+                            <span class="ios-pill {{ 'ios-badge-low' if log.side == 'BUY' else 'ios-badge-high' }} text-nowrap" style="font-size: 0.7rem;">{{ log.side }}</span>
                         </td>
                         <td class="text-end tabular-nums text-nowrap">฿{{ "{:,.2f}".format(log.price or 0) }}</td>
-                        <td class="text-end tabular-nums d-none d-md-table-cell">{{ "{:,.6f}".format(log.amount or 0) }}</td>
+                        <td class="text-end tabular-nums text-nowrap d-none d-md-table-cell">{{ "{:,.6f}".format(log.amount or 0) }}</td>
                         <td class="text-end fw-bold tabular-nums text-nowrap">฿{{ "{:,.2f}".format(log.cost or 0) }}</td>
                     </tr>
                     {% else %}
@@ -1804,8 +1804,11 @@
                     datasets: [{
                         data: values,
                         backgroundColor: labels.map((_, i) => colors[i % colors.length]),
-                        borderWidth: 0,
-                        hoverOffset: 4
+                        borderColor: (pal && pal.surface) ? pal.surface : '#FFFFFF',
+                        borderWidth: 2,
+                        borderRadius: 4,
+                        spacing: 1,
+                        hoverOffset: 6
                     }]
                 },
                 options: {

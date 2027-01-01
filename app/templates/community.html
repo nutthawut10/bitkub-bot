@@ -270,7 +270,7 @@
                            class="fb-avatar-sm"
                            style="background: {{ current_profile.avatar_color }};"
                            title="{{ current_profile.public_name }}">
-                            {% if current_profile.avatar_url %}<img src="{{ current_profile.avatar_url }}" alt="{{ current_profile.public_name }}">{% else %}{{ current_profile.avatar_initials }}{% endif %}
+                            {% if current_profile.avatar_url %}<img src="{{ current_profile.avatar_url }}" alt="{{ current_profile.public_name }}" loading="lazy" decoding="async">{% else %}{{ current_profile.avatar_initials }}{% endif %}
                         </a>
                         <div class="composer-main">
                             <div class="composer-author">{{ current_profile.public_name }}</div>
@@ -413,7 +413,7 @@
                     <div class="trader-rank-row">
                         <div class="d-flex align-items-center gap-2 min-w-0">
                             <a href="{{ mu.profile_url }}" class="fb-avatar-sm" style="background: {{ mu.avatar_color }};">
-                                {% if mu.avatar_url %}<img src="{{ mu.avatar_url }}" alt="{{ mu.public_name }}">{% else %}{{ mu.avatar_initials }}{% endif %}
+                                {% if mu.avatar_url %}<img src="{{ mu.avatar_url }}" alt="{{ mu.public_name }}" loading="lazy" decoding="async">{% else %}{{ mu.avatar_initials }}{% endif %}
                             </a>
                             <div class="min-w-0">
                                 <a href="{{ mu.profile_url }}" class="fw-semibold text-body text-decoration-none d-block text-truncate" style="font-size: 0.85rem;">{{ mu.public_name }}</a>
@@ -437,7 +437,7 @@
                                 <a href="{{ post.author.profile_url }}"
                                    class="fb-avatar-sm"
                                    style="background: {{ post.author.avatar_color }};">
-                                    {% if post.author.avatar_url %}<img src="{{ post.author.avatar_url }}" alt="{{ post.author.public_name }}">{% else %}{{ post.author.avatar_initials }}{% endif %}
+                                    {% if post.author.avatar_url %}<img src="{{ post.author.avatar_url }}" alt="{{ post.author.public_name }}" loading="lazy" decoding="async">{% else %}{{ post.author.avatar_initials }}{% endif %}
                                 </a>
                                 <div class="min-w-0">
                                     <div class="d-flex flex-wrap align-items-center gap-1">
@@ -637,7 +637,7 @@
                                     <a href="{{ c.author.profile_url }}"
                                        class="fb-avatar-xs"
                                        style="background: {{ c.author.avatar_color }};">
-                                        {% if c.author.avatar_url %}<img src="{{ c.author.avatar_url }}" alt="{{ c.author.public_name }}">{% else %}{{ c.author.avatar_initials }}{% endif %}
+                                        {% if c.author.avatar_url %}<img src="{{ c.author.avatar_url }}" alt="{{ c.author.public_name }}" loading="lazy" decoding="async">{% else %}{{ c.author.avatar_initials }}{% endif %}
                                     </a>
                                     <div class="comment-bubble flex-grow-1">
                                         <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
@@ -735,7 +735,7 @@
                             <a href="{{ t.profile_url }}"
                                class="fb-avatar-sm"
                                style="background: {{ t.avatar_color }};">
-                                {% if t.avatar_url %}<img src="{{ t.avatar_url }}" alt="{{ t.public_name }}">{% else %}{{ t.avatar_initials }}{% endif %}
+                                {% if t.avatar_url %}<img src="{{ t.avatar_url }}" alt="{{ t.public_name }}" loading="lazy" decoding="async">{% else %}{{ t.avatar_initials }}{% endif %}
                             </a>
                             <div class="min-w-0">
                                 <a href="{{ t.profile_url }}"
