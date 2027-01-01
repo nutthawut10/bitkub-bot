@@ -15,10 +15,14 @@
 
     let currentCategory = 'all';
     let lastKnownId = 0;
+    let currentUnreadCount = 0;
     let initialLoaded = false;
     let pollTimer = null;
     let swRegistration = null;
     let nativeChannelReady = false;
+    let navigatingFromItem = false;
+    let justSentTest = false;
+    let openedWithUnread = false;
 
     try {
         lastKnownId = Number(localStorage.getItem(LAST_SEEN_KEY) || 0) || 0;
@@ -63,6 +67,7 @@
 
     function updateBadges(count) {
         const n = Math.max(0, Number(count || 0));
+        currentUnreadCount = n;
         document.querySelectorAll('[data-social-notif-badge]').forEach((el) => {
             el.textContent = n > 99 ? '99+' : String(n);
             el.classList.toggle('d-none', n <= 0);
@@ -104,7 +109,10 @@
             }
             if (plugin.addListener) {
                 plugin.addListener('localNotificationActionPerformed', (ev) => {
-                    const url = ev && ev.notification && ev.notification.extra && ev.notification.extra.url;
+                    const extra = ev && ev.notification && ev.notification.extra;
+                    const nid = extra && extra.notifId;
+                    const url = extra && extra.url;
+                    if (nid) markOneRead(nid);
                     if (url) window.location.href = url;
                 });
             }
@@ -207,7 +215,7 @@
                             smallIcon: 'ic_stat_icon_config_sample',
                             sound: 'default',
                             schedule: { at: new Date(Date.now() + 250) },
-                            extra: { url: url }
+                            extra: { url: url, notifId: Number(n.id || 0) || 0 }
                         }]
                     });
                 }
@@ -223,22 +231,78 @@
                     tag: 'stupidbot-' + (n.id || Date.now()),
                     renotify: true,
                     vibrate: [140, 60, 140],
-                    data: { url: url }
+                    data: { url: url, notifId: Number(n.id || 0) || 0 }
                 };
                 if (reg && reg.showNotification) {
                     await reg.showNotification(title, opts);
                 } else {
                     const osNotif = new Notification(title, opts);
-                    osNotif.onclick = () => { window.focus(); window.location.href = url; osNotif.close(); };
+                    osNotif.onclick = () => {
+                        if (n.id) markOneRead(n.id);
+                        window.focus();
+                        window.location.href = url;
+                        osNotif.close();
+                    };
                 }
             } catch (e) {}
         }
 
         // 3. Always show sleek in-app heads-up glass toast banner inside active tab
-        showInAppToast(meta, body, url);
+        showInAppToast(meta, body, url, n.id);
     }
 
-    function showInAppToast(meta, message, url) {
+    function sleep(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    async function markOneRead(notifId, rowEl) {
+        const idNum = Number(notifId || 0);
+        if (!Number.isFinite(idNum) || idNum <= 0) return;
+        if (rowEl) {
+            rowEl.classList.remove('is-unread');
+            const dot = rowEl.querySelector('.notif-unread-dot');
+            if (dot) dot.remove();
+        }
+        document.querySelectorAll(`.notif-item-row[data-notif-id="${idNum}"]`).forEach((el) => {
+            el.classList.remove('is-unread');
+            const dot = el.querySelector('.notif-unread-dot');
+            if (dot) dot.remove();
+        });
+        updateBadges(Math.max(0, currentUnreadCount - 1));
+        try {
+            const resp = await fetch(`/api/social/notifications/${idNum}/read`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                keepalive: true,
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+                body: '{}'
+            });
+            if (resp.ok) {
+                const data = await resp.json().catch(() => null);
+                if (data && typeof data.unread_count === 'number') {
+                    updateBadges(data.unread_count);
+                }
+            }
+        } catch (e) {}
+    }
+
+    function navigateWithReadMark(e, targetUrl, notifId, isUnread, rowEl) {
+        const idNum = Number(notifId || 0);
+        if (!isUnread || !Number.isFinite(idNum) || idNum <= 0) {
+            return;
+        }
+        navigatingFromItem = true;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+            markOneRead(idNum, rowEl);
+            return;
+        }
+        e.preventDefault();
+        Promise.race([markOneRead(idNum, rowEl), sleep(350)]).finally(() => {
+            window.location.href = targetUrl || '/dashboard';
+        });
+    }
+
+    function showInAppToast(meta, message, url, notifId) {
         let wrap = document.getElementById('sbLiveNotifStack');
         if (!wrap) {
             wrap = document.createElement('div');
@@ -249,6 +313,11 @@
         const card = document.createElement('a');
         card.href = url || '/dashboard';
         card.className = 'sb-live-notif-toast';
+        if (notifId) {
+            card.addEventListener('click', (e) => {
+                navigateWithReadMark(e, card.href, notifId, true, null);
+            });
+        }
         const iconSpan = document.createElement('span');
         iconSpan.className = 'notif-type-icon ' + meta.cls;
         iconSpan.innerHTML = `<i class="fas ${meta.icon}" aria-hidden="true"></i>`;
@@ -298,6 +367,12 @@
                 const a = document.createElement('a');
                 a.href = n.url || '/community';
                 a.className = 'notif-item-row' + (n.is_read ? '' : ' is-unread');
+                if (n.id) {
+                    a.setAttribute('data-notif-id', String(n.id));
+                    a.addEventListener('click', (e) => {
+                        navigateWithReadMark(e, a.href, n.id, !n.is_read, a);
+                    });
+                }
 
                 const iconEl = document.createElement('span');
                 iconEl.className = 'notif-type-icon ' + meta.cls;
@@ -342,6 +417,7 @@
                 await markAllRead();
             } else {
                 updateBadges(data.unread_count || 0);
+                if ((data.unread_count || 0) > 0) openedWithUnread = true;
             }
         } catch (e) {}
     }
@@ -378,10 +454,12 @@
             });
             const data = await resp.json().catch(() => ({}));
             if (resp.ok && data.ok && data.notification) {
+                justSentTest = true;
                 lastKnownId = Math.max(lastKnownId, Number(data.notification.id || 0));
                 try { localStorage.setItem(LAST_SEEN_KEY, String(lastKnownId)); } catch (e) {}
                 updateBadges(data.unread_count || 1);
                 await showTopBarNotification(data.notification);
+                loadDropdown(false);
             }
         } catch (e) {}
         finally {
@@ -425,8 +503,41 @@
         if (isNativeAndroid()) ensureNativeChannel();
         syncEnableButtons();
 
+        // Sync initial badge count rendered by server Jinja
+        const firstBadge = document.querySelector('[data-social-notif-badge]:not(.d-none)');
+        if (firstBadge) {
+            currentUnreadCount = Math.max(0, parseInt(firstBadge.textContent || '0', 10) || 0);
+        }
+
+        // Handle cold-open from Android / Chrome top-bar OS notification (?notif_read=<id>)
+        try {
+            const sp = new URLSearchParams(window.location.search);
+            const readId = sp.get('notif_read');
+            if (readId && /^\d+$/.test(readId)) {
+                markOneRead(Number(readId), null);
+                sp.delete('notif_read');
+                const cleanQs = sp.toString();
+                const cleanUrl = window.location.pathname + (cleanQs ? '?' + cleanQs : '') + window.location.hash;
+                window.history.replaceState({}, '', cleanUrl);
+            }
+        } catch (e) {}
+
+        const mobHeader = document.querySelector('.ios-mobile-header');
         document.querySelectorAll('[data-social-notif-trigger]').forEach((btn) => {
-            btn.addEventListener('shown.bs.dropdown', () => loadDropdown(false));
+            btn.addEventListener('shown.bs.dropdown', () => {
+                navigatingFromItem = false;
+                justSentTest = false;
+                openedWithUnread = currentUnreadCount > 0;
+                if (mobHeader) mobHeader.classList.add('is-notif-open');
+                loadDropdown(false);
+            });
+            btn.addEventListener('hidden.bs.dropdown', () => {
+                if (mobHeader) mobHeader.classList.remove('is-notif-open');
+                if (openedWithUnread && !navigatingFromItem && !justSentTest && currentCategory === 'all') {
+                    openedWithUnread = false;
+                    markAllRead();
+                }
+            });
         });
 
         document.querySelectorAll('[data-notif-cat]').forEach((btn) => {

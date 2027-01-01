@@ -4276,6 +4276,62 @@ class TestSecurityHardeningV5(unittest.TestCase):
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), rel), 'r', encoding='utf-8') as f:
                 self.assertIn(marker, f.read(), f'Missing XSS escape guard {marker} in {rel}')
 
+    def test_single_notification_mark_read_and_opaque_mobile_dropdown(self):
+        import os
+        from app.notify import notify_user
+
+        with self.app.app_context():
+            n1 = notify_user(self.u1_id, 'FOLLOW', 'pang88 เริ่มติดตามคุณแล้ว', target_url='/community')
+            n2 = notify_user(self.u1_id, 'BOT_TRADE', 'บอทซื้อ BTC', target_url='/bot')
+            id1, id2 = n1.id, n2.id
+
+        # Guest blocked (400 without CSRF, 401 even with CSRF)
+        self.assertEqual(self.app.test_client().post(f'/api/social/notifications/{id1}/read').status_code, 400)
+        anon = self.app.test_client()
+        with anon.session_transaction() as sess:
+            sess['_csrf_token'] = 'anon-csrf'
+        self.assertEqual(
+            anon.post(f'/api/social/notifications/{id1}/read', json={}, headers={'X-CSRFToken': 'anon-csrf'}).status_code,
+            401,
+        )
+
+        # Other user cannot mark u1's notification read (user isolation)
+        other = self._client(self.admin_id)
+        r_cross = other.post(f'/api/social/notifications/{id1}/read', json={}, headers={'X-CSRFToken': 'sec-csrf'})
+        self.assertEqual(r_cross.status_code, 404)
+
+        # Owner marks single item read -> unread_count drops accurately 2 -> 1 -> 0
+        c = self._client(self.u1_id)
+        r1 = c.post(f'/api/social/notifications/{id1}/read', json={}, headers={'X-CSRFToken': 'sec-csrf'})
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.get_json(), {'ok': True, 'id': id1, 'unread_count': 1})
+
+        # Idempotent second call keeps unread_count at 1
+        r1_again = c.post(f'/api/social/notifications/{id1}/read', json={}, headers={'X-CSRFToken': 'sec-csrf'})
+        self.assertEqual(r1_again.status_code, 200)
+        self.assertEqual(r1_again.get_json()['unread_count'], 1)
+
+        r2 = c.post(f'/api/social/notifications/{id2}/read', json={}, headers={'X-CSRFToken': 'sec-csrf'})
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.get_json()['unread_count'], 0)
+
+        root = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(root, 'app/static/css/modern.css'), 'r', encoding='utf-8') as f:
+            css = f.read()
+        self.assertIn('background: #0F1829 !important;', css)
+        self.assertIn('backdrop-filter: none !important;', css)
+        self.assertIn('is-notif-open', css)
+
+        with open(os.path.join(root, 'app/static/sw.js'), 'r', encoding='utf-8') as f:
+            sw_js = f.read()
+        self.assertIn('stupidbot-static-v2', sw_js)
+        self.assertIn('notif_read', sw_js)
+
+        with open(os.path.join(root, 'app/static/js/notifications.js'), 'r', encoding='utf-8') as f:
+            n_js = f.read()
+        self.assertIn('/api/social/notifications/${idNum}/read', n_js)
+        self.assertIn('hidden.bs.dropdown', n_js)
+
 
 if __name__ == '__main__':
     unittest.main()

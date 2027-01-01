@@ -1548,6 +1548,20 @@ def api_mark_notifications_read():
     return jsonify({'ok': True, 'unread_count': 0})
 
 
+@bp.route('/api/social/notifications/<int:notif_id>/read', methods=['POST'])
+@login_required
+def api_mark_single_notification_read(notif_id):
+    row = SocialNotification.query.filter_by(id=notif_id, user_id=current_user.id).first()
+    if row is None:
+        unread_count = SocialNotification.query.filter_by(user_id=current_user.id, is_read=False).count()
+        return jsonify({'ok': False, 'error': 'Notification not found', 'unread_count': unread_count}), 404
+    if not row.is_read:
+        row.is_read = True
+        db.session.commit()
+    unread_count = SocialNotification.query.filter_by(user_id=current_user.id, is_read=False).count()
+    return jsonify({'ok': True, 'id': row.id, 'unread_count': unread_count})
+
+
 @bp.route('/api/social/users/<int:user_id>/connections', methods=['GET'])
 def api_user_connections(user_id):
     viewer = _viewer_user()
