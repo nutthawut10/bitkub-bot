@@ -355,7 +355,7 @@ def build_menu_flex(user=None) -> dict:
                     'layout': 'horizontal',
                     'alignItems': 'center',
                     'contents': [
-                        {'type': 'text', 'text': 'BITKUB BOT', 'color': '#38BDF8', 'size': 'xs', 'weight': 'bold', 'flex': 1},
+                        {'type': 'text', 'text': 'STUPID BOT', 'color': '#38BDF8', 'size': 'xs', 'weight': 'bold', 'flex': 1},
                         _pill(plan_tag, bg='#1E293B', fg='#E2E8F0'),
                     ],
                 },

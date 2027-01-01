@@ -688,20 +688,30 @@ async function uploadSettingsAvatar(input) {
                 body: JSON.stringify({ csrf_token: csrfToken, api_key: apiKey, api_secret: apiSecret })
             });
             const data = await res.json();
+            box.textContent = '';
+            const icon = document.createElement('i');
             if (data.ok && data.connected) {
                 box.className = 'rounded-4 p-3 small fw-medium bg-success-subtle text-success';
-                box.innerHTML = `<i class="fas fa-circle-check me-2"></i>${data.message}`;
+                icon.className = 'fas fa-circle-check me-2';
+                box.appendChild(icon);
+                box.appendChild(document.createTextNode(String(data.message || '')));
                 if (statusPill) {
                     statusPill.className = 'ios-pill ios-badge-low';
                     statusPill.innerHTML = `<i class="fas fa-check-circle me-1"></i>${isEn ? 'Connected' : 'เชื่อมต่อแล้ว'}`;
                 }
             } else {
                 box.className = 'rounded-4 p-3 small fw-medium bg-danger-subtle text-danger';
-                box.innerHTML = `<i class="fas fa-circle-xmark me-2"></i>${data.message || data.error || 'Connection failed'}`;
+                icon.className = 'fas fa-circle-xmark me-2';
+                box.appendChild(icon);
+                box.appendChild(document.createTextNode(String(data.message || data.error || 'Connection failed')));
             }
         } catch (err) {
             box.className = 'rounded-4 p-3 small fw-medium bg-danger-subtle text-danger';
-            box.innerHTML = `<i class="fas fa-circle-xmark me-2"></i>Network error: ${err.message}`;
+            box.textContent = '';
+            const icon = document.createElement('i');
+            icon.className = 'fas fa-circle-xmark me-2';
+            box.appendChild(icon);
+            box.appendChild(document.createTextNode('Network error: ' + String(err && err.message ? err.message : err)));
         } finally {
             btn.disabled = false;
             btn.innerHTML = `<i class="fas fa-plug-circle-check me-2"></i><span data-i18n="settings.test_conn">${isEn ? 'Test Connection' : 'ทดสอบการเชื่อมต่อ'}</span>`;
@@ -803,7 +813,15 @@ async function uploadSettingsAvatar(input) {
     }
 
     async function rotateTradingViewWebhook(btn) {
-        if (!window.confirm('สร้าง URL ใหม่แล้ว URL เดิมจะใช้ไม่ได้ทันที ต้องการดำเนินการต่อหรือไม่?')) return;
+        const confirmed = (window.IOSUI && window.IOSUI.confirm)
+            ? await window.IOSUI.confirm(
+                'สร้าง Webhook URL ใหม่',
+                'สร้าง URL ใหม่แล้ว URL เดิมจะใช้ไม่ได้ทันที ต้องการดำเนินการต่อหรือไม่?',
+                null,
+                { danger: true, confirmText: 'สร้าง URL ใหม่' }
+            )
+            : window.confirm('สร้าง URL ใหม่แล้ว URL เดิมจะใช้ไม่ได้ทันที ต้องการดำเนินการต่อหรือไม่?');
+        if (!confirmed) return;
         if (btn) btn.disabled = true;
         try {
             const csrf = document.querySelector('meta[name="csrf-token"]')?.content || document.getElementById('settingsCsrfToken')?.value || '';

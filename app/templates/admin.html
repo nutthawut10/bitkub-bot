@@ -717,7 +717,8 @@
                         <button type="button" class="ios-btn-secondary ios-btn-sm px-3" onclick="copySingleTesterEmail(this)">คัดลอกอีเมล</button>
                     </div>
                 </form>
-                <form method="POST" action="{{ url_for('admin.delete_tester', tester_id=t.id) }}" class="mt-2" onsubmit="return confirm('ลบรายชื่อนี้หรือไม่');">
+                <form method="POST" action="{{ url_for('admin.delete_tester', tester_id=t.id) }}" class="mt-2" data-email="{{ t.email }}"
+                      onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; var em = f.dataset.email || ''; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ลบรายชื่อผู้ทดสอบ', 'ต้องการลบรายชื่อผู้ทดสอบ ' + em + ' หรือไม่?', function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true, confirmText: 'ลบรายชื่อ' }); } else if (window.confirm('ลบรายชื่อนี้หรือไม่')) { f.dataset.confirmed = '1'; f.submit(); } return false;">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-outline-danger btn-sm">ลบรายชื่อ</button>
                 </form>

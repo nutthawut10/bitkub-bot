@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import threading
@@ -11,11 +12,13 @@ from urllib.parse import urljoin, urlparse
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from sqlalchemy import func
 
 from app import db
 from app.mailer import is_gmail_configured, send_password_reset_email, send_verification_email
 from app.models import User, log_audit_event
 
+logger = logging.getLogger(__name__)
 bp = Blueprint('auth', __name__)
 
 USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9_]{3,30}$')
@@ -98,6 +101,14 @@ class _InMemoryRateLimiter:
     def record(self, key: str) -> None:
         now = time.monotonic()
         with self._lock:
+            if len(self._hits) >= 512:
+                stale_keys = []
+                for k, b in self._hits.items():
+                    self._prune(b, now)
+                    if not b:
+                        stale_keys.append(k)
+                for k in stale_keys:
+                    self._hits.pop(k, None)
             bucket = self._hits.setdefault(key, deque())
             self._prune(bucket, now)
             bucket.append(now)
@@ -240,7 +251,7 @@ def register():
             flash('กรุณายอมรับเงื่อนไขการใช้งานและคำเตือนความเสี่ยงก่อนสมัครสมาชิก', 'warning')
             return redirect(url_for('auth.register'))
 
-        if User.query.filter_by(username=username).first():
+        if User.query.filter(func.lower(User.username) == username.lower()).first():
             _register_limiter.record(ip_key)
             flash('ชื่อผู้ใช้นี้มีอยู่ในระบบแล้ว', 'warning')
             return redirect(url_for('auth.register'))
@@ -502,8 +513,8 @@ def forgot_password():
             if is_gmail_configured() and (user.email or '').strip():
                 try:
                     send_password_reset_email(user, reset_url)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning('Password reset email failed for user_id=%s: %s', user.id, exc)
 
             line_uid = (getattr(user, 'line_user_id', '') or '').strip()
             if line_uid:
@@ -513,8 +524,8 @@ def forgot_password():
                         'type': 'text',
                         'text': f'คำขอรีเซ็ตรหัสผ่าน Stupid Bot (@{user.username})\nกดลิงก์นี้ภายใน 15 นาที:\n{reset_url}',
                     }])
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning('Password reset LINE push failed for user_id=%s: %s', user.id, exc)
 
         flash('หากบัญชีนี้มีอยู่ในระบบ เราได้ส่งลิงก์รีเซ็ตรหัสผ่าน (มีอายุ 15 นาที) ไปยังอีเมล / LINE ของคุณแล้ว', 'info')
         return redirect(url_for('auth.forgot_password'))

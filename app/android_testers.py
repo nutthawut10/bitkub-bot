@@ -5,6 +5,7 @@ import re
 from datetime import datetime
 
 from flask import current_app
+from sqlalchemy import func
 
 from app.models import AndroidTesterSignup, User
 
@@ -68,7 +69,7 @@ def match_user_id_for_email(email: str):
     email = normalize_email(email)
     if not email:
         return None
-    user = User.query.filter(User.email == email).first()
+    user = User.query.filter(func.lower(User.email) == email).first()
     return user.id if user is not None else None
 
 

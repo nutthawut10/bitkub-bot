@@ -11,8 +11,9 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 API_HOST = 'https://api.bitkub.com'
-REQUEST_TIMEOUT = 10
+REQUEST_TIMEOUT = (4.0, 8.0)
 TICKER_CACHE_TTL = 15.0
+TICKER_STALE_TTL = 300.0
 BALANCE_CACHE_TTL = 10.0
 OHLC_CACHE_TTL = 45.0
 
@@ -63,15 +64,14 @@ class _TTLCache:
 def _create_shared_session() -> requests.Session:
     sess = requests.Session()
     retry = Retry(
-        total=2,
-        backoff_factor=0.3,
+        total=1,
+        backoff_factor=0.25,
         status_forcelist=[502, 503, 504],
         allowed_methods=['GET'],
         raise_on_status=False,
     )
     adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32, max_retries=retry)
     sess.mount('https://', adapter)
-    sess.mount('http://', adapter)
     sess.headers.update({'Accept': 'application/json'})
     return sess
 
@@ -242,12 +242,23 @@ class BitkubClient:
             try:
                 response = _SHARED_SESSION.get(f'{API_HOST}/api/market/ticker', timeout=REQUEST_TIMEOUT)
                 if response.status_code != 200:
-                    return {'error': response.status_code, 'message': f'HTTP {response.status_code}'} if symbol is None else None
-                data = response.json()
-                if isinstance(data, dict) and 'error' not in data:
-                    _CACHE.set('ticker:all', data, TICKER_CACHE_TTL)
+                    data = _CACHE.get('ticker:last_good') if use_cache else None
+                    if data is None:
+                        return {'error': response.status_code, 'message': f'HTTP {response.status_code}'} if symbol is None else None
+                else:
+                    parsed = response.json()
+                    if isinstance(parsed, dict) and 'error' not in parsed:
+                        data = parsed
+                        _CACHE.set('ticker:all', data, TICKER_CACHE_TTL)
+                        _CACHE.set('ticker:last_good', data, TICKER_STALE_TTL)
+                    else:
+                        data = _CACHE.get('ticker:last_good') if use_cache else None
+                        if data is None:
+                            return parsed if symbol is None else None
             except (requests.RequestException, ValueError) as e:
-                return {'error': -1, 'message': str(e)} if symbol is None else None
+                data = _CACHE.get('ticker:last_good') if use_cache else None
+                if data is None:
+                    return {'error': -1, 'message': str(e)} if symbol is None else None
 
         if symbol:
             key = self._resolve_ticker_key(symbol, data)
@@ -286,10 +297,11 @@ class BitkubClient:
         sym_norm = str(symbol or '').strip().upper()
         res_norm = str(resolution or '').strip()
         try:
-            span_bucket = max(1, int((int(to_ts) - int(from_ts)) // 3600))
+            from_bucket = int(from_ts) // 60
+            to_bucket = int(to_ts) // 60
         except (TypeError, ValueError):
-            span_bucket = 0
-        cache_key = f'ohlc:{sym_norm}:{res_norm}:{span_bucket}'
+            from_bucket, to_bucket = 0, 0
+        cache_key = f'ohlc:{sym_norm}:{res_norm}:{from_bucket}:{to_bucket}'
         if use_cache:
             cached = _CACHE.get(cache_key)
             if cached is not None:

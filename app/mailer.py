@@ -6,6 +6,7 @@ Reads encrypted Gmail App Password from PlatformSetting (`smtp_email`, `smtp_app
 """
 
 from email.message import EmailMessage
+import html
 import logging
 import os
 import smtplib
@@ -97,28 +98,32 @@ def send_verification_email(user, otp_code: str, verify_url: str) -> dict:
         'หากคุณไม่ได้ทำการสมัครสมาชิก กรุณาเพิกเฉยต่ออีเมลนี้'
     )
 
+    safe_name = html.escape(str(display_name))
+    safe_otp = html.escape(str(otp_code))
+    safe_url = html.escape(str(verify_url), quote=True)
+
     html_body = f"""<!DOCTYPE html>
 <html lang="th">
 <head><meta charset="utf-8"></head>
 <body style="margin:0;padding:24px;background:#F7F8FA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">
   <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;padding:32px;">
-    <div style="font-size:13px;font-weight:700;letter-spacing:0.06em;color:#1F5FA8;text-transform:uppercase;margin-bottom:8px;">BITKUB BOT</div>
+    <div style="font-size:13px;font-weight:700;letter-spacing:0.06em;color:#1F5FA8;text-transform:uppercase;margin-bottom:8px;">STUPID BOT</div>
     <h2 style="margin:0 0 12px 0;font-size:20px;font-weight:700;color:#0F172A;">ยืนยันอีเมลของคุณ</h2>
     <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;color:#526071;">
-      สวัสดีคุณ <strong>{display_name}</strong> กรุณากรอกรหัส OTP 6 หลักด้านล่างในหน้ายืนยันตัวตน หรือกดปุ่มเพื่อยืนยันทันที (มีอายุ 30 นาที)
+      สวัสดีคุณ <strong>{safe_name}</strong> กรุณากรอกรหัส OTP 6 หลักด้านล่างในหน้ายืนยันตัวตน หรือกดปุ่มเพื่อยืนยันทันที (มีอายุ 30 นาที)
     </p>
     <div style="background:#F7F8FA;border:1px solid #E2E8F0;border-radius:12px;padding:18px;text-align:center;margin-bottom:22px;">
       <div style="font-size:12px;color:#64748B;margin-bottom:6px;">รหัสยืนยัน 6 หลัก (OTP)</div>
-      <div style="font-size:32px;font-weight:800;letter-spacing:0.28em;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#0F172A;">{otp_code}</div>
+      <div style="font-size:32px;font-weight:800;letter-spacing:0.28em;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#0F172A;">{safe_otp}</div>
     </div>
     <div style="text-align:center;margin-bottom:24px;">
-      <a href="{verify_url}" style="display:inline-block;background:#1F5FA8;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 28px;border-radius:10px;">
+      <a href="{safe_url}" style="display:inline-block;background:#1F5FA8;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 28px;border-radius:10px;">
         ยืนยันอีเมลทันที
       </a>
     </div>
     <p style="margin:0;font-size:12px;color:#64748B;line-height:1.5;border-top:1px solid #E2E8F0;padding-top:16px;">
       หากปุ่มใช้งานไม่ได้ สามารถคัดลอกลิงก์นี้ไปเปิดในเบราว์เซอร์:<br>
-      <a href="{verify_url}" style="color:#1F5FA8;word-break:break-all;">{verify_url}</a>
+      <a href="{safe_url}" style="color:#1F5FA8;word-break:break-all;">{safe_url}</a>
     </p>
   </div>
 </body>
@@ -139,18 +144,21 @@ def send_password_reset_email(user, reset_url: str) -> dict:
         'หากคุณไม่ได้ทำรายการนี้ กรุณาเพิกเฉยต่ออีเมลนี้'
     )
 
+    safe_name = html.escape(str(display_name))
+    safe_url = html.escape(str(reset_url), quote=True)
+
     html_body = f"""<!DOCTYPE html>
 <html lang="th">
 <head><meta charset="utf-8"></head>
 <body style="margin:0;padding:24px;background:#F7F8FA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0F172A;">
   <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;padding:32px;">
-    <div style="font-size:13px;font-weight:700;letter-spacing:0.06em;color:#1F5FA8;text-transform:uppercase;margin-bottom:8px;">BITKUB BOT</div>
+    <div style="font-size:13px;font-weight:700;letter-spacing:0.06em;color:#1F5FA8;text-transform:uppercase;margin-bottom:8px;">STUPID BOT</div>
     <h2 style="margin:0 0 12px 0;font-size:20px;font-weight:700;color:#0F172A;">คำขอรีเซ็ตรหัสผ่าน</h2>
     <p style="margin:0 0 22px 0;font-size:14px;line-height:1.6;color:#526071;">
-      สวัสดีคุณ <strong>{display_name}</strong> กดปุ่มด้านล่างเพื่อตั้งรหัสผ่านใหม่สำหรับบัญชีของคุณ (ลิงก์มีอายุ 15 นาที และใช้ได้เพียงครั้งเดียว)
+      สวัสดีคุณ <strong>{safe_name}</strong> กดปุ่มด้านล่างเพื่อตั้งรหัสผ่านใหม่สำหรับบัญชีของคุณ (ลิงก์มีอายุ 15 นาที และใช้ได้เพียงครั้งเดียว)
     </p>
     <div style="text-align:center;margin-bottom:24px;">
-      <a href="{reset_url}" style="display:inline-block;background:#1F5FA8;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 28px;border-radius:10px;">
+      <a href="{safe_url}" style="display:inline-block;background:#1F5FA8;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 28px;border-radius:10px;">
         ตั้งรหัสผ่านใหม่
       </a>
     </div>

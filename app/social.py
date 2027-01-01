@@ -33,6 +33,8 @@ import secrets
 from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from PIL import Image, ImageOps
+
+Image.MAX_IMAGE_PIXELS = 25_000_000
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, selectinload

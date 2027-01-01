@@ -87,7 +87,7 @@ def gateway_tables(db_name: Optional[str] = None, timeout: float = 8.0) -> dict[
     target_db = db_name or cfg['db']
     resp = requests.get(
         f"{cfg['url']}/api/v1/external/tables",
-        params={'db': target_db},
+        params={'database': target_db},
         headers=_headers(cfg['api_key']),
         timeout=timeout,
     )

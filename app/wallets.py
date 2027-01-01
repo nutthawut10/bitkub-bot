@@ -6,6 +6,7 @@ and Institutional Net-Fee (0.25%) Cost-Basis Accounting Manager.
 from datetime import datetime, timedelta, timezone
 import json
 import logging
+import math
 import re
 
 from app import db
@@ -704,14 +705,25 @@ def build_fund_snapshots(strategies, basket_map, tickers=None, wallet_map=None):
 
 def transfer_between_wallets(user_id, from_wallet_id, to_wallet_id, amount_thb, note='', transfer_type='TRANSFER'):
     """Atomically transfer THB between two logical wallets owned by the same user."""
-    amt = float(amount_thb or 0.0)
-    if amt <= 0:
+    try:
+        amt = float(amount_thb or 0.0)
+    except (TypeError, ValueError):
+        return False, 'จำนวนเงินโอนไม่ถูกต้อง'
+    if not math.isfinite(amt) or amt <= 0:
         return False, 'จำนวนเงินโอนต้องมากกว่า 0 บาท'
     if from_wallet_id == to_wallet_id:
         return False, 'กรุณาเลือกกระเป๋าต้นทางและปลายทางที่ต่างกัน'
 
-    src = WalletAccount.query.filter_by(id=from_wallet_id, user_id=user_id).first()
-    dst = WalletAccount.query.filter_by(id=to_wallet_id, user_id=user_id).first()
+    pair_ids = sorted({int(from_wallet_id), int(to_wallet_id)})
+    locked_rows = (
+        WalletAccount.query.filter(WalletAccount.id.in_(pair_ids), WalletAccount.user_id == user_id)
+        .order_by(WalletAccount.id.asc())
+        .with_for_update()
+        .all()
+    )
+    row_map = {w.id: w for w in locked_rows}
+    src = row_map.get(int(from_wallet_id))
+    dst = row_map.get(int(to_wallet_id))
     if not src or not dst:
         return False, 'ไม่พบกระเป๋าที่เลือก'
     if float(src.balance_thb or 0.0) < amt:
@@ -756,10 +768,13 @@ def topup_wallet_from_main(user_id, target_wallet_id, amount_thb, note='', trans
 
 def deposit_or_adjust_wallet(user_id, wallet_id, amount_thb, mode='add', note=''):
     """Top up or set balance of a wallet (e.g., syncing THB capital into Main Wallet)."""
-    amt = float(amount_thb or 0.0)
-    if amt < 0:
+    try:
+        amt = float(amount_thb or 0.0)
+    except (TypeError, ValueError):
+        return False, 'จำนวนเงินไม่ถูกต้อง'
+    if not math.isfinite(amt) or amt < 0:
         return False, 'จำนวนเงินต้องไม่ติดลบ'
-    w = WalletAccount.query.filter_by(id=wallet_id, user_id=user_id).first()
+    w = WalletAccount.query.filter_by(id=wallet_id, user_id=user_id).with_for_update().first()
     if not w:
         return False, 'ไม่พบกระเป๋าที่เลือก'
 

@@ -207,6 +207,31 @@ def ensure_schema(app):
                             except Exception as exc:
                                 app.logger.warning(f'Could not widen {table_name}.{col_name}: {exc}')
 
+                    # Ensure every MySQL/MariaDB table uses utf8mb4_unicode_ci (prevents DataError 1366 on Thai/emoji)
+                    try:
+                        bad_tables = conn.execute(
+                            text(
+                                "SELECT TABLE_NAME FROM information_schema.TABLES "
+                                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' "
+                                "AND (TABLE_COLLATION IS NULL OR TABLE_COLLATION NOT LIKE 'utf8mb4%')"
+                            )
+                        ).fetchall()
+                        for (tbl_name,) in bad_tables:
+                            if tbl_name not in existing_tables:
+                                continue
+                            try:
+                                conn.execute(
+                                    text(
+                                        f'ALTER TABLE `{tbl_name}` CONVERT TO CHARACTER SET utf8mb4 '
+                                        'COLLATE utf8mb4_unicode_ci'
+                                    )
+                                )
+                                app.logger.info(f'Converted {tbl_name} to utf8mb4_unicode_ci')
+                            except Exception as exc:
+                                app.logger.warning(f'Could not convert {tbl_name} to utf8mb4: {exc}')
+                    except Exception as exc:
+                        app.logger.warning(f'utf8mb4 audit skipped: {exc}')
+
             # Ensure high-impact composite indexes on hot multi-tenant tables
             composite_indexes = [
                 ('trade_settings', 'ix_trade_settings_user_active', ['user_id', 'is_active']),

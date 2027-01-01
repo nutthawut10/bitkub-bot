@@ -10,12 +10,45 @@ Features inspired by OctoBot:
 
 from datetime import datetime
 import json
+import logging
+import math
+import re
 import secrets
 import threading
 import time
+from urllib.parse import urlparse
 import requests
 from flask import Blueprint, jsonify, redirect, request, url_for
 from flask_login import current_user, login_required
+
+logger = logging.getLogger(__name__)
+
+_DISCORD_WEBHOOK_HOSTS = {'discord.com', 'discordapp.com', 'ptb.discord.com', 'canary.discord.com'}
+_DISCORD_WEBHOOK_PATH_RE = re.compile(r'^/api/(?:v\d+/)?webhooks/\d+/[A-Za-z0-9._-]+/?$')
+_TELEGRAM_TOKEN_RE = re.compile(r'^\d{5,20}:[A-Za-z0-9_-]{20,100}$')
+
+
+def _is_valid_discord_webhook_url(url: str) -> bool:
+    u = str(url or '').strip()
+    if not u:
+        return True
+    try:
+        parsed = urlparse(u)
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == 'https'
+        and (parsed.hostname or '').lower() in _DISCORD_WEBHOOK_HOSTS
+        and parsed.port is None
+        and not parsed.username
+        and not parsed.password
+        and bool(_DISCORD_WEBHOOK_PATH_RE.match(parsed.path or ''))
+    )
+
+
+def _is_valid_telegram_token(token: str) -> bool:
+    t = str(token or '').strip()
+    return (not t) or bool(_TELEGRAM_TOKEN_RE.match(t))
 
 from app import db
 from app.backtest import _bb_last, _ema_last, _rsi_last, fetch_ohlc_candles
@@ -131,7 +164,7 @@ def send_user_notification(user: User, message: str) -> dict:
     tg_chat = (getattr(user, 'notify_telegram_chat_id', '') or '').strip()
     dc_url = (getattr(user, 'notify_discord_webhook', '') or '').strip()
 
-    if tg_token and tg_chat:
+    if tg_token and tg_chat and _is_valid_telegram_token(tg_token):
         try:
             r = requests.post(
                 f'https://api.telegram.org/bot{tg_token}/sendMessage',
@@ -139,15 +172,20 @@ def send_user_notification(user: User, message: str) -> dict:
                 timeout=6,
             )
             results['telegram'] = r.ok
-        except Exception:
+        except Exception as exc:
+            logger.warning('Telegram alert failed for user_id=%s: %s', getattr(user, 'id', None), exc)
             results['telegram'] = False
 
-    if dc_url and dc_url.startswith('https://'):
+    if dc_url and _is_valid_discord_webhook_url(dc_url):
         try:
             r = requests.post(dc_url, json={'content': message}, timeout=6)
             results['discord'] = r.ok
-        except Exception:
+        except Exception as exc:
+            logger.warning('Discord alert failed for user_id=%s: %s', getattr(user, 'id', None), exc)
             results['discord'] = False
+    elif dc_url:
+        logger.warning('Blocked invalid/non-Discord webhook URL for user_id=%s', getattr(user, 'id', None))
+        results['discord'] = False
 
     return results
 
@@ -377,6 +415,11 @@ def _process_tradingview_signal(user: User, payload: dict):
         amount_thb = float(payload.get('amount_thb') or payload.get('amount') or 1000.0)
     except (TypeError, ValueError):
         amount_thb = 0.0
+    if not math.isfinite(amount_thb) or amount_thb <= 0:
+        log = WebhookLog(user_id=user.id, symbol=symbol, action=action, mode=mode.upper(), status='REJECTED', detail='Invalid amount_thb', payload_json=json.dumps(payload)[:1000])
+        db.session.add(log)
+        db.session.commit()
+        return {'ok': False, 'error': 'Invalid amount_thb (must be a finite positive number)'}
 
     if action not in ('BUY', 'SELL'):
         log = WebhookLog(user_id=user.id, symbol=symbol, action=action, mode=mode.upper(), status='REJECTED', detail='Invalid action (use BUY or SELL)', payload_json=json.dumps(payload)[:1000])
@@ -489,9 +532,16 @@ def api_octobot_webhook_rotate():
 @login_required
 def api_octobot_notify_save():
     payload = request.get_json(silent=True) or {}
-    current_user.notify_telegram_token = (payload.get('telegram_token') or '').strip()[:250]
-    current_user.notify_telegram_chat_id = (payload.get('telegram_chat_id') or '').strip()[:60]
-    current_user.notify_discord_webhook = (payload.get('discord_webhook') or '').strip()[:500]
+    tg_token = (payload.get('telegram_token') or '').strip()[:250]
+    tg_chat = (payload.get('telegram_chat_id') or '').strip()[:60]
+    dc_url = (payload.get('discord_webhook') or '').strip()[:500]
+    if tg_token and not _is_valid_telegram_token(tg_token):
+        return jsonify({'ok': False, 'error': 'รูปแบบ Telegram Bot Token ไม่ถูกต้อง'}), 400
+    if dc_url and not _is_valid_discord_webhook_url(dc_url):
+        return jsonify({'ok': False, 'error': 'Discord Webhook ต้องเป็น URL https://discord.com/api/webhooks/... เท่านั้น'}), 400
+    current_user.notify_telegram_token = tg_token
+    current_user.notify_telegram_chat_id = tg_chat
+    current_user.notify_discord_webhook = dc_url
     db.session.commit()
     return jsonify({'ok': True, 'message': 'บันทึกการตั้งค่าแจ้งเตือนเรียบร้อยแล้ว'}), 200
 

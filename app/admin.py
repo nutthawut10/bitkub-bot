@@ -1,6 +1,7 @@
 from functools import wraps
 
 from datetime import datetime
+import html
 from io import StringIO
 import csv
 
@@ -163,6 +164,7 @@ def update_gmail_config():
         set_platform_setting('smtp_app_password', smtp_app_password, is_secret=True)
     set_platform_setting('smtp_from_name', smtp_from_name, is_secret=False)
     set_platform_setting('smtp_enabled', smtp_enabled, is_secret=False)
+    log_audit_event(current_user.id, 'ADMIN_GMAIL_CONFIG', f'enabled={smtp_enabled} email={smtp_email}', request.remote_addr or '')
     flash('บันทึกการตั้งค่า Gmail SMTP เรียบร้อยแล้ว (App Password เข้ารหัส Fernet)', 'success')
     return redirect(url_for('admin.index'))
 
@@ -237,14 +239,16 @@ def _notify_approval(user, approved):
         from app.mailer import is_gmail_configured, send_gmail_html
         if not is_gmail_configured():
             return
+        safe_user = html.escape(str(user.username or ''))
         if approved:
             subject = 'Stupid Bot — บัญชีของคุณได้รับอนุมัติแล้ว'
-            body = f'<p>บัญชี <strong>{user.username}</strong> ได้รับอนุมัติแล้ว เข้าสู่ระบบเพื่อเริ่มใช้งานได้ทันที</p>'
+            body = f'<p>บัญชี <strong>{safe_user}</strong> ได้รับอนุมัติแล้ว เข้าสู่ระบบเพื่อเริ่มใช้งานได้ทันที</p>'
             text = f'บัญชี {user.username} ได้รับอนุมัติแล้ว'
         else:
             note = (user.approval_note or '').strip()
+            safe_note = html.escape(note)
             subject = 'Stupid Bot — บัญชียังไม่ได้รับอนุมัติ'
-            body = f'<p>บัญชี <strong>{user.username}</strong> ยังไม่ได้รับอนุมัติ</p>' + (f'<p>{note}</p>' if note else '')
+            body = f'<p>บัญชี <strong>{safe_user}</strong> ยังไม่ได้รับอนุมัติ</p>' + (f'<p>{safe_note}</p>' if safe_note else '')
             text = f'บัญชี {user.username} ยังไม่ได้รับอนุมัติ'
         send_gmail_html(email, subject, body, text_body=text)
     except Exception:
@@ -264,7 +268,7 @@ def _approve_user(user, admin_id):
 @admin_required
 def bulk_approve_users():
     ids = request.form.getlist('user_ids')
-    approved = 0
+    approved_users = []
     for raw in ids:
         try:
             uid = int(raw)
@@ -274,11 +278,12 @@ def bulk_approve_users():
         if user is None or user.is_admin:
             continue
         _approve_user(user, current_user.id)
-        approved += 1
+        approved_users.append(user)
         log_audit_event(current_user.id, 'ADMIN_APPROVE', f'user={user.username}', request.remote_addr or '', commit=False)
-        _notify_approval(user, True)
     db.session.commit()
-    flash(f'อนุมัติสมาชิกแล้ว {approved} บัญชี', 'success' if approved else 'info')
+    for user in approved_users[:20]:
+        _notify_approval(user, True)
+    flash(f'อนุมัติสมาชิกแล้ว {len(approved_users)} บัญชี', 'success' if approved_users else 'info')
     return _admin_redirect('approvals')
 
 
@@ -401,6 +406,7 @@ def update_platform_settings():
     if groq_key:
         set_platform_setting('groq_api_key', groq_key, is_secret=True)
     set_platform_setting('system_announcement', announcement, is_secret=False)
+    log_audit_event(current_user.id, 'ADMIN_PLATFORM_SETTINGS', f'groq_updated={int(bool(groq_key))}', request.remote_addr or '')
 
     flash('บันทึกการตั้งค่าระบบ (Platform Settings) เรียบร้อยแล้ว', 'success')
     return redirect(url_for('admin.index'))
@@ -433,6 +439,8 @@ def update_playstore_config():
         min_version_code=min_code,
         release_notes=notes,
     )
+    if ok:
+        log_audit_event(current_user.id, 'ADMIN_PLAYSTORE_CONFIG', f'pkg={pkg} track={track} ver={ver_name}({ver_code})', request.remote_addr or '')
     flash(msg, 'success' if ok else 'danger')
     return redirect(url_for('admin.index') + '#playstore')
 
@@ -481,7 +489,11 @@ def playstore_upload_aab():
         if not up_file.filename.lower().endswith('.aab'):
             flash('กรุณาอัปโหลดไฟล์นามสกุล .aab เท่านั้น', 'danger')
             return redirect(url_for('admin.index') + '#playstore')
-        aab_bytes = up_file.read()
+        max_aab_bytes = 25 * 1024 * 1024
+        aab_bytes = up_file.read(max_aab_bytes + 1)
+        if len(aab_bytes) > max_aab_bytes:
+            flash('ไฟล์ .aab ต้องมีขนาดไม่เกิน 25 MB', 'danger')
+            return redirect(url_for('admin.index') + '#playstore')
     else:
         project_root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
         local_aab = _os.path.join(project_root, 'mobile', 'dist', 'bitkub-bot-release.aab')
@@ -585,15 +597,21 @@ def export_testers_csv():
     buf.write('\ufeff')
     writer = csv.writer(buf)
     writer.writerow(['email', 'display_name', 'note', 'status', 'is_google_email', 'matched_user_id', 'admin_note', 'created_at', 'updated_at'])
+    def _csv_safe(val):
+        s = '' if val is None else str(val)
+        if s and s[0] in ('=', '+', '-', '@', '\t', '\r'):
+            return "'" + s
+        return s
+
     for row in rows:
         writer.writerow([
-            row.email,
-            row.display_name or '',
-            row.note or '',
-            row.status or '',
+            _csv_safe(row.email),
+            _csv_safe(row.display_name or ''),
+            _csv_safe(row.note or ''),
+            _csv_safe(row.status or ''),
             '1' if row.is_google_email else '0',
             row.matched_user_id or '',
-            row.admin_note or '',
+            _csv_safe(row.admin_note or ''),
             row.created_at.isoformat() if row.created_at else '',
             row.updated_at.isoformat() if row.updated_at else '',
         ])

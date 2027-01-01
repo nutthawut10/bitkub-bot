@@ -115,6 +115,8 @@ def create_app(config_class=Config):
                         '/pending', '/logout', '/contact', '/privacy', '/terms',
                         '/download', '/download/android.apk',
                         '/download/tester', '/download/tester/status',
+                        '/api/app-version', '/.well-known/assetlinks.json',
+                        '/robots.txt', '/sitemap.xml', '/llms.txt',
                     )
                     or request.path.startswith('/static/')
                     or request.path.startswith('/verify-email')

@@ -3651,5 +3651,167 @@ class TestStupidBotProductUpgrade(unittest.TestCase):
         self.assertIn('panel_CUSTOM', bot_html)
 
 
+class TestProductionHardeningAudit(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            admin = User(username='audit_admin', email='admin@example.com', is_admin=True, email_verified=True, approval_status='APPROVED')
+            admin.set_password('StrongPass123!')
+            pending = User(username='audit_pending', email='pending@example.com', is_admin=False, email_verified=True, approval_status='PENDING')
+            pending.set_password('StrongPass123!')
+            db.session.add_all([admin, pending])
+            db.session.commit()
+            self.admin_id = admin.id
+            self.pending_id = pending.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _client(self, user_id):
+        c = self.app.test_client()
+        with c.session_transaction() as sess:
+            sess['_user_id'] = str(user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'audit-csrf'
+        return c
+
+    def test_ssrf_discord_and_telegram_validation(self):
+        from app.octobot import _is_valid_discord_webhook_url, _is_valid_telegram_token
+        self.assertTrue(_is_valid_discord_webhook_url(''))
+        self.assertTrue(_is_valid_discord_webhook_url('https://discord.com/api/webhooks/123456789/abc_DEF-123'))
+        self.assertFalse(_is_valid_discord_webhook_url('http://discord.com/api/webhooks/123456789/abc'))
+        self.assertFalse(_is_valid_discord_webhook_url('https://169.254.169.254/latest/meta-data'))
+        self.assertFalse(_is_valid_discord_webhook_url('https://evil.example/api/webhooks/12345/abc'))
+        self.assertFalse(_is_valid_discord_webhook_url('https://discord.com:8443/api/webhooks/12345/abc'))
+        self.assertTrue(_is_valid_telegram_token('12345678:AAH_validToken-Example123456789'))
+        self.assertFalse(_is_valid_telegram_token('bad-token'))
+
+        admin = self._client(self.admin_id)
+        resp = admin.post('/api/octobot/notifications/save', json={
+            'csrf_token': 'audit-csrf',
+            'discord_webhook': 'https://evil.example/hook',
+        })
+        self.assertEqual(resp.status_code, 400)
+        resp2 = admin.post('/api/octobot/notifications/save', json={
+            'csrf_token': 'audit-csrf',
+            'telegram_token': 'not-a-valid-token',
+        })
+        self.assertEqual(resp2.status_code, 400)
+
+    def test_nan_inf_guards_in_rules_wallets_and_webhook(self):
+        from app.custom_rules import sanitize_rule
+        from app.octobot import _process_tradingview_signal
+        from app.wallets import deposit_or_adjust_wallet, ensure_default_wallets, transfer_between_wallets
+
+        self.assertIsNone(sanitize_rule({'metric': 'price', 'op': '>', 'value': 'inf'}))
+        self.assertIsNone(sanitize_rule({'metric': 'price', 'op': '>', 'value': 'nan'}))
+
+        with self.app.app_context():
+            u = db.session.get(User, self.admin_id)
+            ws = ensure_default_wallets(u.id)
+            self.assertGreaterEqual(len(ws), 2)
+            ok1, _ = transfer_between_wallets(u.id, ws[0].id, ws[1].id, float('nan'))
+            ok2, _ = transfer_between_wallets(u.id, ws[0].id, ws[1].id, float('inf'))
+            ok3, _ = deposit_or_adjust_wallet(u.id, ws[0].id, float('nan'))
+            self.assertFalse(ok1)
+            self.assertFalse(ok2)
+            self.assertFalse(ok3)
+            res = _process_tradingview_signal(u, {'symbol': 'BTC_THB', 'action': 'BUY', 'mode': 'paper', 'amount_thb': 'nan'})
+            self.assertFalse(res['ok'])
+
+    def test_ohlc_cache_key_prevents_date_range_collision_and_db_gateway_param(self):
+        from unittest.mock import MagicMock, patch
+        from app.bitkub_client import BitkubClient, _CACHE
+        from app.db_gateway import gateway_tables
+
+        _CACHE.clear()
+        calls = []
+
+        def fake_get(url, params=None, timeout=None, headers=None):
+            calls.append((url, params))
+            m = MagicMock()
+            m.status_code = 200
+            m.json.return_value = {'s': 'ok', 'c': [float(params['from'])]}
+            return m
+
+        cli = BitkubClient('', '')
+        with patch('app.bitkub_client._SHARED_SESSION.get', side_effect=fake_get):
+            r1 = cli.get_history_ohlc('BTC_THB', '1D', 100000, 200000)
+            r2 = cli.get_history_ohlc('BTC_THB', '1D', 300000, 400000)
+        self.assertEqual(len(calls), 2)
+        self.assertNotEqual(r1['c'], r2['c'])
+
+        import os
+        gw_resp = MagicMock()
+        gw_resp.json.return_value = {'database': 'bitkub_bot', 'tables': []}
+        gw_resp.raise_for_status.return_value = None
+        with patch.dict(os.environ, {'DB_GATEWAY_API_KEY': 'dbm_live_test'}):
+            with patch('app.db_gateway.requests.get', return_value=gw_resp) as mock_get:
+                gateway_tables('bitkub_bot')
+                self.assertEqual(mock_get.call_args.kwargs['params'], {'database': 'bitkub_bot'})
+
+    def test_email_html_escaping_and_csv_formula_neutralization(self):
+        from unittest.mock import patch
+        from app.mailer import send_password_reset_email, send_verification_email
+        from app.models import AndroidTesterSignup
+
+        captured = []
+        with self.app.app_context():
+            u = db.session.get(User, self.admin_id)
+            u.display_name = '<script>alert(1)</script>'
+            with patch('app.mailer.send_gmail_html', side_effect=lambda to, s, h, text_body='': captured.append(h) or {'ok': True}):
+                send_verification_email(u, '123456', 'https://saving.nutthawut.dev/verify?x=1&y=2')
+                send_password_reset_email(u, 'https://saving.nutthawut.dev/reset')
+            self.assertEqual(len(captured), 2)
+            for body in captured:
+                self.assertNotIn('<script>alert(1)</script>', body)
+                self.assertIn('&lt;script&gt;', body)
+                self.assertIn('STUPID BOT', body)
+                self.assertNotIn('BITKUB BOT', body)
+
+            db.session.add(AndroidTesterSignup(email='csvtest@gmail.com', display_name='=SUM(1,2)', note='+cmd'))
+            db.session.commit()
+
+        admin = self._client(self.admin_id)
+        csv_resp = admin.get('/admin/testers/export.csv')
+        self.assertEqual(csv_resp.status_code, 200)
+        csv_text = csv_resp.get_data(as_text=True)
+        self.assertIn("'=SUM(1,2)", csv_text)
+        self.assertIn("'+cmd", csv_text)
+
+    def test_pending_user_public_api_access_and_rate_limiter_prune(self):
+        from app.auth import _InMemoryRateLimiter
+
+        pending = self._client(self.pending_id)
+        for path in ('/api/app-version', '/.well-known/assetlinks.json', '/robots.txt', '/sitemap.xml', '/llms.txt'):
+            resp = pending.get(path)
+            self.assertEqual(resp.status_code, 200, f'Expected 200 for pending user on {path}')
+
+        limiter = _InMemoryRateLimiter(max_attempts=5, window_seconds=1)
+        for i in range(600):
+            limiter.record(f'ip:{i}')
+        self.assertGreaterEqual(len(limiter._hits), 1)
+        # Case-insensitive duplicate username blocked on /register (use isolated IP so other tests keep clean limiter)
+        anon = self.app.test_client()
+        anon.get('/register', environ_base={'REMOTE_ADDR': '10.99.88.77'})
+        with anon.session_transaction() as sess:
+            tok = sess['_csrf_token']
+        dup = anon.post('/register', data={
+            'csrf_token': tok,
+            'username': 'AUDIT_ADMIN',
+            'email': 'other@example.com',
+            'password': 'StrongPass123!',
+            'confirm_password': 'StrongPass123!',
+            'accept_terms': 'on',
+        }, environ_base={'REMOTE_ADDR': '10.99.88.77'}, follow_redirects=False)
+        self.assertEqual(dup.status_code, 302)
+        with self.app.app_context():
+            self.assertEqual(User.query.filter_by(email='other@example.com').count(), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

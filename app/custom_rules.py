@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 
 ALLOWED_METRICS = {
     'rsi',
@@ -39,7 +40,7 @@ def sanitize_rule(raw) -> dict | None:
     if metric not in ALLOWED_METRICS or op not in ALLOWED_OPS:
         return None
     value = _safe_float(raw.get('value'), None)
-    if value is None:
+    if value is None or not math.isfinite(value):
         return None
     period = _safe_int(raw.get('period'), 14)
     lookback = _safe_int(raw.get('lookback'), 1)

@@ -6,21 +6,20 @@
     "url": "https://saving.nutthawut.dev",
     "cleartext": false,
     "allowNavigation": [
-      "saving.nutthawut.dev",
-      "dca.que-home.com"
+      "saving.nutthawut.dev"
     ]
   },
   "android": {
     "allowMixedContent": false,
     "captureInput": true,
     "webContentsDebuggingEnabled": false,
-    "appendUserAgent": "BitkubBotAndroid/1.0"
+    "appendUserAgent": "StupidBotAndroid/1.0.3"
   },
   "ios": {
     "contentInset": "automatic",
     "preferredContentMode": "mobile",
     "allowsLinkPreview": false,
-    "appendUserAgent": "BitkubBotIOS/1.0"
+    "appendUserAgent": "StupidBotIOS/1.0.3"
   },
   "plugins": {
     "SplashScreen": {

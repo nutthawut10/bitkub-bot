@@ -9,3 +9,4 @@ apscheduler
 python-dotenv
 cryptography
 waitress
+pillow
