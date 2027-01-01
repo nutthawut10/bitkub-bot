@@ -25,18 +25,19 @@ from app.models import (
     log_audit_event,
 )
 from app.android_testers import TESTER_STATUSES, tester_counts
+from app.rbac import (
+    ROLE_ADMIN,
+    ROLE_LABELS,
+    ROLE_PERMISSION_MATRIX,
+    ROLE_USER,
+    VALID_ROLES,
+    admin_required,
+    count_active_admins,
+    get_user_role,
+    set_user_role,
+)
 
 bp = Blueprint('admin', __name__, url_prefix='/admin')
-
-
-def admin_required(fn):
-    @wraps(fn)
-    @login_required
-    def wrapper(*args, **kwargs):
-        if not getattr(current_user, 'is_admin', False):
-            abort(403)
-        return fn(*args, **kwargs)
-    return wrapper
 
 
 @bp.route('/')
@@ -161,6 +162,8 @@ def index():
         testers=testers,
         tester_stats=tester_stats,
         tester_user_map=tester_user_map,
+        role_matrix=ROLE_PERMISSION_MATRIX,
+        role_labels=ROLE_LABELS,
     )
 
 
@@ -482,16 +485,44 @@ def update_user(user_id):
         state = 'เปิดใช้งาน' if user.is_active_account else 'ระงับบัญชี'
         flash(f'{state} {user.username} แล้ว', 'success')
 
-    elif action == 'toggle_admin':
+    elif action in ('set_role', 'toggle_admin'):
         if user.id == current_user.id:
-            flash('ไม่สามารถถอดสิทธิ์ Admin ของตัวเองได้', 'warning')
+            flash('ไม่สามารถเปลี่ยนสิทธิ์ Role ของตัวเองได้', 'warning')
             return _admin_redirect(tab)
-        user.is_admin = not bool(user.is_admin)
-        if user.is_admin:
+        cur_role = get_user_role(user)
+        if action == 'set_role':
+            target_role = (request.form.get('role') or '').strip().upper()
+            if target_role not in VALID_ROLES:
+                flash('Role ไม่ถูกต้อง (รองรับเฉพาะ USER และ ADMIN)', 'warning')
+                return _admin_redirect(tab)
+        else:
+            target_role = ROLE_USER if cur_role == ROLE_ADMIN else ROLE_ADMIN
+        if cur_role == ROLE_ADMIN and target_role == ROLE_USER and count_active_admins() <= 1:
+            flash('ไม่สามารถลดสิทธิ์ผู้ดูแลระบบคนสุดท้ายของระบบได้', 'warning')
+            return _admin_redirect(tab)
+        set_user_role(user, target_role)
+        if target_role == ROLE_ADMIN:
             _approve_user(user, current_user.id)
+        else:
+            user.session_version = int(getattr(user, 'session_version', 1) or 1) + 1
         db.session.commit()
-        log_audit_event(current_user.id, 'ADMIN_TOGGLE_ADMIN', f'user={user.username} admin={user.is_admin}', request.remote_addr or '')
-        flash(f'อัปเดตสิทธิ์ Admin ของ {user.username} แล้ว', 'success')
+        log_audit_event(
+            current_user.id,
+            'ADMIN_SET_ROLE',
+            f'user={user.username} {cur_role}->{target_role}',
+            request.remote_addr or '',
+        )
+        try:
+            from app.notify import notify_user
+            notify_user(
+                user.id,
+                'SYSTEM',
+                f'สิทธิ์บัญชีของคุณถูกปรับเป็น {ROLE_LABELS[target_role]}',
+                target_url='/settings',
+            )
+        except Exception:
+            pass
+        flash(f'เปลี่ยนสิทธิ์ {user.username} เป็น {ROLE_LABELS[target_role]} แล้ว', 'success')
 
     elif action == 'reset_paper':
         try:

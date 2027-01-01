@@ -1742,12 +1742,9 @@ def api_save_line_config():
 
     global_fields = {'channel_access_token', 'channel_secret', 'default_user_id', 'morning_enabled', 'morning_time'}
     if not is_admin:
-        # Non-admins can only update their own per-user LINE binding & notification toggles
-        has_user_fields = any(
-            k in data for k in ('user_line_id', 'linked_line_id', 'line_notify_trades', 'line_notify_morning', 'line_notify_evening')
-        )
-        if not has_user_fields and any(k in data for k in global_fields):
-            return jsonify({'ok': False, 'error': 'Admin privileges required for global LINE OA settings'}), 403
+        # Strict RBAC: reject ANY request from a USER that tries to touch global LINE OA settings
+        if any(k in data for k in global_fields):
+            return jsonify({'ok': False, 'error': 'ต้องมีสิทธิ์ผู้ดูแลระบบ (Admin) เพื่อแก้ไขการตั้งค่า LINE OA กลาง'}), 403
     else:
         token = str(data.get('channel_access_token') or '').strip()
         secret = str(data.get('channel_secret') or '').strip()

@@ -43,3 +43,41 @@ def notify_bot_trade(user_id, symbol, side, price, cost_thb, paper=False, label=
 
 def notify_bot_event(user_id, message, notif_type='BOT_EVENT'):
     return notify_user(user_id, notif_type, message, target_url='/bot')
+
+
+def notify_admins(notif_type, message, target_url='/admin', actor_id=None):
+    """Fan out an in-app + browser notification to every active ADMIN account."""
+    try:
+        from app.models import User
+        admins = User.query.filter(
+            (User.is_admin.is_(True)) | (User.role == 'ADMIN'),
+            (User.is_active_account.is_(True)) | (User.is_active_account.is_(None)),
+        ).all()
+        if not admins:
+            return []
+        now = datetime.utcnow()
+        created = []
+        for adm in admins:
+            if actor_id and int(adm.id) == int(actor_id):
+                continue
+            row = SocialNotification(
+                user_id=int(adm.id),
+                actor_id=int(actor_id) if actor_id else None,
+                notif_type=str(notif_type or 'SYSTEM')[:24],
+                post_id=None,
+                message=str(message or '')[:240],
+                target_url=str(target_url or '/admin')[:180],
+                is_read=False,
+                created_at=now,
+            )
+            db.session.add(row)
+            created.append(row)
+        if created:
+            db.session.commit()
+        return created
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        return []

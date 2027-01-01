@@ -317,6 +317,7 @@ def register():
             email=email,
             email_verified=False,
             terms_accepted_at=now,
+            role='USER',
             is_admin=False,
             is_active_account=True,
             approval_status='PENDING',
@@ -341,6 +342,16 @@ def register():
         db.session.commit()
         _register_limiter.record(ip_key)
         log_audit_event(user.id, 'REGISTER', f'email={email} ref={ref_input or "-"} mail_ok={int(bool(mail_res.get("ok")))}', _client_ip())
+        try:
+            from app.notify import notify_admins
+            notify_admins(
+                'NEW_USER',
+                f'สมาชิกใหม่ @{user.username} ({email}) สมัครเข้ามาและรออนุมัติ',
+                target_url='/admin#approvals',
+                actor_id=user.id,
+            )
+        except Exception:
+            pass
 
         if gmail_ready:
             session['pending_verify_uid'] = user.id
@@ -648,6 +659,11 @@ def reset_password(token):
         user.session_version = int(getattr(user, 'session_version', 1) or 1) + 1
         db.session.commit()
         log_audit_event(user.id, 'PASSWORD_RESET_SUCCESS', f'username={user.username}', _client_ip())
+        try:
+            from app.notify import notify_user
+            notify_user(user.id, 'SYSTEM', 'รหัสผ่านบัญชีของคุณถูกเปลี่ยนเรียบร้อยแล้ว', target_url='/settings')
+        except Exception:
+            pass
         flash('รีเซ็ตรหัสผ่านสำเร็จแล้ว! กรุณาเข้าสู่ระบบด้วยรหัสผ่านใหม่', 'success')
         return redirect(url_for('auth.login'))
 

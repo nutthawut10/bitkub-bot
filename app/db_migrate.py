@@ -9,6 +9,7 @@ DEFAULT_GROQ_API_KEY = os.environ.get('GROQ_API_KEY', '')
 
 # Columns on user (name -> (sqlite_def, mysql_def))
 USER_COLUMNS = {
+    'role': ("VARCHAR(16) DEFAULT 'USER'", "VARCHAR(16) DEFAULT 'USER'"),
     'is_admin': ('BOOLEAN DEFAULT 0', 'TINYINT(1) DEFAULT 0'),
     'is_active_account': ('BOOLEAN DEFAULT 1', 'TINYINT(1) DEFAULT 1'),
     'approval_status': ("VARCHAR(16) DEFAULT 'APPROVED'", "VARCHAR(16) DEFAULT 'APPROVED'"),
@@ -357,10 +358,18 @@ def ensure_schema(app):
                 owner = db.session.get(User, 1)
                 if owner is not None:
                     owner.is_admin = True
+                    owner.role = 'ADMIN'
                     owner.plan = 'LIFETIME'
                     owner.plan_expires_at = None
                     users_updated = True
                     app.logger.info('Promoted user id=1 to admin (LIFETIME)')
+
+            # Keep explicit role column synced with legacy is_admin flag
+            for u in User.query.all():
+                expected_role = 'ADMIN' if bool(getattr(u, 'is_admin', False)) else 'USER'
+                if (getattr(u, 'role', '') or '').strip().upper() != expected_role:
+                    u.role = expected_role
+                    users_updated = True
 
             if users_updated:
                 db.session.commit()

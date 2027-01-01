@@ -210,11 +210,15 @@
                                 <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style="font-size:0.72rem;color:var(--ios-blue);" data-notif-read-all>อ่านทั้งหมด</button>
                             </div>
                             <div class="notif-action-strip">
-                                <button type="button" class="notif-enable-pill" data-notif-enable-btn><i class="fas fa-mobile-screen-button me-1"></i>เปิดแจ้งเตือนแถบบน</button>
+                                <button type="button" class="notif-enable-pill" data-notif-enable-btn><i class="fas fa-bell me-1"></i>เปิดแจ้งเตือนเบราว์เซอร์</button>
+                                <button type="button" class="notif-sound-pill" data-notif-sound-btn title="เปิด/ปิดเสียงแจ้งเตือน" aria-label="Toggle Sound"><i class="fas fa-volume-high"></i></button>
                                 <button type="button" class="notif-test-pill" data-notif-test-btn><i class="fas fa-bolt me-1"></i>ทดสอบ</button>
                             </div>
                             <div class="notif-filter-bar">
                                 <button type="button" class="notif-cat-btn active" data-notif-cat="all">ทั้งหมด</button>
+                                {% if user_is_admin %}
+                                <button type="button" class="notif-cat-btn" data-notif-cat="admin">แอดมิน</button>
+                                {% endif %}
                                 <button type="button" class="notif-cat-btn" data-notif-cat="bot">บอท</button>
                                 <button type="button" class="notif-cat-btn" data-notif-cat="social">ชุมชน</button>
                             </div>
@@ -314,11 +318,15 @@
                             <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style="font-size:0.72rem;color:var(--ios-blue);" data-notif-read-all>อ่านทั้งหมด</button>
                         </div>
                         <div class="notif-action-strip">
-                            <button type="button" class="notif-enable-pill" data-notif-enable-btn><i class="fas fa-mobile-screen-button me-1"></i>เปิดแจ้งเตือนแถบบน</button>
+                            <button type="button" class="notif-enable-pill" data-notif-enable-btn><i class="fas fa-bell me-1"></i>เปิดแจ้งเตือนเบราว์เซอร์</button>
+                            <button type="button" class="notif-sound-pill" data-notif-sound-btn title="เปิด/ปิดเสียงแจ้งเตือน" aria-label="Toggle Sound"><i class="fas fa-volume-high"></i></button>
                             <button type="button" class="notif-test-pill" data-notif-test-btn><i class="fas fa-bolt me-1"></i>ทดสอบ</button>
                         </div>
                         <div class="notif-filter-bar">
                             <button type="button" class="notif-cat-btn active" data-notif-cat="all">ทั้งหมด</button>
+                            {% if user_is_admin %}
+                            <button type="button" class="notif-cat-btn" data-notif-cat="admin">แอดมิน</button>
+                            {% endif %}
                             <button type="button" class="notif-cat-btn" data-notif-cat="bot">บอท</button>
                             <button type="button" class="notif-cat-btn" data-notif-cat="social">ชุมชน</button>
                         </div>
@@ -521,8 +529,8 @@
                 <div class="min-w-0 flex-grow-1">
                     <div class="fw-semibold text-truncate" style="font-size:0.82rem;line-height:1.25;">{{ user_display_name }}</div>
                     <div class="d-flex align-items-center gap-1 mt-1">
-                        <span class="plan-badge" style="font-size:0.65rem;padding:0.12rem 0.45rem;">
-                            <span data-i18n="plan.free">สมาชิกฟรี</span>
+                        <span class="plan-badge {{ 'role-badge-admin' if user_is_admin else 'role-badge-user' }}" style="font-size:0.64rem;padding:0.12rem 0.45rem;">
+                            <i class="fas {{ 'fa-shield-halved' if user_is_admin else 'fa-user' }} me-1" aria-hidden="true"></i>{{ 'ADMIN' if user_is_admin else 'USER' }}
                         </span>
                     </div>
                 </div>
@@ -655,8 +663,8 @@
             <div class="min-w-0 flex-grow-1">
                 <div class="fw-semibold text-truncate" style="font-size:0.88rem;">{{ user_display_name }}</div>
                 <div class="d-flex align-items-center gap-1 mt-1">
-                    <span class="plan-badge" style="font-size:0.65rem;padding:0.12rem 0.45rem;">
-                        <span data-i18n="plan.free">สมาชิกฟรี</span>
+                    <span class="plan-badge {{ 'role-badge-admin' if user_is_admin else 'role-badge-user' }}" style="font-size:0.64rem;padding:0.12rem 0.45rem;">
+                        <i class="fas {{ 'fa-shield-halved' if user_is_admin else 'fa-user' }} me-1" aria-hidden="true"></i>{{ 'ADMIN' if user_is_admin else 'USER' }}
                     </span>
                     <span style="font-size:0.72rem;color:var(--ios-text-secondary);" data-i18n="nav.my_profile">โปรไฟล์ของฉัน</span>
                 </div>

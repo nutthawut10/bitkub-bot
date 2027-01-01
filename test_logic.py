@@ -4324,7 +4324,7 @@ class TestSecurityHardeningV5(unittest.TestCase):
 
         with open(os.path.join(root, 'app/static/sw.js'), 'r', encoding='utf-8') as f:
             sw_js = f.read()
-        self.assertIn('stupidbot-static-v6', sw_js)
+        self.assertIn('stupidbot-static-v7', sw_js)
         self.assertIn('notif_read', sw_js)
         self.assertIn('admin-tabs-modern', css)
         self.assertIn('border-radius: 18px !important;', css)
@@ -4431,6 +4431,139 @@ class TestTradeHistoryPagination(unittest.TestCase):
         self.assertIn('22 รายการ', bot_html)
         self.assertIn('dashHistPagination', dash_html)
         self.assertIn('dashHistTotalCount', dash_html)
+
+
+class TestRbacAndBrowserAdminNotifications(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            u_admin = User(username='rb_admin', email='rbadm@example.com', role='ADMIN', is_admin=True, is_active_account=True, email_verified=True, approval_status='APPROVED')
+            u_admin.set_password('StrongPass123!')
+            u_user = User(username='rb_user', email='rbusr@example.com', role='USER', is_admin=False, is_active_account=True, email_verified=True, approval_status='APPROVED')
+            u_user.set_password('StrongPass123!')
+            db.session.add_all([u_admin, u_user])
+            db.session.commit()
+            self.admin_id = u_admin.id
+            self.user_id = u_user.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _client(self, user_id):
+        c = self.app.test_client()
+        with c.session_transaction() as sess:
+            sess['_user_id'] = str(user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'rb-csrf'
+        return c
+
+    def test_strict_2_role_rbac_and_last_admin_guard(self):
+        from app.models import SocialNotification
+        u_client = self._client(self.user_id)
+        # USER strictly blocked from Admin Console & system settings
+        self.assertEqual(u_client.get('/admin/').status_code, 403)
+        self.assertEqual(u_client.post('/admin/settings', data={'csrf_token': 'rb-csrf'}).status_code, 403)
+        self.assertEqual(u_client.post('/admin/gmail-config', data={'csrf_token': 'rb-csrf'}).status_code, 403)
+        # USER strictly blocked from bundling global LINE OA fields with personal fields
+        r_line = u_client.post('/api/line/config', json={
+            'line_notify_trades': True,
+            'channel_access_token': 'evil-token',
+        }, headers={'X-CSRFToken': 'rb-csrf'})
+        self.assertEqual(r_line.status_code, 403)
+        self.assertEqual(u_client.post('/api/line/rich-menu/install', json={}, headers={'X-CSRFToken': 'rb-csrf'}).status_code, 403)
+
+        # ADMIN can access Admin Console and see 2-role matrix + notification banner
+        a_client = self._client(self.admin_id)
+        adm_html = a_client.get('/admin/').get_data(as_text=True)
+        self.assertIn('สิทธิ์การใช้งาน 2 ระดับ', adm_html)
+        self.assertIn('adminNotifPromptBanner', adm_html)
+
+        # Cannot demote self
+        a_client.post(f'/admin/users/{self.admin_id}/update', data={'csrf_token': 'rb-csrf', 'action': 'set_role', 'role': 'USER'})
+        with self.app.app_context():
+            self.assertTrue(db.session.get(User, self.admin_id).is_admin)
+            self.assertEqual(db.session.get(User, self.admin_id).role, 'ADMIN')
+
+        # Promote USER -> ADMIN, then demote back -> bumps session_version + notifies user
+        a_client.post(f'/admin/users/{self.user_id}/update', data={'csrf_token': 'rb-csrf', 'action': 'set_role', 'role': 'ADMIN'})
+        with self.app.app_context():
+            u = db.session.get(User, self.user_id)
+            self.assertEqual(u.role, 'ADMIN')
+            self.assertTrue(u.is_admin)
+            self.assertGreaterEqual(SocialNotification.query.filter_by(user_id=self.user_id, notif_type='SYSTEM').count(), 1)
+
+        a_client.post(f'/admin/users/{self.user_id}/update', data={'csrf_token': 'rb-csrf', 'action': 'set_role', 'role': 'USER'})
+        with self.app.app_context():
+            u = db.session.get(User, self.user_id)
+            self.assertEqual(u.role, 'USER')
+            self.assertFalse(u.is_admin)
+            self.assertEqual(u.session_version, 2)
+
+        # Old session (_sv=1) MUST be immediately invalidated (401) after demotion!
+        self.assertEqual(u_client.get('/api/social/notifications?category=admin').status_code, 401)
+
+        # Fresh USER session (_sv=2) cannot read category=admin notifications
+        u_fresh = self.app.test_client()
+        with u_fresh.session_transaction() as sess:
+            sess['_user_id'] = str(self.user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 2
+            sess['_csrf_token'] = 'rb-csrf2'
+        r_adm_cat = u_fresh.get('/api/social/notifications?category=admin')
+        self.assertEqual(r_adm_cat.status_code, 200)
+        self.assertEqual(r_adm_cat.get_json()['notifications'], [])
+
+    def test_admin_event_notifications_and_browser_polling(self):
+        import os
+        from app.models import SocialNotification
+        anon = self.app.test_client()
+
+        # 1. Register new user -> notifies admin (NEW_USER)
+        anon.get('/register')
+        with anon.session_transaction() as sess:
+            tok = sess['_csrf_token']
+        anon.post('/register', data={
+            'csrf_token': tok, 'username': 'brand_new1', 'email': 'brandnew1@gmail.com',
+            'password': 'StrongPass123!', 'confirm_password': 'StrongPass123!', 'accept_terms': '1',
+        }, environ_base={'REMOTE_ADDR': '10.1.2.3'})
+
+        # 2. Contact form -> notifies admin (CONTACT_MSG)
+        anon.get('/contact')
+        with anon.session_transaction() as sess:
+            tok2 = sess['_csrf_token']
+        anon.post('/contact', data={
+            'csrf_token': tok2, 'name': 'Somchai', 'email': 's@gmail.com',
+            'subject': 'ช่วยดูบอท', 'message': 'ทดสอบข้อความติดต่อ',
+        }, environ_base={'REMOTE_ADDR': '10.1.2.4'})
+
+        # 3. Android tester signup -> notifies admin (NEW_TESTER)
+        anon.get('/download')
+        with anon.session_transaction() as sess:
+            tok3 = sess['_csrf_token']
+        anon.post('/download/tester', data={
+            'csrf_token': tok3, 'email': 'newtester99@gmail.com', 'display_name': 'Tester99',
+        }, environ_base={'REMOTE_ADDR': '10.1.2.5'})
+
+        with self.app.app_context():
+            types = {n.notif_type for n in SocialNotification.query.filter_by(user_id=self.admin_id).all()}
+        self.assertTrue({'NEW_USER', 'CONTACT_MSG', 'NEW_TESTER'}.issubset(types))
+
+        # Admin sees all 3 under category=admin
+        a_client = self._client(self.admin_id)
+        r_adm = a_client.get('/api/social/notifications?category=admin')
+        self.assertEqual(r_adm.status_code, 200)
+        self.assertGreaterEqual(len(r_adm.get_json()['notifications']), 3)
+
+        # Verify background polling, title counter, and chime exist in notifications.js
+        root = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(root, 'app/static/js/notifications.js'), 'r', encoding='utf-8') as f:
+            js = f.read()
+        for marker in ('BG_POLL_INTERVAL_MS', 'document.title', 'playChime', 'NEW_USER', 'CONTACT_MSG', 'NEW_TESTER', 'REPORT'):
+            self.assertIn(marker, js)
 
 
 if __name__ == '__main__':

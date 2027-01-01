@@ -117,7 +117,8 @@ class User(UserMixin, db.Model):
     _bitkub_api_key = db.Column('bitkub_api_key', db.String(512))
     _bitkub_api_secret = db.Column('bitkub_api_secret', db.String(512))
 
-    # SaaS & Simulation Wallet fields
+    # SaaS & RBAC (2 roles: USER | ADMIN; kept in sync with legacy is_admin)
+    role = db.Column(db.String(16), default='USER', nullable=False, index=True)
     is_admin = db.Column(db.Boolean, default=False)
     is_active_account = db.Column(db.Boolean, default=True)
     approval_status = db.Column(db.String(16), default='APPROVED', index=True)  # PENDING | APPROVED | REJECTED
@@ -185,6 +186,16 @@ class User(UserMixin, db.Model):
         if len(parts) >= 2:
             return (parts[0][0] + parts[1][0]).upper()
         return name[:2].upper()
+
+    @property
+    def role_name(self) -> str:
+        from app.rbac import get_user_role
+        return get_user_role(self)
+
+    @property
+    def role_label(self) -> str:
+        from app.rbac import ROLE_LABELS
+        return ROLE_LABELS.get(self.role_name, ROLE_LABELS['USER'])
 
     @property
     def is_active(self):

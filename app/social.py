@@ -404,6 +404,7 @@ def serialize_user_mini(user: User, viewer_id=None, following_ids=None, redact_p
         'location': '' if redact_private else (user.location or ''),
         'bio': '' if redact_private else (user.bio or ''),
         'plan': (user.plan or 'TRIAL').upper(),
+        'role': ('ADMIN' if bool(user.is_admin) else 'USER'),
         'is_admin': bool(user.is_admin),
         'is_public_profile': is_pub,
         'profile_url': f'/u/{user.username}',
@@ -627,7 +628,12 @@ def _query_visible_posts(viewer, active_filter='all', active_symbol='', search_q
         q = q.filter(SocialPost.id < cursor)
 
     fetch_n = limit + 1 if active_filter != 'top' else min(80, limit * 3)
-    raw_posts = q.order_by(SocialPost.is_pinned.desc(), SocialPost.id.desc()).limit(fetch_n).all()
+    from sqlalchemy import case
+    admin_pin_rank = case(
+        ((SocialPost.is_pinned == True) & (User.is_admin == True), 1),  # noqa: E712
+        else_=0,
+    )
+    raw_posts = q.order_by(admin_pin_rank.desc(), SocialPost.id.desc()).limit(fetch_n).all()
 
     posts = [
         serialize_post(p, viewer=viewer, following_ids=following_ids, bookmarked_ids=bookmarked_ids)
@@ -1437,12 +1443,23 @@ def api_create_report():
     )
     db.session.add(report)
     db.session.commit()
+    try:
+        from app.notify import notify_admins
+        notify_admins(
+            'REPORT',
+            f'มีรายงานเนื้อหาใหม่ ({target_type} #{target_id}): {reason[:80]}',
+            target_url='/admin#reports',
+            actor_id=current_user.id,
+        )
+    except Exception:
+        pass
     return jsonify({'ok': True, 'report_id': report.id}), 201
 
 
 _NOTIF_CATEGORIES = {
     'bot': ('BOT_TRADE', 'BOT_EVENT', 'BOT_CLONE', 'APPROVAL', 'SYSTEM'),
     'social': ('REACT', 'COMMENT', 'FOLLOW', 'MENTION'),
+    'admin': ('NEW_USER', 'CONTACT_MSG', 'NEW_TESTER', 'REPORT'),
 }
 
 
@@ -1456,6 +1473,14 @@ def _serialize_notification_row(n, viewer_id):
             target_url = '/bot'
         elif n.notif_type == 'APPROVAL':
             target_url = '/dashboard'
+        elif n.notif_type == 'NEW_USER':
+            target_url = '/admin#approvals'
+        elif n.notif_type == 'CONTACT_MSG':
+            target_url = '/admin#inbox'
+        elif n.notif_type == 'NEW_TESTER':
+            target_url = '/admin#testers'
+        elif n.notif_type == 'REPORT':
+            target_url = '/admin#reports'
         elif n.post_id:
             target_url = f'/community?post={n.post_id}'
         else:
@@ -1487,6 +1512,8 @@ def api_list_notifications():
         since_id = 0
 
     q = SocialNotification.query.options(joinedload(SocialNotification.actor)).filter_by(user_id=current_user.id)
+    if category == 'admin' and not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': True, 'notifications': [], 'unread_count': 0, 'latest_id': 0})
     if category in _NOTIF_CATEGORIES:
         q = q.filter(SocialNotification.notif_type.in_(_NOTIF_CATEGORIES[category]))
     if since_id > 0:

@@ -8,21 +8,82 @@
 (function () {
     'use strict';
 
-    const POLL_INTERVAL_MS = 25000;
+    const POLL_INTERVAL_MS = 20000;
+    const BG_POLL_INTERVAL_MS = 45000;
     const LAST_SEEN_KEY = 'sb_notif_last_seen_id_v1';
     const SOUND_KEY = 'sb_notif_os_enabled_v1';
+    const MUTE_KEY = 'sb_notif_muted_v1';
+    const PROMPT_DISMISS_KEY = 'sb_notif_prompt_dismissed_v1';
     const ANDROID_CHANNEL_ID = 'stupidbot_alerts';
+    const BASE_DOC_TITLE = document.title;
 
     let currentCategory = 'all';
     let lastKnownId = 0;
     let currentUnreadCount = 0;
     let initialLoaded = false;
     let pollTimer = null;
+    let lastBgPollTs = 0;
     let swRegistration = null;
     let nativeChannelReady = false;
     let navigatingFromItem = false;
     let justSentTest = false;
     let openedWithUnread = false;
+
+    function isMuted() {
+        try { return localStorage.getItem(MUTE_KEY) === '1'; } catch (e) { return false; }
+    }
+
+    function playChime() {
+        if (isMuted()) return;
+        try {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            const ctx = new Ctx();
+            const now = ctx.currentTime;
+            [660, 880].forEach((freq, idx) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = freq;
+                gain.gain.setValueAtTime(0.0001, now + idx * 0.11);
+                gain.gain.exponentialRampToValueAtTime(0.06, now + idx * 0.11 + 0.02);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.22);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(now + idx * 0.11);
+                osc.stop(now + idx * 0.11 + 0.24);
+            });
+            setTimeout(() => { try { ctx.close(); } catch (e) {} }, 600);
+        } catch (e) {}
+    }
+
+    function syncSoundButtons() {
+        const muted = isMuted();
+        document.querySelectorAll('[data-notif-sound-btn]').forEach((btn) => {
+            btn.innerHTML = muted
+                ? '<i class="fas fa-volume-xmark"></i>'
+                : '<i class="fas fa-volume-high"></i>';
+            btn.classList.toggle('is-muted', muted);
+            btn.title = muted ? 'เปิดเสียงแจ้งเตือน' : 'ปิดเสียงแจ้งเตือน';
+        });
+    }
+
+    function toggleMute() {
+        const next = !isMuted();
+        try { localStorage.setItem(MUTE_KEY, next ? '1' : '0'); } catch (e) {}
+        syncSoundButtons();
+        if (!next) playChime();
+    }
+
+    function syncPromptBanners() {
+        const state = osPermissionState();
+        let dismissed = false;
+        try { dismissed = localStorage.getItem(PROMPT_DISMISS_KEY) === '1'; } catch (e) {}
+        document.querySelectorAll('[data-notif-prompt-banner]').forEach((el) => {
+            const shouldShow = (state === 'default') && !dismissed;
+            el.classList.toggle('d-none', !shouldShow);
+        });
+    }
 
     try {
         lastKnownId = Number(localStorage.getItem(LAST_SEEN_KEY) || 0) || 0;
@@ -55,6 +116,10 @@
 
     function notifIconMeta(type) {
         const t = String(type || 'SYSTEM').toUpperCase();
+        if (t === 'NEW_USER') return { icon: 'fa-user-plus', cls: 'is-admin', title: 'สมาชิกใหม่รออนุมัติ' };
+        if (t === 'CONTACT_MSG') return { icon: 'fa-envelope', cls: 'is-admin', title: 'ข้อความติดต่อใหม่' };
+        if (t === 'NEW_TESTER') return { icon: 'fab fa-android', cls: 'is-ok', title: 'ผู้สมัครทดสอบแอป' };
+        if (t === 'REPORT') return { icon: 'fa-flag', cls: 'is-danger', title: 'รายงานเนื้อหาใหม่' };
         if (t === 'BOT_TRADE') return { icon: 'fa-robot', cls: 'is-bot', title: 'คำสั่งเทรดบอท' };
         if (t === 'BOT_EVENT') return { icon: 'fa-bell', cls: 'is-warn', title: 'แจ้งเตือนบอท' };
         if (t === 'APPROVAL') return { icon: 'fa-circle-check', cls: 'is-ok', title: 'อนุมัติบัญชี' };
@@ -68,6 +133,7 @@
     function updateBadges(count) {
         const n = Math.max(0, Number(count || 0));
         currentUnreadCount = n;
+        document.title = n > 0 ? `(${n > 99 ? '99+' : n}) ${BASE_DOC_TITLE}` : BASE_DOC_TITLE;
         document.querySelectorAll('[data-social-notif-badge]').forEach((el) => {
             el.textContent = n > 99 ? '99+' : String(n);
             el.classList.toggle('d-none', n <= 0);
@@ -132,7 +198,7 @@
         const state = osPermissionState();
         document.querySelectorAll('[data-notif-enable-btn]').forEach((btn) => {
             if (state === 'granted') {
-                btn.innerHTML = '<i class="fas fa-check-circle me-1"></i>แถบบนเปิดอยู่';
+                btn.innerHTML = '<i class="fas fa-check-circle me-1"></i>แจ้งเตือนเบราว์เซอร์เปิดอยู่';
                 btn.classList.add('is-enabled');
             } else if (state === 'denied') {
                 btn.innerHTML = '<i class="fas fa-bell-slash me-1"></i>ถูกปิดในตั้งค่า';
@@ -140,10 +206,11 @@
             } else if (state === 'unsupported') {
                 btn.classList.add('d-none');
             } else {
-                btn.innerHTML = '<i class="fas fa-mobile-screen-button me-1"></i>เปิดแจ้งเตือนแถบบน';
+                btn.innerHTML = '<i class="fas fa-bell me-1"></i>เปิดแจ้งเตือนเบราว์เซอร์';
                 btn.classList.remove('is-enabled');
             }
         });
+        syncPromptBanners();
     }
 
     async function requestTopBarPermission() {
@@ -247,7 +314,8 @@
             } catch (e) {}
         }
 
-        // 3. Always show sleek in-app heads-up glass toast banner inside active tab
+        // 3. Always show sleek in-app heads-up toast banner & gentle optional chime
+        playChime();
         showInAppToast(meta, body, url, n.id);
     }
 
@@ -468,7 +536,12 @@
     }
 
     async function pollUnread() {
-        if (document.hidden) return;
+        // Keep polling even in background tabs (throttled to 45s) so Desktop Browser Notifications fire!
+        if (document.hidden) {
+            const now = Date.now();
+            if (now - lastBgPollTs < BG_POLL_INTERVAL_MS) return;
+            lastBgPollTs = now;
+        }
         try {
             const qs = initialLoaded && lastKnownId > 0 ? `?since_id=${lastKnownId}` : '';
             const resp = await fetch('/api/notifications/unread' + qs, {
@@ -502,6 +575,22 @@
         ensureServiceWorker();
         if (isNativeAndroid()) ensureNativeChannel();
         syncEnableButtons();
+        syncSoundButtons();
+
+        document.querySelectorAll('[data-notif-sound-btn]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleMute();
+            });
+        });
+
+        document.querySelectorAll('[data-notif-prompt-dismiss]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                try { localStorage.setItem(PROMPT_DISMISS_KEY, '1'); } catch (e) {}
+                syncPromptBanners();
+            });
+        });
 
         // Sync initial badge count rendered by server Jinja
         const firstBadge = document.querySelector('[data-social-notif-badge]:not(.d-none)');
@@ -587,6 +676,8 @@
         poll: pollUnread,
         enable: requestTopBarPermission,
         test: sendTestNotification,
-        show: showTopBarNotification
+        show: showTopBarNotification,
+        markRead: markOneRead,
+        toggleMute: toggleMute
     };
 })();

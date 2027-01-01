@@ -23,9 +23,9 @@
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <h4 class="fw-bold mb-0 text-truncate" style="letter-spacing:-0.02em;">{{ s_display }}</h4>
                         <span class="ios-pill fw-semibold" style="font-size:0.68rem;background:rgba(31,95,168,0.10);color:var(--ios-blue);">สมาชิกฟรี</span>
-                        {% if current_user.is_admin %}
-                        <span class="ios-pill fw-semibold" style="font-size:0.68rem;background:rgba(15,23,42,0.06);color:var(--ios-text-secondary);"><i class="fas fa-shield-halved me-1"></i>Admin</span>
-                        {% endif %}
+                        <span class="ios-pill fw-semibold {{ 'role-badge-admin' if current_user.is_admin else 'role-badge-user' }}" style="font-size:0.68rem;">
+                            <i class="fas {{ 'fa-shield-halved' if current_user.is_admin else 'fa-user' }} me-1"></i>{{ 'ผู้ดูแลระบบ (ADMIN)' if current_user.is_admin else 'ผู้ใช้ทั่วไป (USER)' }}
+                        </span>
                     </div>
                     <div class="small text-secondary text-truncate">
                         @{{ current_user.username }}{% if current_user.email %} • {{ current_user.email }}{% endif %}

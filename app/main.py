@@ -154,9 +154,13 @@ def inject_social_globals():
             admin_pending_count = _ADMIN_PENDING_CACHE['count']
     except Exception:
         admin_pending_count = 0
+    from app.rbac import ROLE_LABELS, get_user_role
+    u_role = get_user_role(current_user) if current_user.is_authenticated else 'USER'
     return {
         'social_unread_count': unread,
         'user_credit_balance': 0,
+        'user_role': u_role,
+        'user_role_label': ROLE_LABELS.get(u_role, ROLE_LABELS['USER']),
         'asset_ver': _ASSET_VER,
         'is_ios_app': ('BitkubBotIOS' in ua),
         'admin_pending_count': admin_pending_count,
@@ -756,6 +760,15 @@ def download_tester_signup():
     )
     saved = AndroidTesterSignup.query.filter_by(email=email).first() or row
     if created:
+        try:
+            from app.notify import notify_admins
+            notify_admins(
+                'NEW_TESTER',
+                f'มีผู้สมัครทดสอบแอป Android ใหม่: {saved.email}',
+                target_url='/admin#testers',
+            )
+        except Exception:
+            pass
         try:
             from app.mailer import is_gmail_configured, send_android_tester_status_email
             if is_gmail_configured():
@@ -2198,6 +2211,16 @@ def contact():
         )
         db.session.add(msg)
         db.session.commit()
+        try:
+            from app.notify import notify_admins
+            notify_admins(
+                'CONTACT_MSG',
+                f'ข้อความติดต่อใหม่จาก {name}: {subject[:80]}',
+                target_url='/admin#inbox',
+                actor_id=current_user.id if current_user.is_authenticated else None,
+            )
+        except Exception:
+            pass
         flash('ส่งข้อความถึงทีมงานเรียบร้อยแล้ว ขอบคุณที่ติดต่อเรา', 'success')
         return redirect(url_for('main.contact'))
 
