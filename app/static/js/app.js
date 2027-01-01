@@ -25,7 +25,7 @@
         // Update theme-color meta tag for iOS status bar
         const metaTheme = document.querySelector('meta[name="theme-color"]');
         if (metaTheme) {
-            metaTheme.setAttribute('content', theme === 'dark' ? '#0A1220' : '#F3F7FC');
+            metaTheme.setAttribute('content', theme === 'dark' ? '#080E18' : '#F2F5FA');
         }
 
         // Update all theme toggle buttons (desktop + mobile)
@@ -62,17 +62,17 @@
         return {
             isDark,
             font: CHART_FONT,
-            text: isDark ? '#E8F0FA' : '#10243F',
-            muted: isDark ? '#9BB0C8' : '#4A6280',
-            grid: isDark ? 'rgba(107, 168, 224, 0.14)' : 'rgba(31, 95, 168, 0.10)',
-            tooltipBg: isDark ? 'rgba(14, 23, 40, 0.96)' : 'rgba(255, 255, 255, 0.97)',
-            tooltipBorder: isDark ? 'rgba(107, 168, 224, 0.24)' : 'rgba(31, 95, 168, 0.16)',
-            surface: isDark ? '#121C2E' : '#FFFFFF',
-            blue: isDark ? '#6BA8E0' : '#1F5FA8',
-            navy: isDark ? '#8BBBE8' : '#163A66',
-            green: isDark ? '#7DAB90' : '#2F6B4F',
-            red: isDark ? '#F87171' : '#B91C1C',
-            orange: isDark ? '#F59E0B' : '#B45309',
+            text: isDark ? '#F0F4FA' : '#0F172A',
+            muted: isDark ? '#98A7BC' : '#526277',
+            grid: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.07)',
+            tooltipBg: isDark ? 'rgba(15, 24, 41, 0.96)' : 'rgba(255, 255, 255, 0.98)',
+            tooltipBorder: isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.10)',
+            surface: isDark ? '#111A2B' : '#FFFFFF',
+            blue: isDark ? '#5AA9FF' : '#0A6CF5',
+            navy: isDark ? '#7BBBFF' : '#0F2544',
+            green: isDark ? '#34D399' : '#0D9468',
+            red: isDark ? '#FB7185' : '#E11D48',
+            orange: isDark ? '#FBBF24' : '#D97706',
             colors: [
                 '#2563EB', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899',
                 '#06B6D4', '#F97316', '#14B8A6', '#6366F1', '#64748B'
@@ -100,7 +100,7 @@
             borderWidth: 1,
             padding: 12,
             boxPadding: 6,
-            cornerRadius: 12,
+            cornerRadius: 16,
             displayColors: true,
             usePointStyle: true,
             caretSize: 6,

@@ -10,7 +10,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="{{ app_name|default('Stupid Bot') }}">
-    <meta name="theme-color" content="#F3F7FC">
+    <meta name="theme-color" content="#F2F5FA">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
     <title>{% block title %}{{ app_brand|default('Stupid Bot | บอทโง่') }} — ระบบบอทเทรดคริปโตบน Bitkub{% endblock %}</title>
@@ -83,7 +83,7 @@
                 : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
             document.documentElement.setAttribute('data-bs-theme', theme);
             var meta = document.querySelector('meta[name="theme-color"]');
-            if (meta) meta.setAttribute('content', theme === 'dark' ? '#0A1220' : '#F3F7FC');
+            if (meta) meta.setAttribute('content', theme === 'dark' ? '#080E18' : '#F2F5FA');
             var savedLang = localStorage.getItem('bitkub_lang');
             document.documentElement.setAttribute('lang', savedLang === 'en' ? 'en' : 'th');
         })();
