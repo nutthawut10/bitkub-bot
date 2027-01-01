@@ -278,6 +278,63 @@ def test_gmail_config():
     return _admin_redirect('gmail')
 
 
+def _render_sample_email(kind: str) -> tuple:
+    from app.mailer import (
+        build_android_tester_email,
+        build_approval_status_email,
+        build_password_reset_email,
+        build_verification_email,
+    )
+    k = str(kind or 'approved').strip().lower()
+    if k == 'verify':
+        return build_verification_email('คิว (ตัวอย่าง)', '482913', 'https://saving.nutthawut.dev/verify-email/sample-token')
+    if k == 'rejected':
+        return build_approval_status_email('คิว (ตัวอย่าง)', 'demo_user', False, note='กรุณาใช้อีเมลที่ติดต่อได้จริงแล้วสมัครใหม่อีกครั้ง')
+    if k == 'tester_new':
+        return build_android_tester_email('demo@gmail.com', 'NEW', display_name='คิว (ตัวอย่าง)')
+    if k == 'tester_invited':
+        return build_android_tester_email('demo@gmail.com', 'INVITED', display_name='คิว (ตัวอย่าง)', admin_note='เพิ่มสิทธิ์เข้า Closed Testing - Alpha เรียบร้อยครับ')
+    if k == 'tester_joined':
+        return build_android_tester_email('demo@gmail.com', 'JOINED', display_name='คิว (ตัวอย่าง)')
+    if k == 'reset':
+        return build_password_reset_email('คิว (ตัวอย่าง)', 'demo_user', 'https://saving.nutthawut.dev/reset-password/sample-token')
+    return build_approval_status_email('คิว (ตัวอย่าง)', 'demo_user', True)
+
+
+@bp.route('/gmail-preview/<kind>')
+@admin_required
+def preview_gmail_template(kind):
+    from flask import Response
+    _, html_body, _ = _render_sample_email(kind)
+    return Response(html_body, mimetype='text/html; charset=utf-8')
+
+
+@bp.route('/gmail-send-preview', methods=['POST'])
+@admin_required
+def send_gmail_preview_pack():
+    from app.mailer import is_gmail_configured, send_gmail_html
+    if not is_gmail_configured():
+        flash('กรุณาเปิดใช้งาน Gmail SMTP ก่อนส่งตัวอย่างอีเมล', 'warning')
+        return _admin_redirect('gmail')
+    to_email = (request.form.get('preview_email') or get_platform_setting('smtp_email', '') or getattr(current_user, 'email', '') or '').strip().lower()
+    if not to_email or '@' not in to_email:
+        flash('กรุณาระบุอีเมลปลายทางสำหรับรับตัวอย่าง', 'warning')
+        return _admin_redirect('gmail')
+    ok_cnt = 0
+    for kind in ('approved', 'tester_invited'):
+        subj, html_body, text_body = _render_sample_email(kind)
+        res = send_gmail_html(to_email, f'[ตัวอย่าง] {subj}', html_body, text_body=text_body)
+        if res.get('ok'):
+            ok_cnt += 1
+    if ok_cnt == 2:
+        flash(f'ส่งอีเมลตัวอย่างทั้ง 2 แบบ (อนุมัติสมาชิก + แจ้งสิทธิ์ Android) ไปยัง {to_email} แล้ว', 'success')
+    elif ok_cnt > 0:
+        flash(f'ส่งตัวอย่างสำเร็จบางส่วน ({ok_cnt}/2) ไปยัง {to_email}', 'warning')
+    else:
+        flash('ส่งอีเมลตัวอย่างไม่สำเร็จ กรุณาตรวจสอบการตั้งค่า Gmail SMTP', 'danger')
+    return _admin_redirect('gmail')
+
+
 @bp.route('/reports/<int:report_id>/resolve', methods=['POST'])
 @admin_required
 def resolve_report(report_id):
@@ -317,25 +374,15 @@ def _pause_user_bots(user_id):
 def _notify_approval(user, approved):
     email = (getattr(user, 'email', '') or '').strip()
     if not email:
-        return
+        return False
     try:
-        from app.mailer import is_gmail_configured, send_gmail_html
+        from app.mailer import is_gmail_configured, send_approval_status_email
         if not is_gmail_configured():
-            return
-        safe_user = html.escape(str(user.username or ''))
-        if approved:
-            subject = 'Stupid Bot — บัญชีของคุณได้รับอนุมัติแล้ว'
-            body = f'<p>บัญชี <strong>{safe_user}</strong> ได้รับอนุมัติแล้ว เข้าสู่ระบบเพื่อเริ่มใช้งานได้ทันที</p>'
-            text = f'บัญชี {user.username} ได้รับอนุมัติแล้ว'
-        else:
-            note = (user.approval_note or '').strip()
-            safe_note = html.escape(note)
-            subject = 'Stupid Bot — บัญชียังไม่ได้รับอนุมัติ'
-            body = f'<p>บัญชี <strong>{safe_user}</strong> ยังไม่ได้รับอนุมัติ</p>' + (f'<p>{safe_note}</p>' if safe_note else '')
-            text = f'บัญชี {user.username} ยังไม่ได้รับอนุมัติ'
-        send_gmail_html(email, subject, body, text_body=text)
+            return False
+        res = send_approval_status_email(user, approved, note=(getattr(user, 'approval_note', '') or '').strip())
+        return bool(res.get('ok'))
     except Exception:
-        pass
+        return False
 
 
 def _approve_user(user, admin_id):
@@ -633,14 +680,47 @@ def _apply_tester_status(row, status, admin_note=None):
 @admin_required
 def update_tester_status(tester_id):
     row = AndroidTesterSignup.query.get_or_404(tester_id)
+    prev_status = (row.status or 'NEW').upper()
     status = request.form.get('status')
     admin_note = request.form.get('admin_note')
+    send_mail = str(request.form.get('send_email', '1')).strip().lower() not in ('0', 'false', 'off', 'no')
     if not _apply_tester_status(row, status, admin_note=admin_note if admin_note is not None else row.admin_note):
         flash('สถานะผู้ทดสอบไม่ถูกต้อง', 'danger')
         return _tester_redirect()
     db.session.commit()
-    log_audit_event(current_user.id, 'ANDROID_TESTER_STATUS', f'id={row.id} email={row.email} status={row.status}', request.remote_addr or '')
-    flash(f'อัปเดต {row.email} เป็น {row.status} แล้ว', 'success')
+    mailed = False
+    if send_mail and (row.status != prev_status or row.status in ('ADDED', 'INVITED', 'JOINED', 'REJECTED')):
+        try:
+            from app.mailer import is_gmail_configured, send_android_tester_status_email
+            if is_gmail_configured():
+                mailed = bool(send_android_tester_status_email(row).get('ok'))
+        except Exception:
+            mailed = False
+    log_audit_event(
+        current_user.id,
+        'ANDROID_TESTER_STATUS',
+        f'id={row.id} email={row.email} status={row.status} mailed={int(mailed)}',
+        request.remote_addr or '',
+    )
+    suffix = ' และส่งอีเมลแจ้งสถานะไปยัง Gmail แล้ว' if mailed else ''
+    flash(f'อัปเดต {row.email} เป็น {row.status}{suffix}', 'success')
+    return _tester_redirect()
+
+
+@bp.route('/testers/<int:tester_id>/notify', methods=['POST'])
+@admin_required
+def notify_tester_email(tester_id):
+    row = AndroidTesterSignup.query.get_or_404(tester_id)
+    from app.mailer import is_gmail_configured, send_android_tester_status_email
+    if not is_gmail_configured():
+        flash('กรุณาเปิดใช้งาน Gmail SMTP ก่อนส่งอีเมลแจ้งสิทธิ์', 'warning')
+        return _tester_redirect()
+    res = send_android_tester_status_email(row)
+    if res.get('ok'):
+        log_audit_event(current_user.id, 'ANDROID_TESTER_NOTIFY', f'id={row.id} email={row.email} status={row.status}', request.remote_addr or '')
+        flash(f'ส่งอีเมลแจ้งสถานะ ({row.status}) ไปยัง {row.email} เรียบร้อยแล้ว', 'success')
+    else:
+        flash(f"ส่งอีเมลไม่สำเร็จ: {res.get('error', 'SMTP error')}", 'danger')
     return _tester_redirect()
 
 
@@ -661,8 +741,19 @@ def bulk_update_testers():
     for row in rows:
         _apply_tester_status(row, status)
     db.session.commit()
-    log_audit_event(current_user.id, 'ANDROID_TESTER_BULK', f'status={status} count={len(rows)}', request.remote_addr or '')
-    flash(f'อัปเดตผู้ทดสอบ {len(rows)} รายการเป็น {status} แล้ว', 'success')
+    mailed_cnt = 0
+    if status in ('ADDED', 'INVITED', 'JOINED', 'REJECTED'):
+        try:
+            from app.mailer import is_gmail_configured, send_android_tester_status_email
+            if is_gmail_configured():
+                for row in rows[:20]:
+                    if send_android_tester_status_email(row).get('ok'):
+                        mailed_cnt += 1
+        except Exception:
+            pass
+    log_audit_event(current_user.id, 'ANDROID_TESTER_BULK', f'status={status} count={len(rows)} mailed={mailed_cnt}', request.remote_addr or '')
+    suffix = f' (ส่งอีเมลแจ้งแล้ว {mailed_cnt} คน)' if mailed_cnt else ''
+    flash(f'อัปเดตผู้ทดสอบ {len(rows)} รายการเป็น {status} แล้ว{suffix}', 'success')
     return _tester_redirect()
 
 

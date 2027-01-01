@@ -746,6 +746,13 @@ def download_tester_signup():
         ip,
     )
     saved = AndroidTesterSignup.query.filter_by(email=email).first() or row
+    if created:
+        try:
+            from app.mailer import is_gmail_configured, send_android_tester_status_email
+            if is_gmail_configured():
+                send_android_tester_status_email(saved)
+        except Exception:
+            pass
     return render_template(
         'download.html',
         **_download_page_context(

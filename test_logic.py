@@ -3998,6 +3998,53 @@ class TestV4UiPerfTourAndCsvExport(unittest.TestCase):
         with self.app.app_context():
             self.assertEqual(db.session.get(User, self.u2_id).email, 'fixed@gmail.com')
 
+    def test_branded_approval_and_android_tester_emails_plus_preview(self):
+        from unittest.mock import patch
+        from app.mailer import build_android_tester_email, build_approval_status_email
+        from app.models import AndroidTesterSignup
+
+        subj_ok, html_ok, _ = build_approval_status_email('<script>x</script>', 'alice', True)
+        self.assertIn('อนุมัติ', subj_ok)
+        self.assertIn('&lt;script&gt;x&lt;/script&gt;', html_ok)
+        self.assertNotIn('<script>x</script>', html_ok)
+        self.assertIn('https://saving.nutthawut.dev/login', html_ok)
+
+        subj_inv, html_inv, _ = build_android_tester_email('qa@gmail.com', 'INVITED', display_name='Que', admin_note='<b>ok</b>')
+        self.assertIn('Google Play', subj_inv)
+        self.assertIn('https://play.google.com/apps/testing/com.quehome.bitkubbot', html_inv)
+        self.assertIn('&lt;b&gt;ok&lt;/b&gt;', html_inv)
+
+        with self.app.app_context():
+            db.session.get(User, self.u1_id).is_admin = True
+            t = AndroidTesterSignup(email='tester.mail@gmail.com', display_name='Tester', status='NEW', is_google_email=True)
+            db.session.add(t)
+            db.session.commit()
+            tid = t.id
+
+        admin = self._client(self.u1_id)
+        admin.post('/admin/gmail-config', data={
+            'csrf_token': 'v4-csrf',
+            'smtp_email': 'owner@gmail.com',
+            'smtp_app_password': 'abcd efgh ijkl mnop',
+            'smtp_from_name': 'Stupid Bot',
+            'smtp_enabled': '1',
+        })
+
+        for kind in ('verify', 'approved', 'rejected', 'tester_new', 'tester_invited', 'tester_joined', 'reset'):
+            r = admin.get(f'/admin/gmail-preview/{kind}')
+            self.assertEqual(r.status_code, 200)
+            self.assertIn('STUPID BOT', r.get_data(as_text=True))
+
+        sent = []
+        with patch('app.mailer.send_gmail_html', side_effect=lambda to, s, h, text_body='': sent.append((to, s)) or {'ok': True}):
+            r_up = admin.post(f'/admin/testers/{tid}/status', data={'csrf_token': 'v4-csrf', 'status': 'INVITED', 'send_email': '1'})
+            self.assertEqual(r_up.status_code, 302)
+            r_notify = admin.post(f'/admin/testers/{tid}/notify', data={'csrf_token': 'v4-csrf'})
+            self.assertEqual(r_notify.status_code, 302)
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0][0], 'tester.mail@gmail.com')
+        self.assertIn('Google Play', sent[0][1])
+
 
 if __name__ == '__main__':
     unittest.main()

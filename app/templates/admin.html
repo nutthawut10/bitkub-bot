@@ -676,9 +676,51 @@
                         <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener" class="ios-btn-primary ios-btn-sm px-3 text-decoration-none">สร้าง App Password</a>
                     </div>
                 </div>
+
+                <div class="p-3 rounded-3 border" style="background:var(--ios-glass-bg-subtle);border-color:var(--ios-separator) !important;">
+                    <div class="fw-semibold small mb-2"><i class="fas fa-eye text-primary me-1"></i>ดูแบบอีเมลทั้งหมด (Preview)</div>
+                    <div class="d-flex flex-wrap gap-1 mb-3">
+                        <button type="button" class="ios-pill" onclick="openEmailPreview('verify', 'ยืนยันอีเมล (OTP 6 หลัก)')">ยืนยัน OTP</button>
+                        <button type="button" class="ios-pill" onclick="openEmailPreview('approved', 'อนุมัติสมาชิกแล้ว')">อนุมัติบัญชี</button>
+                        <button type="button" class="ios-pill" onclick="openEmailPreview('rejected', 'ยังไม่อนุมัติบัญชี')">ไม่อนุมัติ</button>
+                        <button type="button" class="ios-pill" onclick="openEmailPreview('tester_new', 'ได้รับ Gmail ทดสอบแอปแล้ว')">รอสิทธิ์ Android</button>
+                        <button type="button" class="ios-pill" onclick="openEmailPreview('tester_invited', 'เพิ่มสิทธิ์ Google Play แล้ว')">เชิญโหลด Android</button>
+                        <button type="button" class="ios-pill" onclick="openEmailPreview('reset', 'รีเซ็ตรหัสผ่าน')">รีเซ็ตรหัสผ่าน</button>
+                    </div>
+                    <form method="POST" action="{{ url_for('admin.send_gmail_preview_pack') }}" class="m-0">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="ios-btn-secondary ios-btn-sm w-100 py-2 fw-semibold">
+                            <i class="fas fa-paper-plane text-primary me-1"></i>ส่งตัวอย่างเข้า Gmail ของฉัน (2 แบบ)
+                        </button>
+                    </form>
+                </div>
             </div>
         </div>
     </section>
+
+    <!-- Email Template Live Preview Modal -->
+    <div class="modal fade" id="emailPreviewModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content ios-card border-0 p-2" style="border-radius: 20px;">
+                <div class="modal-header border-0 pb-2">
+                    <div>
+                        <h6 class="modal-title fw-bold mb-0" id="emailPreviewTitle">ตัวอย่างอีเมล</h6>
+                        <small class="text-secondary">แสดงผลเหมือนที่ผู้ใช้เห็นใน Gmail มือถือและคอม</small>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="ios-segmented" style="width:auto;">
+                            <button type="button" class="ios-segmented-btn active px-2 py-1" style="font-size:0.72rem;" onclick="setEmailPreviewWidth('100%', this)">Desktop</button>
+                            <button type="button" class="ios-segmented-btn px-2 py-1" style="font-size:0.72rem;" onclick="setEmailPreviewWidth('375px', this)">Android</button>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                </div>
+                <div class="modal-body p-2 d-flex justify-content-center" style="background: rgba(120,120,128,0.08); border-radius: 14px;">
+                    <iframe id="emailPreviewFrame" sandbox="" title="Email Preview" style="width:100%;height:520px;border:0;border-radius:12px;background:#F1F5F9;transition:width 0.22s ease;"></iframe>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <section id="adminTab_line" class="ios-card p-3 p-md-4 mb-4 d-none">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
@@ -836,16 +878,28 @@
                             <input type="text" name="admin_note" class="form-control ios-input" maxlength="240" value="{{ t.admin_note or '' }}" placeholder="บันทึกแอดมิน เช่น ใส่ใน Play Console แล้ว">
                         </div>
                     </div>
-                    <div class="d-flex flex-wrap gap-2">
-                        <button type="submit" class="ios-btn-primary ios-btn-sm px-3">บันทึกสถานะ</button>
-                        <button type="button" class="ios-btn-secondary ios-btn-sm px-3" onclick="copySingleTesterEmail(this)">คัดลอกอีเมล</button>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <label class="small text-secondary d-inline-flex align-items-center gap-1 mb-0" style="cursor:pointer;">
+                            <input type="checkbox" class="form-check-input mt-0" name="send_email" value="1" checked>
+                            ส่งอีเมลแจ้งสถานะเข้า Gmail อัตโนมัติ
+                        </label>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="submit" class="ios-btn-primary ios-btn-sm px-3">บันทึกสถานะ</button>
+                            <button type="button" class="ios-btn-secondary ios-btn-sm px-3" onclick="copySingleTesterEmail(this)">คัดลอกอีเมล</button>
+                        </div>
                     </div>
                 </form>
-                <form method="POST" action="{{ url_for('admin.delete_tester', tester_id=t.id) }}" class="mt-2" data-email="{{ t.email }}"
-                      onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; var em = f.dataset.email || ''; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ลบรายชื่อผู้ทดสอบ', 'ต้องการลบรายชื่อผู้ทดสอบ ' + em + ' หรือไม่?', function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true, confirmText: 'ลบรายชื่อ' }); } else if (window.confirm('ลบรายชื่อนี้หรือไม่')) { f.dataset.confirmed = '1'; f.submit(); } return false;">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="btn btn-outline-danger btn-sm">ลบรายชื่อ</button>
-                </form>
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    <form method="POST" action="{{ url_for('admin.notify_tester_email', tester_id=t.id) }}" class="m-0">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-outline-primary btn-sm"><i class="fas fa-envelope me-1"></i>ส่งเมลแจ้งสถานะอีกครั้ง</button>
+                    </form>
+                    <form method="POST" action="{{ url_for('admin.delete_tester', tester_id=t.id) }}" class="m-0" data-email="{{ t.email }}"
+                          onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; var em = f.dataset.email || ''; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ลบรายชื่อผู้ทดสอบ', 'ต้องการลบรายชื่อผู้ทดสอบ ' + em + ' หรือไม่?', function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true, confirmText: 'ลบรายชื่อ' }); } else if (window.confirm('ลบรายชื่อนี้หรือไม่')) { f.dataset.confirmed = '1'; f.submit(); } return false;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-outline-danger btn-sm">ลบรายชื่อ</button>
+                    </form>
+                </div>
             </article>
             {% else %}
             <div class="text-center py-4 text-secondary">ยังไม่มีคนกรอก Gmail เพื่อทดลองแอป</div>
@@ -1012,6 +1066,25 @@
     const ADMIN_CSRF = "{{ csrf_token() }}";
     function adminToast(msg, type) {
         if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast(msg, type || 'info');
+    }
+    function openEmailPreview(kind, label) {
+        const frame = document.getElementById('emailPreviewFrame');
+        const title = document.getElementById('emailPreviewTitle');
+        if (title) title.textContent = 'ตัวอย่างอีเมล: ' + (label || kind);
+        if (frame) {
+            frame.style.width = '100%';
+            frame.src = '/admin/gmail-preview/' + encodeURIComponent(kind);
+        }
+        const modalEl = document.getElementById('emailPreviewModal');
+        if (modalEl && window.bootstrap) window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+    function setEmailPreviewWidth(w, btn) {
+        const frame = document.getElementById('emailPreviewFrame');
+        if (frame) frame.style.width = w;
+        if (btn && btn.parentElement) {
+            btn.parentElement.querySelectorAll('.ios-segmented-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+        }
     }
     function switchAdminTab(tab, btn) {
         document.querySelectorAll('#adminTabs .ios-segmented-btn').forEach(b => b.classList.remove('active'));
