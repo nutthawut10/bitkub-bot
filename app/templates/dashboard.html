@@ -237,9 +237,11 @@
                         </span>
                     </div>
                     <div class="d-flex justify-content-between align-items-baseline mb-2">
-                        <div class="fw-bold tabular-nums {{ 'pnl-positive text-success' if p_thb > 0 else ('pnl-negative text-danger' if p_thb < 0 else 'pnl-neutral text-secondary') }}">
-                            {{ '+' if p_thb > 0 else '' }}฿{{ "{:,.2f}".format(p_thb) }}
-                            <span class="small fw-semibold">({{ '+' if p_pct > 0 else '' }}{{ "{:,.1f}".format(p_pct) }}%)</span>
+                        {% set p_thb_clean = 0.0 if (p_thb|abs < 0.005) else p_thb %}
+                        {% set p_pct_clean = 0.0 if (p_pct|abs < 0.05) else p_pct %}
+                        <div class="fw-bold tabular-nums {{ 'pnl-positive text-success' if p_thb_clean > 0 else ('pnl-negative text-danger' if p_thb_clean < 0 else 'pnl-neutral text-secondary') }}">
+                            {{ '+' if p_thb_clean > 0 else ('-' if p_thb_clean < 0 else '') }}฿{{ "{:,.2f}".format(p_thb_clean|abs) }}
+                            <span class="small fw-semibold">({{ '+' if p_pct_clean > 0 else '' }}{{ "{:,.1f}".format(p_pct_clean) }}%)</span>
                         </div>
                         <div class="text-secondary tabular-nums" style="font-size: 0.72rem;">
                             Win {{ "{:,.0f}".format(wr) }}% • {{ tc }} เทรด
@@ -813,13 +815,14 @@
             const legendEl = document.getElementById('allocationLegend');
             let pinnedIdx = -1;
 
+            const fmtTHB2 = (v) => '฿' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             const updateCenter = (idx) => {
                 if (centerCallout) {
                     if (idx >= 0 && idx < ALLOC_LABELS.length) {
                         const val = Number(ALLOC_DATA[idx] || 0);
                         const pct = ((val / sumData) * 100).toFixed(1);
                         const dotColor = palette[idx % palette.length];
-                        centerCallout.innerHTML = `<div class="donut-sub"><span class="alloc-legend-dot" style="background:${dotColor};"></span><span>${ALLOC_LABELS[idx]}</span></div><div class="donut-val tabular-nums">${fmtTHB(val)}</div><div class="donut-pct text-primary tabular-nums">${pct}%</div>`;
+                        centerCallout.innerHTML = `<div class="donut-sub"><span class="alloc-legend-dot" style="background:${dotColor};"></span><span>${ALLOC_LABELS[idx]}</span></div><div class="donut-val tabular-nums">${fmtTHB2(val)}</div><div class="donut-pct text-primary tabular-nums">${pct}%</div>`;
                     } else {
                         centerCallout.innerHTML = `<div class="donut-sub">${totalLabel}</div><div class="donut-val tabular-nums">${fmtTHB(TOTAL_BALANCE)}</div>`;
                     }
@@ -924,7 +927,7 @@
                     responsive: true,
                     maintainAspectRatio: false,
                     interaction: { mode: 'index', intersect: false },
-                    layout: { padding: { top: 14, right: 12, left: 4, bottom: 0 } },
+                    layout: { padding: { top: 14, right: 12, left: 4, bottom: 8 } },
                     plugins: {
                         legend: { display: false },
                         datalabels: { display: false },
@@ -939,7 +942,7 @@
                     },
                     scales: {
                         x: { grid: { display: false }, border: { display: false }, ticks: { color: mutedColor, maxTicksLimit: window.innerWidth < 460 ? 4 : 7, maxRotation: 0, autoSkipPadding: 14, font: { size: 10.5, family: CHART_FONT } } },
-                        y: { grid: { color: gridColor }, border: { display: false, dash: [4, 4] }, ticks: { color: mutedColor, maxTicksLimit: 5, font: { size: 10.5, family: CHART_FONT }, callback: (v) => fmtCompactTHB(v) } }
+                        y: { grace: '12%', grid: { color: gridColor }, border: { display: false, dash: [4, 4] }, ticks: { color: mutedColor, maxTicksLimit: 5, font: { size: 10.5, family: CHART_FONT }, callback: (v) => fmtCompactTHB(v) } }
                     }
                 }
             });

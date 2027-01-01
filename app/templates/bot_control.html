@@ -704,9 +704,11 @@
                         {% set p_thb = bp.get('pnl_thb', 0.0) %}
                         {% set p_pct = bp.get('pnl_pct', 0.0) %}
                         <div class="bot-manage-pnl">
-                            <span class="fw-bold tabular-nums {{ 'pnl-positive text-success' if p_thb > 0 else ('pnl-negative text-danger' if p_thb < 0 else 'text-secondary') }}">
-                                {{ '+' if p_thb > 0 else '' }}฿{{ "{:,.2f}".format(p_thb) }}
-                                <span class="fw-semibold">({{ '+' if p_pct > 0 else '' }}{{ "{:,.1f}".format(p_pct) }}%)</span>
+                            {% set p_thb_clean = 0.0 if (p_thb|abs < 0.005) else p_thb %}
+                            {% set p_pct_clean = 0.0 if (p_pct|abs < 0.05) else p_pct %}
+                            <span class="fw-bold tabular-nums {{ 'pnl-positive text-success' if p_thb_clean > 0 else ('pnl-negative text-danger' if p_thb_clean < 0 else 'text-secondary') }}">
+                                {{ '+' if p_thb_clean > 0 else ('-' if p_thb_clean < 0 else '') }}฿{{ "{:,.2f}".format(p_thb_clean|abs) }}
+                                <span class="fw-semibold">({{ '+' if p_pct_clean > 0 else '' }}{{ "{:,.1f}".format(p_pct_clean) }}%)</span>
                             </span>
                             <span class="text-secondary tabular-nums">
                                 ชนะ {{ "{:,.0f}".format(bp.get('win_rate', 0)) }}% · {{ bp.get('trades_count', 0) }} เทรด
@@ -1184,7 +1186,7 @@
     window.SYMBOL_PRICES = {{ symbol_prices | tojson }};
     const AVAILABLE_SYMBOLS = {{ available_symbols | tojson }};
     const RECOMMENDED_PRESETS = {{ recommended_presets | tojson }};
-    const BASKET_COLORS = ['#1F5FA8', '#34C759', '#FF9500', '#AF52DE', '#FF2D55', '#5AC8FA', '#FFCC00', '#5856D6'];
+    const BASKET_COLORS = ['#2563EB', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#F97316', '#14B8A6'];
 
     const STRATEGY_DEFAULTS = {
         DCA: { risk: 'LOW', horizon: 'LONG' },
@@ -1797,6 +1799,44 @@
             const kit = window.IOSUI && window.IOSUI.chart;
             const pal = (window.IOSUI && window.IOSUI.getChartPalette) ? window.IOSUI.getChartPalette() : null;
             const colors = BASKET_COLORS;
+            const centerEl = document.querySelector('[data-fund-center="' + fundId + '"]');
+            const legendEl = document.querySelector('[data-fund-legend="' + fundId + '"]');
+            const defaultLabel = centerEl ? (centerEl.getAttribute('data-total-label') || 'มูลค่า') : 'มูลค่า';
+            const defaultVal = centerEl ? (centerEl.getAttribute('data-total-val') || ('฿' + Math.round(sum).toLocaleString('en-US'))) : '';
+            let pinnedIdx = -1;
+
+            const updateFundCenter = function (idx) {
+                if (centerEl) {
+                    if (idx >= 0 && idx < legs.length) {
+                        const leg = legs[idx];
+                        const c = colors[idx % colors.length];
+                        const pct = sum > 0 ? ((Number(leg.value_thb || 0) / sum) * 100).toFixed(1) : '0.0';
+                        centerEl.innerHTML = '<span><i class="fund-center-dot" style="background:' + c + ';"></i>' + (leg.base || '') + '</span>' +
+                            '<strong class="tabular-nums">฿' + Number(leg.value_thb || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }) + '</strong>' +
+                            '<em class="tabular-nums">' + pct + '%</em>';
+                    } else {
+                        centerEl.innerHTML = '<span>' + defaultLabel + '</span><strong class="tabular-nums">' + defaultVal + '</strong>';
+                    }
+                }
+                if (legendEl) {
+                    legendEl.querySelectorAll('.fund-donut-row').forEach(function (row, i) {
+                        row.classList.toggle('is-active', idx >= 0 && i === idx);
+                        row.classList.toggle('is-dimmed', idx >= 0 && i !== idx);
+                    });
+                }
+            };
+
+            const onFundActive = function (idx, mode) {
+                if (mode === 'click') {
+                    pinnedIdx = (idx === pinnedIdx) ? -1 : idx;
+                    updateFundCenter(pinnedIdx);
+                    canvas._fundChart.setActiveElements(pinnedIdx >= 0 ? [{ datasetIndex: 0, index: pinnedIdx }] : []);
+                    canvas._fundChart.update('none');
+                    return;
+                }
+                updateFundCenter(idx >= 0 ? idx : pinnedIdx);
+            };
+
             canvas._fundChart = new Chart(canvas, {
                 type: 'doughnut',
                 data: {
@@ -1807,28 +1847,48 @@
                         borderColor: (pal && pal.surface) ? pal.surface : '#FFFFFF',
                         borderWidth: 2,
                         borderRadius: 4,
-                        spacing: 1,
-                        hoverOffset: 6
+                        spacing: 1.5,
+                        hoverOffset: 5
                     }]
                 },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
-                    cutout: '68%',
+                    cutout: '72%',
                     plugins: {
                         legend: { display: false },
-                        tooltip: kit && pal ? kit.tooltip(pal, {
-                            label: function (ctx) {
-                                const val = Number(ctx.parsed) || 0;
-                                const pct = sum > 0 ? ((val / sum) * 100).toFixed(1) : '0.0';
-                                return ctx.label + ': ฿' + val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' (' + pct + '%)';
-                            }
-                        }) : {},
+                        tooltip: { enabled: false },
                         datalabels: { display: false }
+                    },
+                    onHover: function (evt, elements) {
+                        if (evt && evt.native && evt.native.target) {
+                            evt.native.target.style.cursor = (elements && elements.length) ? 'pointer' : 'default';
+                        }
+                        onFundActive((elements && elements.length) ? elements[0].index : -1, 'hover');
+                    },
+                    onClick: function (_evt, elements) {
+                        onFundActive((elements && elements.length) ? elements[0].index : -1, 'click');
                     }
                 },
                 plugins: kit ? kit.plugins() : []
             });
+
+            if (legendEl) {
+                legendEl.querySelectorAll('.fund-donut-row').forEach(function (row) {
+                    const idx = Number(row.getAttribute('data-leg-idx'));
+                    row.onmouseenter = function () {
+                        updateFundCenter(idx);
+                        canvas._fundChart.setActiveElements([{ datasetIndex: 0, index: idx }]);
+                        canvas._fundChart.update('none');
+                    };
+                    row.onmouseleave = function () {
+                        updateFundCenter(pinnedIdx);
+                        canvas._fundChart.setActiveElements(pinnedIdx >= 0 ? [{ datasetIndex: 0, index: pinnedIdx }] : []);
+                        canvas._fundChart.update('none');
+                    };
+                    row.onclick = function () { onFundActive(idx, 'click'); };
+                });
+            }
         });
     }
 

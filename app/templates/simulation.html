@@ -695,12 +695,13 @@ function renderPortfolioCharts() {
     const legendEl = document.getElementById('simAllocLegend');
     let simPinnedIdx = -1;
 
+    const fmtSimTHB2 = (v) => '฿' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const updateSimCenter = (idx) => {
         if (!centerEl) return;
         if (idx >= 0 && idx < aLabels.length) {
             const pct = ((aData[idx] / totalSimVal) * 100).toFixed(1);
             const dot = `<span class="alloc-legend-dot" style="background:${palette[idx % palette.length]};"></span>`;
-            centerEl.innerHTML = `<div class="donut-sub">${dot}<span>${esc(aLabels[idx])}</span></div><div class="donut-val tabular-nums">${fmtTHB(aData[idx])}</div><div class="donut-pct text-primary tabular-nums">${pct}%</div>`;
+            centerEl.innerHTML = `<div class="donut-sub">${dot}<span>${esc(aLabels[idx])}</span></div><div class="donut-val tabular-nums">${fmtSimTHB2(aData[idx])}</div><div class="donut-pct text-primary tabular-nums">${pct}%</div>`;
         } else {
             centerEl.innerHTML = `<div class="donut-sub">รวมทั้งหมด</div><div class="donut-val tabular-nums">${fmtTHB(totalSimVal)}</div>`;
         }
@@ -744,7 +745,7 @@ function renderPortfolioCharts() {
             },
             options: (kit && pal && kit.donutOptions)
                 ? kit.donutOptions(pal, totalSimVal, onSimSliceChange)
-                : { responsive: true, maintainAspectRatio: false, cutout: '72%', plugins: { legend: { display: false }, datalabels: { display: false } } }
+                : { responsive: true, maintainAspectRatio: false, cutout: '72%', plugins: { legend: { display: false }, datalabels: { display: false }, tooltip: { enabled: false } } }
         });
     }
     if (legendEl) {

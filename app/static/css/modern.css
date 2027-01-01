@@ -4796,18 +4796,23 @@ body, button, input, select, textarea {
     .social-filter-bar { overflow-x: auto; flex-wrap: nowrap; }
 }
 
-/* Fund allocation donut + wallet vault layout */
+/* Fund allocation donut + balanced progress-bar leg list */
 .fund-donut-wrap {
     display: grid;
-    grid-template-columns: 132px minmax(0, 1fr);
-    gap: 0.75rem;
+    grid-template-columns: 140px minmax(0, 1fr);
+    gap: 1rem;
     align-items: center;
-    margin-bottom: 0.35rem;
+    margin-bottom: 0.45rem;
+    padding: 0.65rem;
+    border-radius: 14px;
+    background: var(--ios-glass-bg-subtle);
+    border: 1px solid var(--ios-separator);
 }
 .fund-donut-chart {
     position: relative;
-    width: 132px;
-    height: 132px;
+    width: 140px;
+    height: 140px;
+    margin: 0 auto;
 }
 .fund-donut-center {
     position: absolute;
@@ -4818,35 +4823,142 @@ body, button, input, select, textarea {
     justify-content: center;
     pointer-events: none;
     text-align: center;
-    line-height: 1.15;
+    line-height: 1.18;
+    padding: 0 18px;
 }
 .fund-donut-center span {
     font-size: 0.62rem;
+    font-weight: 600;
     color: var(--ios-text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+.fund-center-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: inline-block;
 }
 .fund-donut-center strong {
-    font-size: 0.78rem;
+    font-size: 0.88rem;
+    font-weight: 700;
     color: var(--ios-text);
+    white-space: nowrap;
+}
+.fund-donut-center em {
+    font-style: normal;
+    font-size: 0.66rem;
+    font-weight: 700;
+    color: var(--ios-blue);
 }
 .fund-donut-legend {
     display: flex;
     flex-direction: column;
-    gap: 0.38rem;
+    gap: 0.28rem;
     min-width: 0;
 }
 .fund-donut-row {
+    appearance: none;
+    width: 100%;
+    border: 1px solid transparent;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    border-radius: 10px;
+    padding: 0.36rem 0.5rem;
     display: grid;
-    grid-template-columns: 8px minmax(0, 1fr);
-    gap: 0.45rem;
-    align-items: start;
-    font-size: 0.72rem;
+    grid-template-columns: 9px minmax(0, 1fr);
+    gap: 0.52rem;
+    align-items: center;
+    font-size: 0.74rem;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
 }
+.fund-donut-row:hover,
+.fund-donut-row.is-active {
+    background: rgba(var(--bs-primary-rgb), 0.08);
+    border-color: rgba(var(--bs-primary-rgb), 0.28);
+}
+.fund-donut-row.is-dimmed { opacity: 0.46; }
 .fund-donut-swatch {
-    width: 8px;
-    height: 8px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
-    margin-top: 0.28rem;
+    flex-shrink: 0;
 }
+.fund-leg-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+.fund-leg-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.fund-leg-name {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.4rem;
+    min-width: 0;
+}
+.fund-leg-name em {
+    font-style: normal;
+    font-size: 0.7rem;
+    color: var(--ios-text-secondary);
+}
+.fund-leg-pct {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.22rem;
+    white-space: nowrap;
+}
+.fund-leg-pct em {
+    font-style: normal;
+    font-size: 0.67rem;
+}
+.fund-leg-bar-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.45rem;
+}
+.fund-bar-track {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(120, 120, 128, 0.16);
+    overflow: visible;
+}
+.fund-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.35s ease;
+}
+.fund-target-tick {
+    position: absolute;
+    top: -2px;
+    width: 2px;
+    height: 10px;
+    border-radius: 2px;
+    background: var(--ios-text);
+    opacity: 0.55;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+.fund-drift-pill {
+    font-size: 0.64rem;
+    font-weight: 700;
+    min-width: 38px;
+    text-align: right;
+    white-space: nowrap;
+}
+.fund-drift-pill.is-pos { color: var(--ios-green); }
+.fund-drift-pill.is-neg { color: var(--ios-red); }
+.fund-drift-pill.is-flat { color: var(--ios-text-secondary); }
 .wallet-hero-total {
     font-size: clamp(1.7rem, 4vw, 2.35rem);
     line-height: 1.15;
@@ -4919,10 +5031,11 @@ body, button, input, select, textarea {
     border: 1px solid var(--ios-separator);
 }
 
-@media (max-width: 420px) {
+@media (max-width: 520px) {
     .fund-donut-wrap {
         grid-template-columns: 1fr;
         justify-items: center;
+        gap: 0.75rem;
     }
     .fund-donut-legend { width: 100%; }
 }

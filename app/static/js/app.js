@@ -243,22 +243,18 @@
     }
 
     function donutOptions(pal, sumData, onActiveChange, labelFmt) {
+        void labelFmt;
         return {
             responsive: true,
             maintainAspectRatio: false,
             cutout: '72%',
-            layout: { padding: 10 },
-            animation: { duration: 420, easing: 'easeOutQuart' },
+            layout: { padding: 8 },
+            animation: { duration: 400, easing: 'easeOutQuart' },
             plugins: {
                 legend: { display: false },
                 datalabels: { display: false },
-                tooltip: chartTooltip(pal, {
-                    label: labelFmt || function (ctx) {
-                        const val = Number(ctx.parsed || 0);
-                        const pct = sumData > 0 ? ((val / sumData) * 100).toFixed(1) : '0.0';
-                        return ' ' + ctx.label + ': ' + formatTHB(val) + ' (' + pct + '%)';
-                    }
-                })
+                // Disable floating tooltip so it NEVER overlaps the interactive center callout.
+                tooltip: { enabled: false }
             },
             onHover: function (evt, elements) {
                 if (evt && evt.native && evt.native.target) {

@@ -17,30 +17,40 @@
                 </span>
             </div>
             {% if fund and fund.legs %}
-            <div class="fund-donut-wrap">
+            <div class="fund-donut-wrap" data-fund-wrap="{{ s.id }}">
                 <div class="fund-donut-chart">
                     <canvas id="fundDonut{{ s.id }}" class="js-fund-donut" data-fund-id="{{ s.id }}" aria-label="สัดส่วนกองทุนปัจจุบัน"></canvas>
-                    <div class="fund-donut-center">
+                    <div class="fund-donut-center" data-fund-center="{{ s.id }}" data-total-label="มูลค่า" data-total-val="฿{{ "{:,.0f}".format(fund.total_thb) }}">
                         <span>มูลค่า</span>
                         <strong class="tabular-nums">฿{{ "{:,.0f}".format(fund.total_thb) }}</strong>
                     </div>
                 </div>
-                <div class="fund-donut-legend">
-                    {% set b_colors = ['#1F5FA8', '#2F6B4F', '#B45309', '#3D5A80', '#0F766E', '#1D4ED8'] %}
+                <div class="fund-donut-legend" data-fund-legend="{{ s.id }}">
+                    {% set b_colors = ['#2563EB', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#F97316', '#14B8A6'] %}
                     {% for leg in fund.legs %}
-                    <div class="fund-donut-row">
-                        <span class="fund-donut-swatch" style="background:{{ b_colors[loop.index0 % b_colors|length] }};"></span>
-                        <div class="min-w-0">
-                            <div class="d-flex justify-content-between gap-2">
-                                <strong>{{ leg.base }}</strong>
-                                <span class="tabular-nums">{{ "{:,.1f}".format(leg.current_pct) }}%</span>
+                    {% set leg_color = b_colors[loop.index0 % b_colors|length] %}
+                    {% set drift = (leg.current_pct or 0) - (leg.target_pct or 0) %}
+                    <button type="button" class="fund-donut-row" data-fund-id="{{ s.id }}" data-leg-idx="{{ loop.index0 }}">
+                        <span class="fund-donut-swatch" style="background:{{ leg_color }};"></span>
+                        <div class="fund-leg-body">
+                            <div class="fund-leg-top">
+                                <span class="fund-leg-name"><strong>{{ leg.base }}</strong> <em class="tabular-nums">฿{{ "{:,.2f}".format(leg.value_thb) }}</em></span>
+                                <span class="fund-leg-pct tabular-nums">
+                                    <strong>{{ "{:,.1f}".format(leg.current_pct) }}%</strong>
+                                    <em class="text-secondary">/ {{ "{:g}".format(leg.target_pct) }}%</em>
+                                </span>
                             </div>
-                            <div class="d-flex justify-content-between gap-2 text-secondary">
-                                <span class="tabular-nums">฿{{ "{:,.2f}".format(leg.value_thb) }}</span>
-                                <span class="tabular-nums">เป้า {{ "{:g}".format(leg.target_pct) }}%</span>
+                            <div class="fund-leg-bar-row">
+                                <div class="fund-bar-track">
+                                    <div class="fund-bar-fill" style="width: {{ [((leg.current_pct or 0) * 1.0), 100]|min }}%; background: {{ leg_color }};"></div>
+                                    <span class="fund-target-tick" style="left: {{ [((leg.target_pct or 0) * 1.0), 100]|min }}%;" title="เป้า {{ "{:g}".format(leg.target_pct) }}%"></span>
+                                </div>
+                                <span class="fund-drift-pill tabular-nums {{ 'is-pos' if drift > 0.3 else ('is-neg' if drift < -0.3 else 'is-flat') }}">
+                                    {{ '+' if drift > 0.05 else '' }}{{ "{:,.1f}".format(0.0 if drift|abs < 0.05 else drift) }}%
+                                </span>
                             </div>
                         </div>
-                    </div>
+                    </button>
                     {% endfor %}
                 </div>
             </div>
