@@ -4324,7 +4324,7 @@ class TestSecurityHardeningV5(unittest.TestCase):
 
         with open(os.path.join(root, 'app/static/sw.js'), 'r', encoding='utf-8') as f:
             sw_js = f.read()
-        self.assertIn('stupidbot-static-v4', sw_js)
+        self.assertIn('stupidbot-static-v5', sw_js)
         self.assertIn('notif_read', sw_js)
         self.assertIn('admin-tabs-modern', css)
         self.assertIn('border-radius: 18px !important;', css)
@@ -4333,6 +4333,104 @@ class TestSecurityHardeningV5(unittest.TestCase):
             n_js = f.read()
         self.assertIn('/api/social/notifications/${idNum}/read', n_js)
         self.assertIn('hidden.bs.dropdown', n_js)
+
+
+class TestTradeHistoryPagination(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            u1 = User(username='pg_u1', email='pgu1@example.com', is_active_account=True, email_verified=True, approval_status='APPROVED')
+            u1.set_password('StrongPass123!')
+            u2 = User(username='pg_u2', email='pgu2@example.com', is_active_account=True, email_verified=True, approval_status='APPROVED')
+            u2.set_password('StrongPass123!')
+            db.session.add_all([u1, u2])
+            db.session.commit()
+            self.u1_id = u1.id
+            self.u2_id = u2.id
+            base_dt = datetime(2027, 1, 1, 1, 0, 0)
+            rows = []
+            for i in range(25):
+                rows.append(TradeHistory(
+                    user_id=u1.id,
+                    symbol='BTC_THB' if i % 2 == 0 else 'ETH_THB',
+                    side='BUY' if i % 3 != 0 else 'SELL',
+                    price=100000.0 + i,
+                    amount=0.01,
+                    cost=1000.0 + i,
+                    strategy_label='REBALANCE' if i < 22 else 'Manual-Web',
+                    is_paper=(i % 2 == 0),
+                    timestamp=base_dt + timedelta(minutes=i),
+                ))
+            rows.append(TradeHistory(
+                user_id=u2.id, symbol='SOL_THB', side='BUY', price=5000.0, amount=1.0, cost=5000.0,
+                strategy_label='OTHER_USER_SECRET', is_paper=False, timestamp=base_dt + timedelta(hours=5),
+            ))
+            db.session.add_all(rows)
+            db.session.commit()
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _client(self, user_id):
+        c = self.app.test_client()
+        with c.session_transaction() as sess:
+            sess['_user_id'] = str(user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'pg-csrf'
+        return c
+
+    def test_bot_and_trades_history_pagination_filters_and_isolation(self):
+        # Guest blocked
+        self.assertEqual(self.app.test_client().get('/api/bot/history').status_code, 401)
+        self.assertEqual(self.app.test_client().get('/api/trades/history').status_code, 401)
+
+        c = self._client(self.u1_id)
+        # Bot history excludes Manual-Web -> 22 rows, 3 pages at 10/page
+        r1 = c.get('/api/bot/history?page=1&per_page=10')
+        self.assertEqual(r1.status_code, 200)
+        d1 = r1.get_json()
+        self.assertEqual(d1['total'], 22)
+        self.assertEqual(d1['total_pages'], 3)
+        self.assertEqual(len(d1['items']), 10)
+        self.assertEqual((d1['start_idx'], d1['end_idx']), (1, 10))
+        self.assertNotIn('OTHER_USER_SECRET', str(d1))
+
+        # Out-of-range page clamps safely to last page (page 3 -> 2 items)
+        r3 = c.get('/api/bot/history?page=99&per_page=10')
+        d3 = r3.get_json()
+        self.assertEqual(d3['page'], 3)
+        self.assertEqual(len(d3['items']), 2)
+        self.assertEqual((d3['start_idx'], d3['end_idx']), (21, 22))
+
+        # All trades includes Manual-Web -> 25 rows
+        rt = c.get('/api/trades/history?page=1&per_page=10')
+        self.assertEqual(rt.get_json()['total'], 25)
+
+        # Filters & SQL wildcard safety
+        rf = c.get('/api/bot/history?mode=paper&side=BUY&q=BTC')
+        self.assertEqual(rf.status_code, 200)
+        for item in rf.get_json()['items']:
+            self.assertTrue(item['is_paper'])
+            self.assertEqual(item['side'], 'BUY')
+            self.assertIn('BTC', item['symbol'])
+        rw = c.get('/api/bot/history?q=%25%25%5F')
+        self.assertEqual(rw.get_json()['total'], 0)
+
+        # SSR pages render paginated metadata & controls
+        from unittest.mock import patch
+        with patch('app.main.get_client') as m_gc:
+            m_gc.return_value.get_tickers.return_value = {}
+            m_gc.return_value.get_balances.return_value = {}
+            bot_html = c.get('/bot').get_data(as_text=True)
+            dash_html = c.get('/dashboard').get_data(as_text=True)
+        self.assertIn('botHistPagination', bot_html)
+        self.assertIn('22 รายการ', bot_html)
+        self.assertIn('dashHistPagination', dash_html)
+        self.assertIn('dashHistTotalCount', dash_html)
 
 
 if __name__ == '__main__':

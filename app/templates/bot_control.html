@@ -782,71 +782,107 @@
         {% endif %}
     </section>
 
-    <!-- 5. Bot Execution History -->
-    <section class="ios-card p-3 p-md-4 mb-4">
+    <!-- 5. Bot Execution History (Server-Side Paginated & Filterable) -->
+    <section class="ios-card p-3 p-md-4 mb-4" id="botHistorySection">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
             <div>
                 <h6 class="fw-bold mb-0"><i class="fas fa-history text-primary me-2"></i><span data-i18n="bot.history_title">ประวัติการทำงานของบอท</span></h6>
-                <small class="text-secondary">คำสั่งซื้อ-ขายจริงและโหมดจำลองล่าสุด</small>
+                <small class="text-secondary">คำสั่งซื้อ-ขายจริงและโหมดจำลอง (แบ่งหน้าอัตโนมัติ รองรับข้อมูลจำนวนมาก)</small>
             </div>
-            <span class="ios-pill bg-body-secondary text-secondary small">{{ bot_logs|length }} รายการ</span>
+            <div class="d-flex align-items-center gap-2">
+                <a href="{{ url_for('main.export_trades_csv') }}" class="ios-btn-secondary ios-btn-sm px-3 text-decoration-none d-inline-flex align-items-center gap-1" style="min-height:32px;font-size:0.74rem;" title="ส่งออก CSV">
+                    <i class="fas fa-file-arrow-down"></i><span>CSV</span>
+                </a>
+                <span class="ios-pill bg-body-secondary text-secondary small tabular-nums" id="botHistTotalPill">{{ "{:,}".format(bot_logs_meta.total if bot_logs_meta is defined else bot_logs|length) }} รายการ</span>
+            </div>
         </div>
-        <div class="bot-history-cards d-md-none">
-            {% for log in bot_logs %}
-            <div class="bot-history-card">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <div class="min-w-0">
-                        <div class="fw-bold">{{ log.symbol.replace('_THB', '/THB') }}</div>
-                        <div class="text-secondary" style="font-size:0.72rem;">{{ log.timestamp|bkk_time('%m-%d %H:%M') }} · {{ log.strategy_label or 'Bot' }}</div>
+
+        <div class="ios26-hist-toolbar mb-3">
+            <div class="ios26-filter-group">
+                <div class="ios26-filter-pills" id="botHistModePills">
+                    <button type="button" class="ios26-filter-pill active" data-mode="all" onclick="setBotHistMode('all', this)">ทั้งหมด</button>
+                    <button type="button" class="ios26-filter-pill" data-mode="live" onclick="setBotHistMode('live', this)">จริง</button>
+                    <button type="button" class="ios26-filter-pill" data-mode="paper" onclick="setBotHistMode('paper', this)">จำลอง</button>
+                </div>
+                <div class="ios26-filter-pills" id="botHistSidePills">
+                    <button type="button" class="ios26-filter-pill active" data-side="all" onclick="setBotHistSide('all', this)">ทุกฝั่ง</button>
+                    <button type="button" class="ios26-filter-pill" data-side="BUY" onclick="setBotHistSide('BUY', this)">ซื้อ</button>
+                    <button type="button" class="ios26-filter-pill" data-side="SELL" onclick="setBotHistSide('SELL', this)">ขาย</button>
+                </div>
+            </div>
+            <div class="ios26-search-row">
+                <div class="ios26-search-wrap flex-grow-1">
+                    <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+                    <input type="search" id="botHistSearch" class="ios26-search-input" placeholder="ค้นหาเหรียญหรือกลยุทธ์..." maxlength="60" oninput="onBotHistSearchInput()">
+                </div>
+                <select id="botHistPerPage" class="ios26-page-select" aria-label="จำนวนรายการต่อหน้า" onchange="setBotHistPerPage(this.value)">
+                    <option value="10" selected>10 / หน้า</option>
+                    <option value="20">20 / หน้า</option>
+                    <option value="50">50 / หน้า</option>
+                </select>
+            </div>
+        </div>
+
+        <div id="botHistoryBody" class="ios26-hist-body">
+            <div class="bot-history-cards d-md-none" id="botHistCards">
+                {% for log in bot_logs %}
+                <div class="bot-history-card">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div class="min-w-0">
+                            <div class="fw-bold">{{ log.symbol.replace('_THB', '/THB') }}</div>
+                            <div class="text-secondary text-truncate" style="font-size:0.72rem;">{{ log.timestamp|bkk_time('%m-%d %H:%M') }} · {{ log.strategy_label or 'Bot' }}</div>
+                        </div>
+                        <span class="ios-pill {{ 'ios-badge-low' if log.side == 'BUY' else 'ios-badge-high' }}">{{ 'ซื้อ' if log.side == 'BUY' else 'ขาย' }}</span>
                     </div>
-                    <span class="ios-pill {{ 'ios-badge-low' if log.side == 'BUY' else 'ios-badge-high' }}">{{ 'ซื้อ' if log.side == 'BUY' else 'ขาย' }}</span>
+                    <div class="d-flex justify-content-between align-items-center mt-2 tabular-nums small">
+                        <span class="text-secondary">฿{{ "{:,.2f}".format(log.price or 0) }}</span>
+                        <strong>฿{{ "{:,.2f}".format(log.cost or 0) }}</strong>
+                    </div>
                 </div>
-                <div class="d-flex justify-content-between align-items-center mt-2 tabular-nums small">
-                    <span class="text-secondary">฿{{ "{:,.2f}".format(log.price or 0) }}</span>
-                    <strong>฿{{ "{:,.2f}".format(log.cost or 0) }}</strong>
-                </div>
+                {% else %}
+                <div class="text-center py-4 text-secondary small">ยังไม่มีประวัติการทำงานของบอท</div>
+                {% endfor %}
             </div>
-            {% else %}
-            <div class="text-center py-4 text-secondary small">ยังไม่มีประวัติการทำงานของบอท</div>
-            {% endfor %}
+            <div class="table-responsive bot-history-scroll d-none d-md-block">
+                <table class="table table-hover align-middle mb-0 ios-table table-sticky">
+                    <thead>
+                        <tr>
+                            <th scope="col">เวลา</th>
+                            <th scope="col">กลยุทธ์</th>
+                            <th scope="col">คู่เหรียญ</th>
+                            <th scope="col">ฝั่ง</th>
+                            <th scope="col" class="text-end">ราคา</th>
+                            <th scope="col" class="text-end d-none d-md-table-cell">จำนวน</th>
+                            <th scope="col" class="text-end">มูลค่า (THB)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="botHistTableBody">
+                        {% for log in bot_logs %}
+                        <tr>
+                            <td class="text-secondary small tabular-nums text-nowrap">{{ log.timestamp|bkk_time('%m-%d %H:%M') }}</td>
+                            <td class="text-nowrap">
+                                {% set lbl = log.strategy_label or 'Bot' %}
+                                <span class="ios-pill bg-body-secondary text-secondary text-nowrap" style="font-size: 0.7rem;">{{ lbl }}</span>
+                            </td>
+                            <td class="fw-bold text-nowrap">{{ log.symbol.replace('_THB', '') }}</td>
+                            <td class="text-nowrap">
+                                <span class="ios-pill {{ 'ios-badge-low' if log.side == 'BUY' else 'ios-badge-high' }} text-nowrap" style="font-size: 0.7rem;">{{ log.side }}</span>
+                            </td>
+                            <td class="text-end tabular-nums text-nowrap">฿{{ "{:,.2f}".format(log.price or 0) }}</td>
+                            <td class="text-end tabular-nums text-nowrap d-none d-md-table-cell">{{ "{:,.6f}".format(log.amount or 0) }}</td>
+                            <td class="text-end fw-bold tabular-nums text-nowrap">฿{{ "{:,.2f}".format(log.cost or 0) }}</td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="7" class="text-center py-4 text-secondary">ยังไม่มีประวัติการทำงานของบอท</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         </div>
-        <div class="table-responsive bot-history-scroll d-none d-md-block" style="max-height: 400px; overflow-y: auto;">
-            <table class="table table-hover align-middle mb-0 ios-table table-sticky">
-                <thead>
-                    <tr>
-                        <th scope="col">เวลา</th>
-                        <th scope="col">กลยุทธ์</th>
-                        <th scope="col">คู่เหรียญ</th>
-                        <th scope="col">ฝั่ง</th>
-                        <th scope="col" class="text-end">ราคา</th>
-                        <th scope="col" class="text-end d-none d-md-table-cell">จำนวน</th>
-                        <th scope="col" class="text-end">มูลค่า (THB)</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for log in bot_logs %}
-                    <tr>
-                        <td class="text-secondary small tabular-nums text-nowrap">{{ log.timestamp|bkk_time('%m-%d %H:%M') }}</td>
-                        <td class="text-nowrap">
-                            {% set lbl = log.strategy_label or 'Bot' %}
-                            <span class="ios-pill bg-body-secondary text-secondary text-nowrap" style="font-size: 0.7rem;">{{ lbl }}</span>
-                        </td>
-                        <td class="fw-bold text-nowrap">{{ log.symbol.replace('_THB', '') }}</td>
-                        <td class="text-nowrap">
-                            <span class="ios-pill {{ 'ios-badge-low' if log.side == 'BUY' else 'ios-badge-high' }} text-nowrap" style="font-size: 0.7rem;">{{ log.side }}</span>
-                        </td>
-                        <td class="text-end tabular-nums text-nowrap">฿{{ "{:,.2f}".format(log.price or 0) }}</td>
-                        <td class="text-end tabular-nums text-nowrap d-none d-md-table-cell">{{ "{:,.6f}".format(log.amount or 0) }}</td>
-                        <td class="text-end fw-bold tabular-nums text-nowrap">฿{{ "{:,.2f}".format(log.cost or 0) }}</td>
-                    </tr>
-                    {% else %}
-                    <tr>
-                        <td colspan="7" class="text-center py-4 text-secondary">ยังไม่มีประวัติการทำงานของบอท</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
+
+        <div class="ios26-pagination mt-3" id="botHistPagination" aria-label="ตัวแบ่งหน้าประวัติการทำงานของบอท"></div>
     </section>
     </div>
 </div>
@@ -1978,10 +2014,167 @@
         }
     });
 
+    const botHistState = {{ (bot_logs_meta if bot_logs_meta is defined else {'total': bot_logs|length, 'page': 1, 'per_page': 10, 'total_pages': 1, 'start_idx': 1 if bot_logs else 0, 'end_idx': bot_logs|length, 'mode': 'all', 'side': 'all', 'q': ''})|tojson }};
+    let botHistSearchTimer = null;
+
+    function buildPageList(page, totalPages) {
+        if (totalPages <= 5) {
+            return Array.from({ length: totalPages }, (_, i) => i + 1);
+        }
+        const pages = [1];
+        const left = Math.max(2, page - 1);
+        const right = Math.min(totalPages - 1, page + 1);
+        if (left > 2) pages.push('…');
+        for (let p = left; p <= right; p++) pages.push(p);
+        if (right < totalPages - 1) pages.push('…');
+        pages.push(totalPages);
+        return pages;
+    }
+
+    function renderBotHistPagination() {
+        const el = document.getElementById('botHistPagination');
+        const pill = document.getElementById('botHistTotalPill');
+        if (pill) pill.textContent = Number(botHistState.total || 0).toLocaleString('en-US') + ' รายการ';
+        if (!el) return;
+        const total = Number(botHistState.total || 0);
+        const page = Number(botHistState.page || 1);
+        const totalPages = Math.max(1, Number(botHistState.total_pages || 1));
+        if (total <= 0) {
+            el.innerHTML = '';
+            return;
+        }
+        const summary = `<div class="ios26-page-summary tabular-nums">แสดง ${Number(botHistState.start_idx || 0).toLocaleString('en-US')}–${Number(botHistState.end_idx || 0).toLocaleString('en-US')} จาก ${total.toLocaleString('en-US')} รายการ</div>`;
+        if (totalPages <= 1) {
+            el.innerHTML = summary;
+            return;
+        }
+        const btns = buildPageList(page, totalPages).map((p) => {
+            if (p === '…') return '<span class="ios26-page-ellipsis">…</span>';
+            return `<button type="button" class="ios26-page-btn${p === page ? ' active' : ''}" onclick="loadBotHistory(${p})" aria-label="หน้า ${p}">${p}</button>`;
+        }).join('');
+        el.innerHTML = summary +
+            `<div class="ios26-page-controls">
+                <button type="button" class="ios26-page-btn" ${page <= 1 ? 'disabled' : ''} onclick="loadBotHistory(${page - 1})" aria-label="หน้าก่อนหน้า"><i class="fas fa-chevron-left"></i></button>
+                ${btns}
+                <button type="button" class="ios26-page-btn" ${page >= totalPages ? 'disabled' : ''} onclick="loadBotHistory(${page + 1})" aria-label="หน้าถัดไป"><i class="fas fa-chevron-right"></i></button>
+            </div>`;
+    }
+
+    function fmtBotMoney(n, decimals) {
+        return '฿' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    }
+
+    function renderBotHistoryRows(items) {
+        const cardsEl = document.getElementById('botHistCards');
+        const tbodyEl = document.getElementById('botHistTableBody');
+        if (!items || !items.length) {
+            if (cardsEl) cardsEl.innerHTML = '<div class="text-center py-4 text-secondary small">ไม่พบรายการที่ตรงเงื่อนไข</div>';
+            if (tbodyEl) tbodyEl.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-secondary">ไม่พบรายการที่ตรงเงื่อนไข</td></tr>';
+            return;
+        }
+        if (cardsEl) {
+            cardsEl.innerHTML = items.map((log) => {
+                const isBuy = log.side === 'BUY';
+                return `<div class="bot-history-card">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div class="min-w-0">
+                            <div class="fw-bold">${escBotHtml(log.pair_slash || log.symbol)}</div>
+                            <div class="text-secondary text-truncate" style="font-size:0.72rem;">${escBotHtml(log.ts_short)} · ${escBotHtml(log.strategy_label || 'Bot')}</div>
+                        </div>
+                        <span class="ios-pill ${isBuy ? 'ios-badge-low' : 'ios-badge-high'}">${isBuy ? 'ซื้อ' : 'ขาย'}</span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mt-2 tabular-nums small">
+                        <span class="text-secondary">${fmtBotMoney(log.price, 2)}</span>
+                        <strong>${fmtBotMoney(log.cost, 2)}</strong>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+        if (tbodyEl) {
+            tbodyEl.innerHTML = items.map((log) => {
+                const isBuy = log.side === 'BUY';
+                return `<tr>
+                    <td class="text-secondary small tabular-nums text-nowrap">${escBotHtml(log.ts_short)}</td>
+                    <td class="text-nowrap"><span class="ios-pill bg-body-secondary text-secondary text-nowrap" style="font-size:0.7rem;">${escBotHtml(log.strategy_label || 'Bot')}</span></td>
+                    <td class="fw-bold text-nowrap">${escBotHtml(log.coin || log.symbol)}</td>
+                    <td class="text-nowrap"><span class="ios-pill ${isBuy ? 'ios-badge-low' : 'ios-badge-high'} text-nowrap" style="font-size:0.7rem;">${escBotHtml(log.side)}</span></td>
+                    <td class="text-end tabular-nums text-nowrap">${fmtBotMoney(log.price, 2)}</td>
+                    <td class="text-end tabular-nums text-nowrap d-none d-md-table-cell">${Number(log.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 6, maximumFractionDigits: 6 })}</td>
+                    <td class="text-end fw-bold tabular-nums text-nowrap">${fmtBotMoney(log.cost, 2)}</td>
+                </tr>`;
+            }).join('');
+        }
+    }
+
+    async function loadBotHistory(page, shouldScroll) {
+        const body = document.getElementById('botHistoryBody');
+        const nextPage = Math.max(1, Number(page || 1));
+        const qs = new URLSearchParams({
+            page: String(nextPage),
+            per_page: String(botHistState.per_page || 10),
+            mode: botHistState.mode || 'all',
+            side: botHistState.side || 'all',
+            q: botHistState.q || '',
+        });
+        if (body) body.classList.add('is-loading');
+        try {
+            const resp = await fetch('/api/bot/history?' + qs.toString(), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+            const data = await resp.json();
+            if (!resp.ok || !data || !data.ok) return;
+            Object.assign(botHistState, {
+                total: data.total,
+                page: data.page,
+                per_page: data.per_page,
+                total_pages: data.total_pages,
+                start_idx: data.start_idx,
+                end_idx: data.end_idx,
+                mode: data.mode,
+                side: data.side,
+                q: data.q,
+            });
+            renderBotHistoryRows(data.items || []);
+            renderBotHistPagination();
+            if (shouldScroll !== false) {
+                const sec = document.getElementById('botHistorySection');
+                if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        } catch (e) {}
+        finally {
+            if (body) body.classList.remove('is-loading');
+        }
+    }
+
+    function setBotHistMode(mode, btn) {
+        botHistState.mode = mode;
+        document.querySelectorAll('#botHistModePills .ios26-filter-pill').forEach((b) => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        loadBotHistory(1, false);
+    }
+
+    function setBotHistSide(side, btn) {
+        botHistState.side = side;
+        document.querySelectorAll('#botHistSidePills .ios26-filter-pill').forEach((b) => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        loadBotHistory(1, false);
+    }
+
+    function setBotHistPerPage(val) {
+        botHistState.per_page = Number(val || 10);
+        loadBotHistory(1, false);
+    }
+
+    function onBotHistSearchInput() {
+        const el = document.getElementById('botHistSearch');
+        botHistState.q = el ? el.value.trim() : '';
+        clearTimeout(botHistSearchTimer);
+        botHistSearchTimer = setTimeout(() => loadBotHistory(1, false), 260);
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         toggleStratFields();
         syncBilingualTexts();
         renderFundDonuts();
+        renderBotHistPagination();
         const hashTab = (location.hash || '').replace('#', '');
         if (hashTab === 'create' || hashTab === 'ai' || hashTab === 'mybots') {
             switchBotTab(hashTab);

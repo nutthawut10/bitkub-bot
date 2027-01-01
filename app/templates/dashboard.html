@@ -512,7 +512,7 @@
                 </a>
                 <div class="ios-segmented" style="max-width: 300px; width: auto; flex: 1 1 210px;" id="historySegmented">
                     <button type="button" class="ios-segmented-btn active text-nowrap" onclick="switchHistoryTab('trades', this)">
-                        <span data-i18n="dash.tab_trades">ซื้อ-ขาย</span> ({{ history|length }})
+                        <span data-i18n="dash.tab_trades">ซื้อ-ขาย</span> (<span id="dashHistTotalCount">{{ history_meta.total if history_meta is defined else history|length }}</span>)
                     </button>
                     <button type="button" class="ios-segmented-btn text-nowrap" onclick="switchHistoryTab('transfers', this)">
                         <span data-i18n="dash.tab_txns">ฝาก/ถอน</span> ({{ transactions|length }})
@@ -522,56 +522,59 @@
         </div>
 
         <div id="historyPanelTrades">
-            <div class="dash-history-cards d-md-none" style="max-height: 360px; overflow-y: auto;">
-                {% for t in history %}
-                <div class="dash-history-card">
-                    <div class="d-flex justify-content-between align-items-start gap-2">
-                        <div class="min-w-0">
-                            <div class="fw-bold">{{ t.symbol.replace('_THB', '/THB') }}</div>
-                            <div class="text-secondary" style="font-size:0.72rem;">{{ t.timestamp|bkk_time('%d %b %H:%M') }}{% if t.strategy_label %} · {{ t.strategy_label }}{% endif %}</div>
+            <div id="dashHistBody" class="ios26-hist-body">
+                <div class="dash-history-cards d-md-none" id="dashHistCards">
+                    {% for t in history %}
+                    <div class="dash-history-card">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div class="min-w-0">
+                                <div class="fw-bold">{{ t.symbol.replace('_THB', '/THB') }}</div>
+                                <div class="text-secondary text-truncate" style="font-size:0.72rem;">{{ t.timestamp|bkk_time('%d %b %H:%M') }}{% if t.strategy_label %} · {{ t.strategy_label }}{% endif %}</div>
+                            </div>
+                            <span class="ios-pill {{ 'ios-badge-low' if t.side == 'BUY' else 'ios-badge-high' }}">{{ 'ซื้อ' if t.side == 'BUY' else 'ขาย' }}</span>
                         </div>
-                        <span class="ios-pill {{ 'ios-badge-low' if t.side == 'BUY' else 'ios-badge-high' }}">{{ 'ซื้อ' if t.side == 'BUY' else 'ขาย' }}</span>
+                        <div class="d-flex justify-content-between align-items-center mt-2 tabular-nums small">
+                            <span class="text-secondary">฿{{ "{:,.2f}".format(t.price or 0) }}</span>
+                            <strong>฿{{ "{:,.2f}".format(t.cost or 0) }}</strong>
+                        </div>
                     </div>
-                    <div class="d-flex justify-content-between align-items-center mt-2 tabular-nums small">
-                        <span class="text-secondary">฿{{ "{:,.2f}".format(t.price or 0) }}</span>
-                        <strong>฿{{ "{:,.2f}".format(t.cost or 0) }}</strong>
-                    </div>
+                    {% else %}
+                    <div class="text-center py-4 text-secondary small" data-i18n="dash.no_trades">ยังไม่มีประวัติการซื้อ-ขาย</div>
+                    {% endfor %}
                 </div>
-                {% else %}
-                <div class="text-center py-4 text-secondary small" data-i18n="dash.no_trades">ยังไม่มีประวัติการซื้อ-ขาย</div>
-                {% endfor %}
+                <div class="table-responsive d-none d-md-block">
+                    <table class="table table-hover align-middle mb-0 ios-table table-sticky">
+                        <thead>
+                            <tr>
+                                <th>เวลา</th>
+                                <th>คู่เหรียญ</th>
+                                <th>ฝั่ง</th>
+                                <th class="d-none d-md-table-cell">กลยุทธ์</th>
+                                <th class="text-end d-none d-sm-table-cell">ราคา</th>
+                                <th class="text-end">มูลค่า (THB)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dashHistTableBody">
+                            {% for t in history %}
+                            <tr>
+                                <td class="text-secondary small tabular-nums text-nowrap">{{ t.timestamp|bkk_time('%d %b %H:%M') }}</td>
+                                <td class="fw-bold small text-nowrap">{{ t.symbol.replace('_THB', '/THB') }}</td>
+                                <td class="text-nowrap"><span class="ios-pill {{ 'ios-badge-low' if t.side == 'BUY' else 'ios-badge-high' }} text-nowrap">{{ t.side }}</span></td>
+                                <td class="d-none d-md-table-cell text-nowrap">
+                                    {% set lbl = t.strategy_label or 'Manual' %}
+                                    <span class="ios-pill bg-body-secondary text-secondary text-nowrap">{{ lbl }}</span>
+                                </td>
+                                <td class="text-end tabular-nums small text-nowrap d-none d-sm-table-cell">฿{{ "{:,.2f}".format(t.price or 0) }}</td>
+                                <td class="text-end fw-bold tabular-nums small text-nowrap">฿{{ "{:,.2f}".format(t.cost or 0) }}</td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="6" class="text-center py-4 text-secondary small" data-i18n="dash.no_trades">ยังไม่มีประวัติการซื้อ-ขาย</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
             </div>
-            <div class="table-responsive d-none d-md-block" style="max-height: 360px; overflow-y: auto;">
-                <table class="table table-hover align-middle mb-0 ios-table table-sticky">
-                    <thead>
-                        <tr>
-                            <th>เวลา</th>
-                            <th>คู่เหรียญ</th>
-                            <th>ฝั่ง</th>
-                            <th class="d-none d-md-table-cell">กลยุทธ์</th>
-                            <th class="text-end d-none d-sm-table-cell">ราคา</th>
-                            <th class="text-end">มูลค่า (THB)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for t in history %}
-                        <tr>
-                            <td class="text-secondary small tabular-nums text-nowrap">{{ t.timestamp|bkk_time('%d %b %H:%M') }}</td>
-                            <td class="fw-bold small text-nowrap">{{ t.symbol.replace('_THB', '/THB') }}</td>
-                            <td class="text-nowrap"><span class="ios-pill {{ 'ios-badge-low' if t.side == 'BUY' else 'ios-badge-high' }} text-nowrap">{{ t.side }}</span></td>
-                            <td class="d-none d-md-table-cell text-nowrap">
-                                {% set lbl = t.strategy_label or 'Manual' %}
-                                <span class="ios-pill bg-body-secondary text-secondary text-nowrap">{{ lbl }}</span>
-                            </td>
-                            <td class="text-end tabular-nums small text-nowrap d-none d-sm-table-cell">฿{{ "{:,.2f}".format(t.price or 0) }}</td>
-                            <td class="text-end fw-bold tabular-nums small text-nowrap">฿{{ "{:,.2f}".format(t.cost or 0) }}</td>
-                        </tr>
-                        {% else %}
-                        <tr><td colspan="6" class="text-center py-4 text-secondary small" data-i18n="dash.no_trades">ยังไม่มีประวัติการซื้อ-ขาย</td></tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
+            <div class="ios26-pagination mt-3" id="dashHistPagination" aria-label="ตัวแบ่งหน้าประวัติซื้อ-ขาย"></div>
         </div>
 
         <div id="historyPanelTransfers" class="d-none">
@@ -1064,12 +1067,106 @@
         }
     }
 
+    const dashHistState = {{ (history_meta if history_meta is defined else {'total': history|length, 'page': 1, 'per_page': 10, 'total_pages': 1, 'start_idx': 1 if history else 0, 'end_idx': history|length})|tojson }};
+
+    function dashPageList(page, totalPages) {
+        if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
+        const pages = [1];
+        const left = Math.max(2, page - 1);
+        const right = Math.min(totalPages - 1, page + 1);
+        if (left > 2) pages.push('…');
+        for (let p = left; p <= right; p++) pages.push(p);
+        if (right < totalPages - 1) pages.push('…');
+        pages.push(totalPages);
+        return pages;
+    }
+
+    function renderDashHistPagination() {
+        const el = document.getElementById('dashHistPagination');
+        const cnt = document.getElementById('dashHistTotalCount');
+        if (cnt) cnt.textContent = Number(dashHistState.total || 0).toLocaleString('en-US');
+        if (!el) return;
+        const total = Number(dashHistState.total || 0);
+        const page = Number(dashHistState.page || 1);
+        const totalPages = Math.max(1, Number(dashHistState.total_pages || 1));
+        if (total <= 0) { el.innerHTML = ''; return; }
+        const summary = `<div class="ios26-page-summary tabular-nums">แสดง ${Number(dashHistState.start_idx || 0).toLocaleString('en-US')}–${Number(dashHistState.end_idx || 0).toLocaleString('en-US')} จาก ${total.toLocaleString('en-US')} รายการ</div>`;
+        if (totalPages <= 1) { el.innerHTML = summary; return; }
+        const btns = dashPageList(page, totalPages).map((p) =>
+            p === '…'
+                ? '<span class="ios26-page-ellipsis">…</span>'
+                : `<button type="button" class="ios26-page-btn${p === page ? ' active' : ''}" onclick="loadDashHistory(${p})">${p}</button>`
+        ).join('');
+        el.innerHTML = summary +
+            `<div class="ios26-page-controls">
+                <button type="button" class="ios26-page-btn" ${page <= 1 ? 'disabled' : ''} onclick="loadDashHistory(${page - 1})"><i class="fas fa-chevron-left"></i></button>
+                ${btns}
+                <button type="button" class="ios26-page-btn" ${page >= totalPages ? 'disabled' : ''} onclick="loadDashHistory(${page + 1})"><i class="fas fa-chevron-right"></i></button>
+            </div>`;
+    }
+
+    async function loadDashHistory(page) {
+        const body = document.getElementById('dashHistBody');
+        if (body) body.classList.add('is-loading');
+        try {
+            const resp = await fetch(`/api/trades/history?page=${Math.max(1, Number(page || 1))}&per_page=${dashHistState.per_page || 10}`, { credentials: 'same-origin' });
+            const data = await resp.json();
+            if (!resp.ok || !data || !data.ok) return;
+            Object.assign(dashHistState, {
+                total: data.total, page: data.page, per_page: data.per_page,
+                total_pages: data.total_pages, start_idx: data.start_idx, end_idx: data.end_idx
+            });
+            const items = data.items || [];
+            const cardsEl = document.getElementById('dashHistCards');
+            const tbodyEl = document.getElementById('dashHistTableBody');
+            const fmtB = (n) => '฿' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            if (cardsEl) {
+                cardsEl.innerHTML = items.length ? items.map((t) => {
+                    const isBuy = t.side === 'BUY';
+                    const lbl = t.strategy_label ? ' · ' + escDash(t.strategy_label) : '';
+                    return `<div class="dash-history-card">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div class="min-w-0">
+                                <div class="fw-bold">${escDash(t.pair_slash || t.symbol)}</div>
+                                <div class="text-secondary text-truncate" style="font-size:0.72rem;">${escDash(t.ts_dash)}${lbl}</div>
+                            </div>
+                            <span class="ios-pill ${isBuy ? 'ios-badge-low' : 'ios-badge-high'}">${isBuy ? 'ซื้อ' : 'ขาย'}</span>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mt-2 tabular-nums small">
+                            <span class="text-secondary">${fmtB(t.price)}</span>
+                            <strong>${fmtB(t.cost)}</strong>
+                        </div>
+                    </div>`;
+                }).join('') : '<div class="text-center py-4 text-secondary small">ยังไม่มีประวัติการซื้อ-ขาย</div>';
+            }
+            if (tbodyEl) {
+                tbodyEl.innerHTML = items.length ? items.map((t) => {
+                    const isBuy = t.side === 'BUY';
+                    return `<tr>
+                        <td class="text-secondary small tabular-nums text-nowrap">${escDash(t.ts_dash)}</td>
+                        <td class="fw-bold small text-nowrap">${escDash(t.pair_slash || t.symbol)}</td>
+                        <td class="text-nowrap"><span class="ios-pill ${isBuy ? 'ios-badge-low' : 'ios-badge-high'} text-nowrap">${escDash(t.side)}</span></td>
+                        <td class="d-none d-md-table-cell text-nowrap"><span class="ios-pill bg-body-secondary text-secondary text-nowrap">${escDash(t.strategy_label || 'Manual')}</span></td>
+                        <td class="text-end tabular-nums small text-nowrap d-none d-sm-table-cell">${fmtB(t.price)}</td>
+                        <td class="text-end fw-bold tabular-nums small text-nowrap">${fmtB(t.cost)}</td>
+                    </tr>`;
+                }).join('') : '<tr><td colspan="6" class="text-center py-4 text-secondary small">ยังไม่มีประวัติการซื้อ-ขาย</td></tr>';
+            }
+            renderDashHistPagination();
+            document.getElementById('historyPanelTrades')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } catch (e) {}
+        finally {
+            if (body) body.classList.remove('is-loading');
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         if (localStorage.getItem('bitkub_onboarding_dismissed_v1') === '1') {
             const el = document.getElementById('onboardingChecklistCard');
             if (el) el.classList.add('d-none');
         }
         renderCharts();
+        renderDashHistPagination();
         updateQuickTradeBalance();
         loadLiveTradeChart();
         liveChartAutoTimer = setInterval(() => {

@@ -882,12 +882,10 @@ def dashboard():
         print(f"Sync skipped: {e}")
 
     settings_list = TradeSettings.query.filter_by(user_id=current_user.id).all()
-    history = (
-        TradeHistory.query.filter_by(user_id=current_user.id)
-        .order_by(TradeHistory.timestamp.desc())
-        .limit(30)
-        .all()
+    history_rows, history_meta = _build_paginated_trades(
+        current_user.id, exclude_manual=False, page=1, per_page=10
     )
+    history = history_rows
     transactions = (
         TransactionHistory.query.filter_by(user_id=current_user.id)
         .order_by(TransactionHistory.timestamp.desc())
@@ -1116,6 +1114,7 @@ def dashboard():
         active_bots_count=active_bots_count,
         paper_bots_count=paper_bots_count,
         history=history,
+        history_meta=history_meta,
         transactions=transactions,
         assets=asset_breakdown,
         total_balance=total_balance,
@@ -1578,12 +1577,8 @@ def bot_control():
         .all()
     )
 
-    bot_logs = (
-        TradeHistory.query.filter_by(user_id=current_user.id)
-        .filter(TradeHistory.strategy_label != 'Manual-Web')
-        .order_by(TradeHistory.timestamp.desc())
-        .limit(50)
-        .all()
+    bot_logs, bot_logs_meta = _build_paginated_trades(
+        current_user.id, exclude_manual=True, page=1, per_page=10
     )
 
     basket_map = {
@@ -1619,6 +1614,7 @@ def bot_control():
         fund_map=fund_map,
         bot_pnl=bot_pnl,
         bot_logs=bot_logs,
+        bot_logs_meta=bot_logs_meta,
         wallets=wallet_summary.get('wallets', []),
         wallet_map=wallet_summary.get('wallet_map', {}),
         wallet_card_map=wallet_summary.get('wallet_card_map', {}),
@@ -2344,6 +2340,136 @@ def _csv_safe_cell(value):
     if s and s[0] in ('=', '+', '-', '@', '\t', '\r'):
         return "'" + s
     return s
+
+
+def _serialize_trade_row(t: TradeHistory) -> dict:
+    ts = t.timestamp
+    ts_bkk = (ts + timedelta(hours=7)) if ts else None
+    sym = str(t.symbol or '')
+    return {
+        'id': t.id,
+        'ts_short': ts_bkk.strftime('%m-%d %H:%M') if ts_bkk else '-',
+        'ts_dash': ts_bkk.strftime('%d %b %H:%M') if ts_bkk else '-',
+        'symbol': sym,
+        'pair_slash': sym.replace('_THB', '/THB'),
+        'coin': sym.replace('_THB', ''),
+        'side': str(t.side or '').upper(),
+        'is_paper': bool(t.is_paper),
+        'price': float(t.price or 0.0),
+        'amount': float(t.amount or 0.0),
+        'cost': float(t.cost or 0.0),
+        'strategy_label': str(t.strategy_label or ''),
+    }
+
+
+def _build_paginated_trades(
+    user_id: int,
+    *,
+    exclude_manual: bool = False,
+    page: int = 1,
+    per_page: int = 10,
+    mode: str = 'all',
+    side: str = 'all',
+    q: str = '',
+):
+    from sqlalchemy import or_
+
+    if per_page not in (10, 20, 50, 100):
+        per_page = 10
+    page = max(1, int(page or 1))
+    mode = str(mode or 'all').strip().lower()
+    side = str(side or 'all').strip().upper()
+    raw_q = str(q or '').strip()[:60]
+
+    query = TradeHistory.query.filter_by(user_id=user_id)
+    if exclude_manual:
+        query = query.filter(TradeHistory.strategy_label != 'Manual-Web')
+    if mode == 'paper':
+        query = query.filter(TradeHistory.is_paper.is_(True))
+    elif mode == 'live':
+        query = query.filter(TradeHistory.is_paper.is_(False))
+    if side in ('BUY', 'SELL'):
+        query = query.filter(TradeHistory.side == side)
+    if raw_q:
+        safe_q = raw_q.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+        pattern = f'%{safe_q}%'
+        query = query.filter(
+            or_(
+                TradeHistory.symbol.ilike(pattern, escape='\\'),
+                TradeHistory.strategy_label.ilike(pattern, escape='\\'),
+            )
+        )
+
+    total = int(query.count() or 0)
+    total_pages = max(1, (total + per_page - 1) // per_page)
+    page = min(page, total_pages)
+    rows = (
+        query.order_by(TradeHistory.timestamp.desc(), TradeHistory.id.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    start_idx = ((page - 1) * per_page + 1) if total > 0 else 0
+    end_idx = min(total, page * per_page) if total > 0 else 0
+    meta = {
+        'total': total,
+        'page': page,
+        'per_page': per_page,
+        'total_pages': total_pages,
+        'start_idx': start_idx,
+        'end_idx': end_idx,
+        'mode': mode if mode in ('live', 'paper') else 'all',
+        'side': side if side in ('BUY', 'SELL') else 'all',
+        'q': raw_q,
+    }
+    return rows, meta
+
+
+def _parse_trade_page_args():
+    try:
+        page = int(request.args.get('page', 1))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        per_page = int(request.args.get('per_page', 10))
+    except (TypeError, ValueError):
+        per_page = 10
+    mode = (request.args.get('mode') or 'all').strip().lower()
+    side = (request.args.get('side') or 'all').strip().upper()
+    q = (request.args.get('q') or '').strip()[:60]
+    return page, per_page, mode, side, q
+
+
+@bp.route('/api/bot/history', methods=['GET'])
+@login_required
+def api_bot_history():
+    page, per_page, mode, side, q = _parse_trade_page_args()
+    rows, meta = _build_paginated_trades(
+        current_user.id,
+        exclude_manual=True,
+        page=page,
+        per_page=per_page,
+        mode=mode,
+        side=side,
+        q=q,
+    )
+    return jsonify({'ok': True, 'items': [_serialize_trade_row(t) for t in rows], **meta})
+
+
+@bp.route('/api/trades/history', methods=['GET'])
+@login_required
+def api_trades_history():
+    page, per_page, mode, side, q = _parse_trade_page_args()
+    rows, meta = _build_paginated_trades(
+        current_user.id,
+        exclude_manual=False,
+        page=page,
+        per_page=per_page,
+        mode=mode,
+        side=side,
+        q=q,
+    )
+    return jsonify({'ok': True, 'items': [_serialize_trade_row(t) for t in rows], **meta})
 
 
 @bp.route('/api/trades/export.csv')
