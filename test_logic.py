@@ -4045,6 +4045,56 @@ class TestV4UiPerfTourAndCsvExport(unittest.TestCase):
         self.assertEqual(sent[0][0], 'tester.mail@gmail.com')
         self.assertIn('Google Play', sent[0][1])
 
+    def test_prompt_font_emails_and_forgot_password_email_or_username(self):
+        from unittest.mock import patch
+        from app.auth import find_user_by_identifier
+        from app.mailer import (
+            build_android_tester_email,
+            build_approval_status_email,
+            build_password_reset_email,
+            build_verification_email,
+        )
+
+        # Prompt font is embedded across all 4 email builders
+        for _, html_body, _ in (
+            build_verification_email('Q', '123456', 'https://saving.nutthawut.dev/v'),
+            build_password_reset_email('Q', 'que', 'https://saving.nutthawut.dev/r'),
+            build_approval_status_email('Q', 'que', True),
+            build_android_tester_email('q@gmail.com', 'INVITED'),
+        ):
+            self.assertIn('family=Prompt', html_body)
+            self.assertIn("font-family:'Prompt'", html_body)
+
+        with self.app.app_context():
+            u = db.session.get(User, self.u1_id)
+            u.set_password('StrongPass123!')
+            db.session.commit()
+            self.assertEqual(find_user_by_identifier('V4_USER1').id, self.u1_id)
+            self.assertEqual(find_user_by_identifier('V4U1@EXAMPLE.COM').id, self.u1_id)
+            self.assertIsNone(find_user_by_identifier('   '))
+
+        # Forgot-password works with BOTH uppercase username AND email via Gmail
+        anon = self.app.test_client()
+        anon.get('/forgot-password')
+        with anon.session_transaction() as sess:
+            f_tok = sess['_csrf_token']
+        sent = []
+        with patch('app.auth.is_gmail_configured', return_value=True), \
+             patch('app.auth.send_password_reset_email', side_effect=lambda user, url: sent.append((user.email, url)) or {'ok': True}):
+            anon.post('/forgot-password', data={'csrf_token': f_tok, 'identifier': 'V4_USER1'}, environ_base={'REMOTE_ADDR': '10.77.66.1'})
+            anon.post('/forgot-password', data={'csrf_token': f_tok, 'identifier': 'V4U1@EXAMPLE.COM'}, environ_base={'REMOTE_ADDR': '10.77.66.2'})
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0][0], 'v4u1@example.com')
+        self.assertEqual(sent[1][0], 'v4u1@example.com')
+
+        # Login also works with email (case-insensitive)
+        anon.get('/login')
+        with anon.session_transaction() as sess:
+            tok = sess['_csrf_token']
+        r_login = anon.post('/login', data={'csrf_token': tok, 'username': 'V4U1@EXAMPLE.COM', 'password': 'StrongPass123!'}, follow_redirects=False)
+        self.assertEqual(r_login.status_code, 302)
+        self.assertIn('/dashboard', r_login.headers.get('Location', ''))
+
 
 if __name__ == '__main__':
     unittest.main()

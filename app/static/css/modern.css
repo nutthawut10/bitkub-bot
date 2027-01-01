@@ -53,6 +53,8 @@
     --ios-radius-xl: 20px;
 
     /* Bootstrap 5 Sync */
+    --bs-font-sans-serif: var(--ios-font);
+    --bs-body-font-family: var(--ios-font);
     --bs-body-bg: var(--ios-bg);
     --bs-body-color: var(--ios-text);
     --bs-primary: var(--ios-blue);
@@ -100,6 +102,8 @@
     --ios-segmented-active: rgba(107, 168, 224, 0.18);
 
     /* Bootstrap 5 Sync */
+    --bs-font-sans-serif: var(--ios-font);
+    --bs-body-font-family: var(--ios-font);
     --bs-body-bg: var(--ios-bg);
     --bs-body-color: var(--ios-text);
     --bs-heading-color: #F8FAFC;

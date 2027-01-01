@@ -116,8 +116,17 @@ def _render_email_shell(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>{safe_title}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap');
+  body, table, td, p, a, h1, h2, span, div, li {{
+    font-family: 'Prompt', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans Thai', sans-serif !important;
+  }}
+</style>
 </head>
-<body style="margin:0;padding:0;background:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans Thai',sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;">
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Prompt',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans Thai',sans-serif;color:#0F172A;-webkit-font-smoothing:antialiased;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#F1F5F9;padding:24px 12px;">
     <tr>
       <td align="center">
@@ -235,7 +244,8 @@ def build_password_reset_email(display_name: str, username: str, reset_url: str)
           ตั้งรหัสผ่านใหม่
         </a>
       </div>
-      <p style="margin:0;font-size:12px;color:#64748B;line-height:1.5;word-break:break-all;">
+      <p style="margin:0;font-size:11px;color:#64748B;line-height:1.5;word-break:break-all;">
+        หากปุ่มใช้งานไม่ได้ คัดลอกลิงก์นี้ไปเปิดในเบราว์เซอร์:<br>
         <a href="{safe_url}" style="color:#1F5FA8;">{safe_url}</a>
       </p>"""
     html_body = _render_email_shell(

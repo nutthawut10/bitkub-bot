@@ -29,6 +29,51 @@ OTP_RESEND_COOLDOWN_SEC = 60
 PASSWORD_POLICY_MESSAGE = 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร และประกอบด้วยตัวอักษรภาษาอังกฤษกับตัวเลข'
 
 
+def find_user_by_identifier(identifier: str):
+    """Look up a User cleanly by either username or email (case-insensitive)."""
+    raw = str(identifier or '').strip()
+    if not raw:
+        return None
+    low = raw.lower()
+    return User.query.filter(
+        (func.lower(User.username) == low) | (func.lower(User.email) == low)
+    ).first()
+
+
+def dispatch_password_reset(user: User, client_ip: str = '') -> dict:
+    """Issue a single-use 15-min password reset token and send via Gmail and/or LINE."""
+    result = {'email_sent': False, 'line_sent': False}
+    if user is None:
+        return result
+    pw_fp = (user.password_hash or '')[:16]
+    token = _reset_serializer().dumps(
+        {'uid': user.id, 'u': user.username, 'pfp': pw_fp},
+        salt='password-reset-v1',
+    )
+    reset_url = url_for('auth.reset_password', token=token, _external=True)
+    log_audit_event(user.id, 'PASSWORD_RESET_REQUEST', f'username={user.username}', client_ip)
+
+    if is_gmail_configured() and (user.email or '').strip():
+        try:
+            mail_res = send_password_reset_email(user, reset_url)
+            result['email_sent'] = bool(mail_res.get('ok'))
+        except Exception as exc:
+            logger.warning('Password reset email failed for user_id=%s: %s', user.id, exc)
+
+    line_uid = (getattr(user, 'line_user_id', '') or '').strip()
+    if line_uid:
+        try:
+            from app.line_bot import push_line_messages
+            push_line_messages(line_uid, [{
+                'type': 'text',
+                'text': f'คำขอรีเซ็ตรหัสผ่าน Stupid Bot (@{user.username})\nกดลิงก์นี้ภายใน 15 นาที:\n{reset_url}',
+            }])
+            result['line_sent'] = True
+        except Exception as exc:
+            logger.warning('Password reset LINE push failed for user_id=%s: %s', user.id, exc)
+    return result
+
+
 def _home_url_for(user):
     if user is not None and not getattr(user, 'is_admin', False) and not getattr(user, 'can_use_app', True):
         return url_for('auth.pending_approval')
@@ -165,7 +210,7 @@ def login():
 
     if request.method == 'POST':
         ip_key = f'ip:{_client_ip()}'
-        username = (request.form.get('username') or '').strip()
+        username = (request.form.get('username') or request.form.get('identifier') or '').strip()
         password = request.form.get('password') or ''
         user_key = f'user:{username.lower()}' if username else ''
 
@@ -173,7 +218,7 @@ def login():
             flash('Too many login attempts. Please wait a few minutes and try again.', 'danger')
             return render_template('login.html'), 429
 
-        user = User.query.filter_by(username=username).first() if username else None
+        user = find_user_by_identifier(username)
 
         if user is None or not user.check_password(password):
             _login_limiter.record(ip_key)
@@ -544,34 +589,12 @@ def forgot_password():
             flash('Too many password reset requests. Please try again later.', 'danger')
             return render_template('forgot_password.html', mode='request', token=''), 429
 
-        username = (request.form.get('username') or '').strip()
-        user = None
-        if username:
-            user = User.query.filter((User.username == username) | (User.email == username.lower())).first()
+        identifier = (request.form.get('identifier') or request.form.get('username') or '').strip()
+        user = find_user_by_identifier(identifier)
         if user is not None:
-            pw_fp = (user.password_hash or '')[:16]
-            token = _reset_serializer().dumps({'uid': user.id, 'u': user.username, 'pfp': pw_fp}, salt='password-reset-v1')
-            reset_url = url_for('auth.reset_password', token=token, _external=True)
-            log_audit_event(user.id, 'PASSWORD_RESET_REQUEST', f'username={user.username}', ip)
+            dispatch_password_reset(user, client_ip=ip)
 
-            if is_gmail_configured() and (user.email or '').strip():
-                try:
-                    send_password_reset_email(user, reset_url)
-                except Exception as exc:
-                    logger.warning('Password reset email failed for user_id=%s: %s', user.id, exc)
-
-            line_uid = (getattr(user, 'line_user_id', '') or '').strip()
-            if line_uid:
-                try:
-                    from app.line_bot import push_line_messages
-                    push_line_messages(line_uid, [{
-                        'type': 'text',
-                        'text': f'คำขอรีเซ็ตรหัสผ่าน Stupid Bot (@{user.username})\nกดลิงก์นี้ภายใน 15 นาที:\n{reset_url}',
-                    }])
-                except Exception as exc:
-                    logger.warning('Password reset LINE push failed for user_id=%s: %s', user.id, exc)
-
-        flash('หากบัญชีนี้มีอยู่ในระบบ เราได้ส่งลิงก์รีเซ็ตรหัสผ่าน (มีอายุ 15 นาที) ไปยังอีเมล / LINE ของคุณแล้ว', 'info')
+        flash('หากบัญชีนี้มีอยู่ในระบบ เราได้ส่งลิงก์ยืนยันตัวตนเพื่อรีเซ็ตรหัสผ่าน (อายุ 15 นาที) ไปยังอีเมล / LINE ของคุณแล้ว', 'info')
         return redirect(url_for('auth.forgot_password'))
 
     return render_template('forgot_password.html', mode='request', token='')

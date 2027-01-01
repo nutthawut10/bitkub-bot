@@ -250,11 +250,20 @@ def test_gmail_config():
         return _admin_redirect('gmail')
     stamp = (datetime.utcnow() + timedelta(hours=7)).strftime('%d %b %Y %H:%M')
     try:
-        from app.mailer import send_gmail_html
+        from app.mailer import _render_email_shell, send_gmail_html
+        test_html = _render_email_shell(
+            accent_color='linear-gradient(90deg,#1F5FA8,#10B981)',
+            badge_bg='#DCFCE7',
+            badge_text_color='#166534',
+            badge_label='เชื่อมต่อสำเร็จ ✓',
+            title='ทดสอบการเชื่อมต่อ Gmail SMTP',
+            body_html='<p style="margin:0;font-size:14px;line-height:1.65;color:#475569;">การเชื่อมต่อ Gmail SMTP สำหรับส่งรหัสยืนยันอีเมล แจ้งอนุมัติสมาชิก แจ้งสิทธิ์ Android และรีเซ็ตรหัสผ่านพร้อมใช้งานแล้ว</p>',
+            footer_note='ส่งจากการทดสอบในหน้าแอดมิน saving.nutthawut.dev/admin#gmail',
+        )
         res = send_gmail_html(
             to_email,
             'Stupid Bot — ทดสอบการเชื่อมต่อ Gmail SMTP สำเร็จ',
-            '<div style="font-family:sans-serif;padding:24px;background:#F7F8FA;"><div style="max-width:480px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;padding:24px;"><h2 style="margin:0 0 8px;color:#0F172A;">Stupid Bot</h2><p style="color:#526071;margin:0;">การเชื่อมต่อ Gmail SMTP สำหรับส่งรหัสยืนยันอีเมลและรีเซ็ตรหัสผ่านพร้อมใช้งานแล้ว</p></div></div>',
+            test_html,
             text_body='Stupid Bot — การเชื่อมต่อ Gmail SMTP พร้อมใช้งานแล้ว',
         )
         set_platform_setting('smtp_last_test_at', stamp, is_secret=False)

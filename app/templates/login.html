@@ -19,10 +19,10 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                 <div class="auth-field">
-                    <label for="username" class="auth-label" data-i18n="auth.username">ชื่อผู้ใช้</label>
+                    <label for="username" class="auth-label" data-i18n="auth.username">ชื่อผู้ใช้ หรือ อีเมล</label>
                     <div class="ios-input-group">
                         <span class="ios-input-icon" aria-hidden="true"><i class="fas fa-user"></i></span>
-                        <input type="text" class="ios-input" id="username" name="username" data-i18n-placeholder="auth.username_ph" placeholder="กรอกชื่อผู้ใช้ของคุณ" autocomplete="username" required>
+                        <input type="text" class="ios-input" id="username" name="username" data-i18n-placeholder="auth.username_ph" placeholder="กรอกชื่อผู้ใช้หรืออีเมลของคุณ" autocomplete="username" autocapitalize="none" required>
                     </div>
                 </div>
 
