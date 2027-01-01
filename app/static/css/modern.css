@@ -6815,3 +6815,143 @@ body {
     .main-content-wrapper .ios-card:nth-of-type(3) { animation-delay: 0.06s; }
     .main-content-wrapper .ios-card:nth-of-type(4) { animation-delay: 0.09s; }
 }
+
+/* Fix multi-row segmented grids (never turn wrapped grids into giant ovals) */
+@media (max-width: 767.98px) {
+    .settings-tabs,
+    .sim-bottom-tabs,
+    .st-list-tabs,
+    .admin-tabs {
+        border-radius: 18px !important;
+        padding: 5px !important;
+        gap: 4px !important;
+    }
+    .settings-tabs .ios-segmented-btn,
+    .sim-bottom-tabs button,
+    .st-list-tabs .ios-segmented-btn,
+    .admin-tabs .ios-segmented-btn {
+        border-radius: 13px !important;
+    }
+    .admin-stat-grid > :last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+}
+
+/* Modern iOS 26 Floating Pill Navigation for Admin Console */
+.admin-tabs-modern {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 4px 2px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+}
+.admin-tabs-modern::-webkit-scrollbar { display: none; }
+@media (min-width: 992px) {
+    .admin-tabs-modern {
+        flex-wrap: wrap;
+        overflow-x: visible;
+        padding: 4px 0 6px;
+    }
+}
+.admin-tab-chip {
+    flex: 0 0 auto;
+    scroll-snap-align: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 0 14px;
+    border-radius: 999px !important;
+    border: 1px solid var(--ios-glass-border);
+    background: #FFFFFF;
+    color: var(--ios-text-secondary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px -6px rgba(15, 23, 42, 0.08);
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+[data-bs-theme="dark"] .admin-tab-chip {
+    background: #111A2B;
+    border-color: rgba(255, 255, 255, 0.09);
+    color: #A5B4C9;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 4px 14px -6px rgba(0, 0, 0, 0.45);
+}
+.admin-tab-chip i {
+    font-size: 0.78rem;
+    opacity: 0.85;
+}
+.admin-tab-chip:hover {
+    color: var(--ios-text);
+    border-color: rgba(var(--bs-primary-rgb), 0.28);
+    background: #F7FAFF;
+}
+[data-bs-theme="dark"] .admin-tab-chip:hover {
+    background: #172338;
+    color: #F0F4FA;
+}
+.admin-tab-chip:active {
+    transform: scale(0.95);
+}
+.admin-tab-chip.active {
+    background: linear-gradient(180deg, #1E7CFF 0%, #0A6CF5 100%) !important;
+    border-color: transparent !important;
+    color: #FFFFFF !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 20px -6px rgba(10, 108, 245, 0.5) !important;
+}
+[data-bs-theme="dark"] .admin-tab-chip.active {
+    background: linear-gradient(180deg, #3B8FF5 0%, #2475DC 100%) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 22px -6px rgba(36, 117, 220, 0.55) !important;
+}
+.admin-tab-chip.active i { opacity: 1; }
+.admin-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 19px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: rgba(15, 23, 42, 0.07);
+    color: var(--ios-text-secondary);
+}
+[data-bs-theme="dark"] .admin-tab-count {
+    background: rgba(255, 255, 255, 0.10);
+    color: #C7D2E0;
+}
+.admin-tab-count.is-alert {
+    background: rgba(225, 29, 72, 0.12);
+    color: #E11D48;
+}
+[data-bs-theme="dark"] .admin-tab-count.is-alert {
+    background: rgba(251, 113, 133, 0.18);
+    color: #FDA4AF;
+}
+.admin-tab-chip.active .admin-tab-count {
+    background: rgba(255, 255, 255, 0.22) !important;
+    color: #FFFFFF !important;
+}
+.admin-tab-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
+}
+.admin-tab-chip.active .admin-tab-dot {
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.45);
+}

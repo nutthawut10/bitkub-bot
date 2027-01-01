@@ -46,22 +46,58 @@
         </div>
     </section>
 
-    <div class="ios-segmented mb-3 admin-tabs overflow-auto" id="adminTabs" style="max-width: 100%;">
-        <button type="button" class="ios-segmented-btn active text-nowrap px-3" onclick="switchAdminTab('approvals', this)">รออนุมัติ ({{ stats.pending_users }})</button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('users', this)">สมาชิก ({{ users|length }})</button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('inbox', this)">ข้อความ ({{ stats.unread_messages }})</button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('reports', this)">รายงาน ({{ stats.open_reports }})</button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('platform', this)">ประกาศ / AI</button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3 d-inline-flex align-items-center gap-1" onclick="switchAdminTab('gmail', this)">
-            <span class="status-dot" style="width:7px;height:7px;border-radius:50%;display:inline-block;background:{{ '#10B981' if (gmail_cfg is defined and gmail_cfg.smtp_configured) else '#94A3B8' }};"></span>
+    <nav class="admin-tabs-modern mb-3" id="adminTabs" aria-label="เมนูจัดการระบบ">
+        <button type="button" class="ios-segmented-btn admin-tab-chip active" onclick="switchAdminTab('approvals', this)">
+            <i class="fas fa-user-check" aria-hidden="true"></i>
+            <span>รออนุมัติ</span>
+            <span class="admin-tab-count {% if stats.pending_users > 0 %}is-alert{% endif %}">{{ stats.pending_users }}</span>
+        </button>
+        <button type="button" class="ios-segmented-btn admin-tab-chip" onclick="switchAdminTab('users', this)">
+            <i class="fas fa-users" aria-hidden="true"></i>
+            <span>สมาชิก</span>
+            <span class="admin-tab-count">{{ users|length }}</span>
+        </button>
+        <button type="button" class="ios-segmented-btn admin-tab-chip" onclick="switchAdminTab('inbox', this)">
+            <i class="fas fa-inbox" aria-hidden="true"></i>
+            <span>ข้อความ</span>
+            <span class="admin-tab-count {% if stats.unread_messages > 0 %}is-alert{% endif %}">{{ stats.unread_messages }}</span>
+        </button>
+        <button type="button" class="ios-segmented-btn admin-tab-chip" onclick="switchAdminTab('reports', this)">
+            <i class="fas fa-flag" aria-hidden="true"></i>
+            <span>รายงาน</span>
+            <span class="admin-tab-count {% if stats.open_reports > 0 %}is-alert{% endif %}">{{ stats.open_reports }}</span>
+        </button>
+        <button type="button" class="ios-segmented-btn admin-tab-chip" onclick="switchAdminTab('platform', this)">
+            <i class="fas fa-bullhorn" aria-hidden="true"></i>
+            <span>ประกาศ / AI</span>
+        </button>
+        <button type="button" class="ios-segmented-btn admin-tab-chip" onclick="switchAdminTab('gmail', this)">
+            <span class="admin-tab-dot" style="background:{{ '#10B981' if (gmail_cfg is defined and gmail_cfg.smtp_configured) else '#94A3B8' }};"></span>
+            <i class="fas fa-envelope" aria-hidden="true"></i>
             <span>อีเมล</span>
         </button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('line', this)">LINE OA</button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('testers', this)">ผู้ทดสอบ ({{ stats.tester_new }})</button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('playstore', this)">แอป</button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('audit', this)">บันทึก</button>
-        <button type="button" class="ios-segmented-btn text-nowrap px-3" onclick="switchAdminTab('payments', this)">ประวัติเดิม</button>
-    </div>
+        <button type="button" class="ios-segmented-btn admin-tab-chip" onclick="switchAdminTab('line', this)">
+            <i class="fab fa-line" aria-hidden="true"></i>
+            <span>LINE OA</span>
+        </button>
+        <button type="button" class="ios-segmented-btn admin-tab-chip" onclick="switchAdminTab('testers', this)">
+            <i class="fab fa-android" aria-hidden="true"></i>
+            <span>ผู้ทดสอบ</span>
+            <span class="admin-tab-count {% if stats.tester_new > 0 %}is-alert{% endif %}">{{ stats.tester_new }}</span>
+        </button>
+        <button type="button" class="ios-segmented-btn admin-tab-chip" onclick="switchAdminTab('playstore', this)">
+            <i class="fab fa-google-play" aria-hidden="true"></i>
+            <span>แอป</span>
+        </button>
+        <button type="button" class="ios-segmented-btn admin-tab-chip" onclick="switchAdminTab('audit', this)">
+            <i class="fas fa-shield-halved" aria-hidden="true"></i>
+            <span>บันทึก</span>
+        </button>
+        <button type="button" class="ios-segmented-btn admin-tab-chip" onclick="switchAdminTab('payments', this)">
+            <i class="fas fa-clock-rotate-left" aria-hidden="true"></i>
+            <span>ประวัติเดิม</span>
+        </button>
+    </nav>
 
     <section id="adminTab_approvals" class="ios-card p-3 p-md-4 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
@@ -1089,7 +1125,10 @@
     function switchAdminTab(tab, btn) {
         document.querySelectorAll('#adminTabs .ios-segmented-btn').forEach(b => b.classList.remove('active'));
         const targetBtn = btn || document.querySelector(`#adminTabs button[onclick*="'${tab}'"]`);
-        if (targetBtn) targetBtn.classList.add('active');
+        if (targetBtn) {
+            targetBtn.classList.add('active');
+            try { targetBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); } catch (e) {}
+        }
         ADMIN_TABS.forEach(t => {
             document.getElementById(`adminTab_${t}`)?.classList.toggle('d-none', t !== tab);
         });
