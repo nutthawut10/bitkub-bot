@@ -60,10 +60,25 @@
             </button>
         </div>
 
+        {% if not gmail_configured %}
+        <div class="mb-3 p-3 rounded-3 small text-warning" style="background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.30);">
+            <i class="fas fa-triangle-exclamation me-1"></i>ขณะนี้ระบบ Gmail SMTP ยังปิดอยู่ชั่วคราว กรุณาติดต่อผู้ดูแลระบบหากยังไม่ได้รับรหัสยืนยัน
+        </div>
+        {% endif %}
+
         <div class="mt-4 p-3 rounded-3 small text-secondary" style="background: var(--ios-glass-bg-subtle); border: 1px solid var(--ios-separator); line-height: 1.5;">
             <i class="fas fa-envelope-open-text text-primary me-1"></i>
-            คุณสามารถกดปุ่ม <strong>"ยืนยันอีเมล (1-Click)"</strong> ในอีเมล Gmail ได้ทันที หรือหากไม่พบอีเมลโปรดตรวจสอบโฟลเดอร์จดหมายขยะ (Spam)
+            คุณสามารถกดปุ่ม <strong>"ยืนยันอีเมลทันที"</strong> ในอีเมล Gmail ได้เลย หรือหากไม่พบอีเมลโปรดตรวจสอบโฟลเดอร์จดหมายขยะ (Spam)
         </div>
+
+        <details class="mt-3">
+            <summary class="small fw-semibold text-center" style="cursor:pointer;color:var(--ios-blue);">กรอกอีเมลผิด? กดแก้ไขอีเมลรับรหัสใหม่</summary>
+            <form method="POST" action="{{ url_for('auth.change_verify_email') }}" class="mt-2 d-flex flex-column gap-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="email" name="new_email" class="form-control ios-input form-control-sm" placeholder="กรอกอีเมลใหม่ที่ถูกต้อง" maxlength="120" required>
+                <button type="submit" class="ios-btn-secondary ios-btn-sm py-2 fw-semibold">บันทึกอีเมลใหม่ &amp; ส่งรหัส</button>
+            </form>
+        </details>
 
         <div class="text-center mt-3 pt-3 border-top" style="border-color: var(--ios-separator) !important;">
             <a href="{{ url_for('auth.login') }}" class="small fw-semibold text-decoration-none" style="color: var(--ios-blue);">

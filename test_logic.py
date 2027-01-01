@@ -3919,6 +3919,85 @@ class TestV4UiPerfTourAndCsvExport(unittest.TestCase):
         self.assertIn('alloc-legend-pill', html)
         self.assertNotIn("textShadowColor: 'rgba(0,0,0,0.45)'", html)
 
+    def test_admin_gmail_control_center_toggle_clear_verify_and_change_email(self):
+        from unittest.mock import patch
+        from app.mailer import is_gmail_configured
+        from app.models import set_platform_setting
+
+        with self.app.app_context():
+            u_admin = db.session.get(User, self.u1_id)
+            u_admin.is_admin = True
+            u_other = db.session.get(User, self.u2_id)
+            u_other.email_verified = False
+            u_other.approval_status = 'APPROVED'
+            db.session.commit()
+
+        admin = self._client(self.u1_id)
+
+        # Toggle ON without keys -> blocked with warning
+        r_block = admin.post('/admin/gmail-toggle', data={'csrf_token': 'v4-csrf'}, follow_redirects=True)
+        self.assertEqual(r_block.status_code, 200)
+        with self.app.app_context():
+            self.assertFalse(is_gmail_configured())
+
+        # Save Gmail config -> enabled
+        r_save = admin.post('/admin/gmail-config', data={
+            'csrf_token': 'v4-csrf',
+            'smtp_email': 'owner@gmail.com',
+            'smtp_app_password': 'abcd efgh ijkl mnop',
+            'smtp_from_name': 'Stupid Bot',
+            'smtp_enabled': '1',
+        }, follow_redirects=False)
+        self.assertEqual(r_save.status_code, 302)
+        self.assertTrue(r_save.headers.get('Location', '').endswith('#gmail'))
+        with self.app.app_context():
+            self.assertTrue(is_gmail_configured())
+
+        # Admin Gmail control center UI renders status, toggle, clear, and unverified-approved warning
+        html = admin.get('/admin/').get_data(as_text=True)
+        self.assertIn('owner@gmail.com', html)
+        self.assertIn('gmail-toggle', html)
+        self.assertIn('gmail-clear', html)
+        self.assertIn('gmail-verify-approved', html)
+        self.assertIn('••••••••mnop', html)
+        self.assertNotIn('abcdefghijklmnop', html)
+
+        # Test email records last test status
+        with patch('app.mailer.send_gmail_html', return_value={'ok': True, 'error': ''}):
+            r_test = admin.post('/admin/gmail-test', data={'csrf_token': 'v4-csrf', 'test_email': 'to@gmail.com'}, follow_redirects=False)
+            self.assertTrue(r_test.headers.get('Location', '').endswith('#gmail'))
+        html_after_test = admin.get('/admin/').get_data(as_text=True)
+        self.assertIn('to@gmail.com', html_after_test)
+
+        # Toggle OFF -> ON
+        admin.post('/admin/gmail-toggle', data={'csrf_token': 'v4-csrf'})
+        with self.app.app_context():
+            self.assertFalse(is_gmail_configured())
+        admin.post('/admin/gmail-toggle', data={'csrf_token': 'v4-csrf'})
+        with self.app.app_context():
+            self.assertTrue(is_gmail_configured())
+
+        # Mark existing approved users verified
+        admin.post('/admin/gmail-verify-approved', data={'csrf_token': 'v4-csrf'})
+        with self.app.app_context():
+            self.assertTrue(db.session.get(User, self.u2_id).email_verified)
+
+        # Clear password -> disables SMTP safely
+        admin.post('/admin/gmail-clear', data={'csrf_token': 'v4-csrf'})
+        with self.app.app_context():
+            self.assertFalse(is_gmail_configured())
+
+        # Pending verify user can change email on /verify-email
+        with self.app.app_context():
+            pending_u = db.session.get(User, self.u2_id)
+            pending_u.email_verified = False
+            db.session.commit()
+        user_c = self._client(self.u2_id)
+        r_chg = user_c.post('/verify-email/change-email', data={'csrf_token': 'v4-csrf', 'new_email': 'fixed@gmail.com'}, follow_redirects=False)
+        self.assertEqual(r_chg.status_code, 302)
+        with self.app.app_context():
+            self.assertEqual(db.session.get(User, self.u2_id).email, 'fixed@gmail.com')
+
 
 if __name__ == '__main__':
     unittest.main()

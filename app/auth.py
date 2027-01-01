@@ -289,15 +289,18 @@ def register():
         db.session.flush()
 
         gmail_ready = is_gmail_configured()
-        _issue_email_verification(user, send_now=gmail_ready)
+        _, _, mail_res = _issue_email_verification(user, send_now=gmail_ready)
 
         db.session.commit()
         _register_limiter.record(ip_key)
-        log_audit_event(user.id, 'REGISTER', f'email={email} ref={ref_input or "-"}', _client_ip())
+        log_audit_event(user.id, 'REGISTER', f'email={email} ref={ref_input or "-"} mail_ok={int(bool(mail_res.get("ok")))}', _client_ip())
 
         if gmail_ready:
             session['pending_verify_uid'] = user.id
-            flash(f'สมัครสมาชิกสำเร็จ! ยืนยันอีเมลที่ {_mask_email(email)} แล้วรอแอดมินอนุมัติก่อนใช้งาน', 'success')
+            if mail_res.get('ok'):
+                flash(f'สมัครสมาชิกสำเร็จ! ส่งรหัส OTP 6 หลักไปยัง {_mask_email(email)} แล้ว ยืนยันอีเมลแล้วรอแอดมินอนุมัติก่อนใช้งาน', 'success')
+            else:
+                flash(f'สมัครสมาชิกสำเร็จ แต่ส่งอีเมลไปยัง {_mask_email(email)} ยังไม่สำเร็จ กรุณากด "ส่งรหัสยืนยันอีกครั้ง" ด้านล่าง', 'warning')
             return redirect(url_for('auth.verify_email'))
 
         flash('สมัครสมาชิกสำเร็จ กรุณาเข้าสู่ระบบ แล้วรอแอดมินอนุมัติก่อนใช้งาน', 'success')
@@ -474,6 +477,47 @@ def resend_verification():
 
     if current_user.is_authenticated and (request.referrer or '').endswith('/settings'):
         return redirect(url_for('main.settings'))
+    return redirect(url_for('auth.verify_email'))
+
+
+@bp.route('/verify-email/change-email', methods=['POST'])
+def change_verify_email():
+    user = _resolve_pending_verify_user()
+    if user is None:
+        flash('กรุณาเข้าสู่ระบบหรือสมัครสมาชิกก่อนแก้ไขอีเมล', 'info')
+        return redirect(url_for('auth.login'))
+    if bool(user.email_verified):
+        flash('อีเมลนี้ยืนยันไปแล้ว (เปลี่ยนอีเมลได้ที่หน้าตั้งค่า)', 'info')
+        return redirect(_home_url_for(user) if current_user.is_authenticated else url_for('auth.login'))
+    if not check_rate_limit('change_verify_email', str(user.id), limit=5, window_sec=600):
+        flash('เปลี่ยนอีเมลบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่', 'danger')
+        return redirect(url_for('auth.verify_email'))
+
+    new_email = (request.form.get('new_email') or '').strip().lower()
+    if not new_email or not EMAIL_PATTERN.match(new_email) or len(new_email) > 120:
+        flash('กรุณากรอกอีเมลใหม่ที่ถูกต้อง', 'warning')
+        return redirect(url_for('auth.verify_email'))
+
+    dup = User.query.filter(func.lower(User.email) == new_email, User.id != user.id).first()
+    if dup:
+        flash('อีเมลนี้ถูกใช้กับบัญชีอื่นแล้ว', 'warning')
+        return redirect(url_for('auth.verify_email'))
+
+    old_email = user.email
+    user.email = new_email
+    user.email_verified = False
+    user.email_verified_at = None
+    gmail_ready = is_gmail_configured()
+    _, _, mail_res = _issue_email_verification(user, send_now=gmail_ready)
+    db.session.commit()
+    log_audit_event(user.id, 'CHANGE_VERIFY_EMAIL', f'{old_email} -> {new_email}', _client_ip())
+
+    if gmail_ready and mail_res.get('ok'):
+        flash(f'เปลี่ยนอีเมลเป็น {_mask_email(new_email)} และส่งรหัส OTP ใหม่แล้ว', 'success')
+    elif gmail_ready:
+        flash(f'เปลี่ยนอีเมลเป็น {_mask_email(new_email)} แล้ว แต่ส่งอีเมลไม่สำเร็จ กรุณากดส่งรหัสอีกครั้ง', 'warning')
+    else:
+        flash(f'เปลี่ยนอีเมลเป็น {_mask_email(new_email)} เรียบร้อยแล้ว', 'success')
     return redirect(url_for('auth.verify_email'))
 
 

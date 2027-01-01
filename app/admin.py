@@ -112,12 +112,25 @@ def index():
             report_posts[p.id] = p
 
     raw_smtp_pw = get_platform_setting('smtp_app_password', '')
+    smtp_email_val = get_platform_setting('smtp_email', '')
+    smtp_enabled_val = str(get_platform_setting('smtp_enabled', '0')).strip().lower() in ('1', 'true', 'yes', 'on')
     gmail_cfg = {
-        'smtp_email': get_platform_setting('smtp_email', ''),
+        'smtp_email': smtp_email_val,
         'has_smtp_password': bool(raw_smtp_pw),
         'masked_smtp_password': f"••••••••{raw_smtp_pw[-4:]}" if len(raw_smtp_pw) >= 4 else ('••••••••' if raw_smtp_pw else ''),
         'smtp_from_name': get_platform_setting('smtp_from_name', 'Stupid Bot') or 'Stupid Bot',
-        'smtp_enabled': str(get_platform_setting('smtp_enabled', '0')).strip().lower() in ('1', 'true', 'yes', 'on'),
+        'smtp_enabled': smtp_enabled_val,
+        'smtp_configured': bool(smtp_enabled_val and smtp_email_val and raw_smtp_pw),
+        'smtp_last_test_at': get_platform_setting('smtp_last_test_at', ''),
+        'smtp_last_test_ok': get_platform_setting('smtp_last_test_ok', ''),
+        'smtp_last_test_to': get_platform_setting('smtp_last_test_to', ''),
+        'smtp_last_test_msg': get_platform_setting('smtp_last_test_msg', ''),
+        'verified_count': sum(1 for u in users if bool(u.email_verified)),
+        'unverified_count': sum(1 for u in users if not u.is_admin and not bool(u.email_verified)),
+        'unverified_approved_count': sum(
+            1 for u in users
+            if not u.is_admin and not bool(u.email_verified) and (u.approval_status or '').upper() == 'APPROVED'
+        ),
     }
 
     from app.playstore_api import get_playstore_config
@@ -159,25 +172,83 @@ def update_gmail_config():
     smtp_from_name = (request.form.get('smtp_from_name') or 'Stupid Bot').strip()[:80] or 'Stupid Bot'
     smtp_enabled = '1' if str(request.form.get('smtp_enabled') or '').strip().lower() in ('1', 'true', 'on', 'yes') else '0'
 
+    existing_pw = get_platform_setting('smtp_app_password', '') or ''
+    effective_pw = smtp_app_password or existing_pw
+    if smtp_enabled == '1' and (not smtp_email or '@' not in smtp_email or not effective_pw):
+        flash('กรุณากรอกอีเมล Gmail และ Google App Password 16 หลักให้ครบก่อนเปิดใช้งาน', 'warning')
+        return _admin_redirect('gmail')
+
     set_platform_setting('smtp_email', smtp_email, is_secret=False)
     if smtp_app_password:
         set_platform_setting('smtp_app_password', smtp_app_password, is_secret=True)
     set_platform_setting('smtp_from_name', smtp_from_name, is_secret=False)
     set_platform_setting('smtp_enabled', smtp_enabled, is_secret=False)
     log_audit_event(current_user.id, 'ADMIN_GMAIL_CONFIG', f'enabled={smtp_enabled} email={smtp_email}', request.remote_addr or '')
-    flash('บันทึกการตั้งค่า Gmail SMTP เรียบร้อยแล้ว (App Password เข้ารหัส Fernet)', 'success')
-    return redirect(url_for('admin.index'))
+    status_lbl = 'เปิดใช้งานแล้ว' if smtp_enabled == '1' else 'บันทึกไว้ (ยังปิดอยู่)'
+    flash(f'บันทึกการตั้งค่า Gmail SMTP เรียบร้อยแล้ว — {status_lbl} (App Password เข้ารหัส Fernet)', 'success')
+    return _admin_redirect('gmail')
+
+
+@bp.route('/gmail-toggle', methods=['POST'])
+@admin_required
+def toggle_gmail_enabled():
+    currently_on = str(get_platform_setting('smtp_enabled', '0')).strip().lower() in ('1', 'true', 'yes', 'on')
+    target_on = not currently_on
+    email = (get_platform_setting('smtp_email', '') or '').strip()
+    pw = get_platform_setting('smtp_app_password', '') or ''
+    if target_on and (not email or '@' not in email or not pw):
+        flash('ยังเปิดใช้งานไม่ได้ — กรุณาตั้งค่าอีเมล Gmail และ App Password 16 หลักก่อน', 'warning')
+        return _admin_redirect('gmail')
+    set_platform_setting('smtp_enabled', '1' if target_on else '0', is_secret=False)
+    log_audit_event(current_user.id, 'ADMIN_GMAIL_TOGGLE', f'enabled={"1" if target_on else "0"}', request.remote_addr or '')
+    flash('เปิดใช้งานการยืนยันอีเมลสมาชิกแล้ว' if target_on else 'ปิดการบังคับยืนยันอีเมลชั่วคราวแล้ว', 'success')
+    return _admin_redirect('gmail')
+
+
+@bp.route('/gmail-clear', methods=['POST'])
+@admin_required
+def clear_gmail_config():
+    set_platform_setting('smtp_app_password', '', is_secret=True)
+    set_platform_setting('smtp_enabled', '0', is_secret=False)
+    set_platform_setting('smtp_last_test_ok', '', is_secret=False)
+    set_platform_setting('smtp_last_test_msg', '', is_secret=False)
+    log_audit_event(current_user.id, 'ADMIN_GMAIL_CLEAR', 'cleared smtp_app_password and disabled smtp', request.remote_addr or '')
+    flash('ล้าง Google App Password และปิดการยืนยันอีเมลเรียบร้อยแล้ว', 'info')
+    return _admin_redirect('gmail')
+
+
+@bp.route('/gmail-verify-approved', methods=['POST'])
+@admin_required
+def mark_approved_emails_verified():
+    from datetime import datetime
+    now = datetime.utcnow()
+    rows = User.query.filter(
+        User.is_admin.is_(False),
+        User.approval_status == 'APPROVED',
+        User.email_verified.is_(False),
+    ).all()
+    for u in rows:
+        u.email_verified = True
+        u.email_verified_at = now
+        u.email_otp_hash = ''
+        u.email_otp_expires_at = None
+    db.session.commit()
+    log_audit_event(current_user.id, 'ADMIN_VERIFY_APPROVED_EMAILS', f'count={len(rows)}', request.remote_addr or '')
+    flash(f'ยืนยันอีเมลให้สมาชิกเดิมที่อนุมัติแล้วจำนวน {len(rows)} บัญชีเรียบร้อยแล้ว', 'success')
+    return _admin_redirect('gmail')
 
 
 @bp.route('/gmail-test', methods=['POST'])
 @admin_required
 def test_gmail_config():
+    from datetime import datetime, timedelta
     to_email = (request.form.get('test_email') or '').strip().lower()
     if not to_email:
         to_email = (get_platform_setting('smtp_email', '') or getattr(current_user, 'email', '') or '').strip().lower()
     if not to_email or '@' not in to_email:
         flash('กรุณาระบุอีเมลปลายทางสำหรับทดสอบ', 'warning')
-        return redirect(url_for('admin.index'))
+        return _admin_redirect('gmail')
+    stamp = (datetime.utcnow() + timedelta(hours=7)).strftime('%d %b %Y %H:%M')
     try:
         from app.mailer import send_gmail_html
         res = send_gmail_html(
@@ -186,13 +257,25 @@ def test_gmail_config():
             '<div style="font-family:sans-serif;padding:24px;background:#F7F8FA;"><div style="max-width:480px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;padding:24px;"><h2 style="margin:0 0 8px;color:#0F172A;">Stupid Bot</h2><p style="color:#526071;margin:0;">การเชื่อมต่อ Gmail SMTP สำหรับส่งรหัสยืนยันอีเมลและรีเซ็ตรหัสผ่านพร้อมใช้งานแล้ว</p></div></div>',
             text_body='Stupid Bot — การเชื่อมต่อ Gmail SMTP พร้อมใช้งานแล้ว',
         )
+        set_platform_setting('smtp_last_test_at', stamp, is_secret=False)
+        set_platform_setting('smtp_last_test_to', to_email, is_secret=False)
         if res.get('ok'):
+            set_platform_setting('smtp_last_test_ok', '1', is_secret=False)
+            set_platform_setting('smtp_last_test_msg', 'ส่งอีเมลทดสอบสำเร็จ', is_secret=False)
             flash(f'ส่งอีเมลทดสอบไปยัง {to_email} เรียบร้อยแล้ว', 'success')
         else:
-            flash(f"ส่งอีเมลไม่สำเร็จ: {res.get('error', 'Unknown error')}", 'danger')
+            err = str(res.get('error', 'Unknown error'))[:180]
+            set_platform_setting('smtp_last_test_ok', '0', is_secret=False)
+            set_platform_setting('smtp_last_test_msg', err, is_secret=False)
+            flash(f'ส่งอีเมลไม่สำเร็จ: {err}', 'danger')
     except Exception as exc:
-        flash(f'ส่งอีเมลไม่สำเร็จ: {str(exc)}', 'danger')
-    return redirect(url_for('admin.index'))
+        err = str(exc)[:180]
+        set_platform_setting('smtp_last_test_at', stamp, is_secret=False)
+        set_platform_setting('smtp_last_test_to', to_email, is_secret=False)
+        set_platform_setting('smtp_last_test_ok', '0', is_secret=False)
+        set_platform_setting('smtp_last_test_msg', err, is_secret=False)
+        flash(f'ส่งอีเมลไม่สำเร็จ: {err}', 'danger')
+    return _admin_redirect('gmail')
 
 
 @bp.route('/reports/<int:report_id>/resolve', methods=['POST'])
@@ -373,6 +456,16 @@ def update_user(user_id):
         db.session.commit()
         log_audit_event(current_user.id, 'ADMIN_FORCE_LOGOUT', f'user={user.username}', request.remote_addr or '')
         flash(f'บังคับให้ {user.username} เข้าสู่ระบบใหม่แล้ว', 'success')
+
+    elif action == 'verify_email':
+        from datetime import datetime
+        user.email_verified = True
+        user.email_verified_at = datetime.utcnow()
+        user.email_otp_hash = ''
+        user.email_otp_expires_at = None
+        db.session.commit()
+        log_audit_event(current_user.id, 'ADMIN_VERIFY_EMAIL', f'user={user.username}', request.remote_addr or '')
+        flash(f'ยืนยันอีเมลของ {user.username} แล้ว', 'success')
 
     return _admin_redirect(tab)
 
