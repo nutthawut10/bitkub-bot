@@ -81,120 +81,119 @@
         {% endif %}
     </section>
 
-    <!-- 2. Wallet Vault Cards -->
+    <!-- 2. Wallet Vault Cards (Compact Modern iOS 26) -->
     <section class="mb-4">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <h5 class="fw-bold mb-0">กระเป๋าทั้งหมด {{ summary.wallet_cards|length }} ใบ</h5>
-            <small class="text-secondary">ตัวเลขหลักคือมูลค่ารวมเงินสดและเหรียญ</small>
+        <div class="d-flex justify-content-between align-items-baseline gap-2 mb-2 px-1">
+            <h6 class="fw-bold mb-0">กระเป๋าทั้งหมด <span class="text-secondary fw-semibold tabular-nums">({{ summary.wallet_cards|length }})</span></h6>
+            <small class="text-secondary" style="font-size:0.72rem;">รวมเงินสด + เหรียญ</small>
         </div>
-        <div class="row g-3">
+        <div class="wallet-grid-v2">
             {% for card in summary.wallet_cards %}
             {% set w = card.wallet %}
-            <div class="col-12 col-md-6">
-                <div class="ios-card p-3 h-100 d-flex flex-column justify-content-between gap-2 wallet-card" style="border-top: 3px solid {{ w.color }};">
-                    <div>
-                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                            <div class="d-flex align-items-center gap-2 min-w-0">
-                                <div class="d-flex align-items-center justify-content-center rounded-3 flex-shrink-0"
-                                     style="width:38px;height:38px;background:{{ w.color }}22;color:{{ w.color }};">
-                                    <i class="fas {{ w.icon }}"></i>
-                                </div>
-                                <div class="min-w-0">
-                                    <div class="fw-bold text-truncate">{{ w.name }}</div>
-                                    <div class="text-secondary" style="font-size:0.7rem;">
-                                        {{ 'กระเป๋าแยกบอท' if w.wallet_type == 'BOT_VAULT' else w.wallet_type }}
-                                        {% if card.active_bot_count %} · {{ card.active_bot_count }} บอททำงาน{% endif %}
-                                    </div>
-                                </div>
-                            </div>
-                            <form method="POST" action="{{ url_for('main.wallets_toggle_lock', wallet_id=w.id) }}" class="m-0">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="btn btn-sm rounded-pill px-2 py-1 {{ 'btn-outline-danger' if w.is_locked else 'btn-outline-secondary' }}"
-                                        title="{{ 'ปลดล็อกกระเป๋า' if w.is_locked else 'ล็อกกระเป๋า (ห้ามบอทดึงเงิน)' }}" style="font-size:0.7rem;">
-                                    <i class="fas fa-{{ 'lock' if w.is_locked else 'lock-open' }}"></i>
-                                </button>
-                            </form>
-                        </div>
-
-                        {% set v_eq = card.get('vault_equity', card.balance_thb) %}
-                        <div class="fw-bold tabular-nums mb-1" style="font-size:1.45rem;">฿{{ "{:,.2f}".format(v_eq) }}</div>
-                        <div class="wallet-cash-row tabular-nums">
-                            <span>เงินสด <strong>฿{{ "{:,.2f}".format(card.balance_thb) }}</strong></span>
-                            <span>เหรียญ <strong>฿{{ "{:,.2f}".format(card.net_coin_value or 0) }}</strong></span>
-                            <span>{{ card.pct_of_total }}% ของพอร์ต</span>
-                        </div>
-
-                        {% if card.get('holdings') %}
-                        <div class="wallet-holdings">
-                            {% for h in card.holdings %}
-                            <div class="wallet-holding-row">
-                                <div>
-                                    <strong>{{ h.base }}</strong>
-                                    <span class="text-secondary tabular-nums">{{ "{:,.6f}".format(h.qty) }}</span>
-                                </div>
-                                <div class="text-end tabular-nums">
-                                    <strong>฿{{ "{:,.2f}".format(h.net_value_thb) }}</strong>
-                                    <div class="text-secondary">ทุน ฿{{ "{:,.2f}".format(h.cost_basis_thb) }}</div>
-                                </div>
-                            </div>
-                            {% endfor %}
-                        </div>
-                        {% endif %}
-
-                        {% set net_p = card.get('net_profit_thb', 0.0) or 0.0 %}
-                        {% set net_roi = card.get('net_roi_pct', 0.0) or 0.0 %}
-                        {% set tot_dep = card.get('total_deposited_thb', 0.0) or 0.0 %}
-                        {% set tot_fee = card.get('total_fees_thb', 0.0) or 0.0 %}
-                        {% if w.wallet_type == 'BOT_VAULT' or tot_dep > 0 or tot_fee > 0 or net_p != 0 %}
-                        <div class="d-flex flex-column gap-1 mt-2 tabular-nums" style="font-size:0.72rem;">
-                            <div class="d-flex justify-content-between">
-                                <span class="text-secondary">กำไรสุทธิ</span>
-                                <span class="fw-semibold {{ 'text-success' if net_p >= 0 else 'text-danger' }}">
-                                    {{ '+' if net_p > 0 else ('-' if net_p < 0 else '') }}฿{{ "{:,.2f}".format(net_p|abs) }}
-                                    ({{ '+' if net_roi > 0 else '' }}{{ "{:,.2f}".format(net_roi) }}%)
-                                </span>
-                            </div>
-                            <div class="d-flex justify-content-between text-secondary">
-                                <span>ฝากสะสม ฿{{ "{:,.0f}".format(tot_dep) }}</span>
-                                <span>ค่าธรรมเนียม ฿{{ "{:,.2f}".format(tot_fee) }}</span>
+            {% set v_eq = card.get('vault_equity', card.balance_thb) %}
+            {% set net_p = card.get('net_profit_thb', 0.0) or 0.0 %}
+            {% set net_roi = card.get('net_roi_pct', 0.0) or 0.0 %}
+            {% set tot_dep = card.get('total_deposited_thb', 0.0) or 0.0 %}
+            {% set tot_fee = card.get('total_fees_thb', 0.0) or 0.0 %}
+            <article class="wallet-card-v2 {% if w.is_locked %}is-locked{% endif %}">
+                <div class="wallet-v2-head">
+                    <div class="wallet-v2-ident min-w-0">
+                        <span class="wallet-v2-icon" style="background:{{ w.color }}1C;color:{{ w.color }};">
+                            <i class="fas {{ w.icon }}" aria-hidden="true"></i>
+                        </span>
+                        <div class="min-w-0">
+                            <div class="wallet-v2-name text-truncate">{{ w.name }}</div>
+                            <div class="wallet-v2-sub text-truncate">
+                                {{ 'กระเป๋าบอท' if w.wallet_type == 'BOT_VAULT' else w.wallet_type }}
+                                {% if card.active_bot_count %}<span class="wallet-v2-dot" style="background:{{ w.color }};"></span>{{ card.active_bot_count }} บอท{% endif %}
+                                {% if w.is_locked %}<span class="wallet-v2-lock-tag"><i class="fas fa-lock me-1"></i>ล็อกอยู่</span>{% endif %}
                             </div>
                         </div>
-                        {% endif %}
-
-                        {% if w.is_locked %}
-                        <span class="ios-pill ios-badge-high mt-2" style="font-size:0.64rem;"><i class="fas fa-shield me-1"></i>ล็อกอยู่ บอทใช้เงินไม่ได้</span>
-                        {% endif %}
                     </div>
-
-                    <div class="d-flex gap-1 pt-2 border-top border-secondary-subtle">
-                        {% if w.code != 'MAIN' %}
-                        <button type="button" class="ios-btn-primary ios-btn-sm flex-grow-1 py-1 px-2" style="font-size:0.72rem;"
-                                onclick="openTopupModal({{ w.id }}, '{{ w.name|e }}')">
-                            เติมเงิน
-                        </button>
-                        {% else %}
-                        <button type="button" class="ios-btn-secondary ios-btn-sm flex-grow-1 py-1 px-2" style="font-size:0.72rem;"
-                                onclick="prefillDeposit({{ w.id }}, '{{ w.name|e }}')">
-                            ปรับยอด
-                        </button>
-                        {% endif %}
-                        <button type="button" class="ios-btn-secondary ios-btn-sm flex-grow-1 py-1 px-2" style="font-size:0.72rem;"
-                                onclick="prefillTransfer({{ w.id }})">
-                            โอนย้าย
-                        </button>
-                        {% if w.wallet_type in ('CUSTOM', 'BOT_VAULT') and card.active_bot_count == 0 %}
-                        <form method="POST" action="{{ url_for('main.wallets_delete', wallet_id=w.id) }}" class="m-0 js-delete-wallet-form"
-                              data-wallet-name="{{ w.name|e }}">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-2 py-1" title="ลบกระเป๋า"
-                                    onclick="confirmDeleteWallet(this)">
-                                <i class="fas fa-trash-alt"></i>
-                            </button>
-                        </form>
-                        {% endif %}
+                    <div class="wallet-v2-balance text-end flex-shrink-0">
+                        <div class="wallet-v2-eq tabular-nums">฿{{ "{:,.2f}".format(v_eq) }}</div>
+                        <div class="wallet-v2-pct tabular-nums">{{ card.pct_of_total }}%</div>
                     </div>
                 </div>
-            </div>
+
+                <div class="wallet-v2-meta tabular-nums">
+                    <span>สด <strong>฿{{ "{:,.2f}".format(card.balance_thb) }}</strong></span>
+                    <span class="wallet-v2-sep">·</span>
+                    <span>เหรียญ <strong>฿{{ "{:,.2f}".format(card.net_coin_value or 0) }}</strong></span>
+                    {% if w.wallet_type == 'BOT_VAULT' or tot_dep > 0 or tot_fee > 0 or net_p != 0 %}
+                    <span class="wallet-v2-sep">·</span>
+                    <span class="{{ 'text-success' if net_p >= 0 else 'text-danger' }} fw-semibold">
+                        สุทธิ {{ '+' if net_p > 0 else ('-' if net_p < 0 else '') }}฿{{ "{:,.2f}".format(net_p|abs) }} ({{ '+' if net_roi > 0 else '' }}{{ "{:,.1f}".format(net_roi) }}%)
+                    </span>
+                    {% endif %}
+                </div>
+
+                {% if tot_dep > 0 or tot_fee > 0 %}
+                <div class="wallet-v2-substats tabular-nums">
+                    <span>ฝากสะสม ฿{{ "{:,.0f}".format(tot_dep) }}</span>
+                    <span>ค่าธรรมเนียม ฿{{ "{:,.2f}".format(tot_fee) }}</span>
+                </div>
+                {% endif %}
+
+                {% if card.get('holdings') %}
+                <details class="wallet-v2-holdings">
+                    <summary>
+                        <span><i class="fas fa-coins me-1"></i>เหรียญในกระเป๋า ({{ card.holdings|length }})</span>
+                        <i class="fas fa-chevron-down wallet-v2-chev" aria-hidden="true"></i>
+                    </summary>
+                    <div class="wallet-holdings mt-1">
+                        {% for h in card.holdings %}
+                        <div class="wallet-holding-row">
+                            <div>
+                                <strong>{{ h.base }}</strong>
+                                <span class="text-secondary tabular-nums">{{ "{:,.6f}".format(h.qty) }}</span>
+                            </div>
+                            <div class="text-end tabular-nums">
+                                <strong>฿{{ "{:,.2f}".format(h.net_value_thb) }}</strong>
+                                <div class="text-secondary">ทุน ฿{{ "{:,.2f}".format(h.cost_basis_thb) }}</div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </details>
+                {% endif %}
+
+                <div class="wallet-v2-actions">
+                    {% if w.code != 'MAIN' %}
+                    <button type="button" class="wallet-v2-btn is-primary"
+                            onclick="openTopupModal({{ w.id }}, '{{ w.name|e }}')">
+                        <i class="fas fa-plus" aria-hidden="true"></i><span>เติมเงิน</span>
+                    </button>
+                    {% else %}
+                    <button type="button" class="wallet-v2-btn"
+                            onclick="prefillDeposit({{ w.id }}, '{{ w.name|e }}')">
+                        <i class="fas fa-sliders" aria-hidden="true"></i><span>ปรับยอด</span>
+                    </button>
+                    {% endif %}
+                    <button type="button" class="wallet-v2-btn"
+                            onclick="prefillTransfer({{ w.id }})">
+                        <i class="fas fa-arrow-right-arrow-left" aria-hidden="true"></i><span>โอนย้าย</span>
+                    </button>
+                    <form method="POST" action="{{ url_for('main.wallets_toggle_lock', wallet_id=w.id) }}" class="m-0 flex-shrink-0">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="wallet-v2-icon-btn {{ 'is-danger' if w.is_locked else '' }}"
+                                title="{{ 'ปลดล็อกกระเป๋า' if w.is_locked else 'ล็อกกระเป๋า (ห้ามบอทดึงเงิน)' }}"
+                                aria-label="{{ 'ปลดล็อกกระเป๋า' if w.is_locked else 'ล็อกกระเป๋า' }}">
+                            <i class="fas fa-{{ 'lock' if w.is_locked else 'lock-open' }}"></i>
+                        </button>
+                    </form>
+                    {% if w.wallet_type in ('CUSTOM', 'BOT_VAULT') and card.active_bot_count == 0 %}
+                    <form method="POST" action="{{ url_for('main.wallets_delete', wallet_id=w.id) }}" class="m-0 flex-shrink-0 js-delete-wallet-form"
+                          data-wallet-name="{{ w.name|e }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="button" class="wallet-v2-icon-btn is-danger" title="ลบกระเป๋า" aria-label="ลบกระเป๋า"
+                                onclick="confirmDeleteWallet(this)">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </form>
+                    {% endif %}
+                </div>
+            </article>
             {% endfor %}
         </div>
     </section>

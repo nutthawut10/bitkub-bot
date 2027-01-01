@@ -7147,3 +7147,225 @@ body {
         font-size: 0.74rem;
     }
 }
+
+/* ==========================================================================
+   iOS 26 Compact Modern Wallet Cards (Apple Wallet / Revolut Inspired)
+   ========================================================================== */
+.wallet-hero {
+    border-radius: 26px !important;
+    background:
+        linear-gradient(155deg, rgba(10, 108, 245, 0.055) 0%, rgba(255, 255, 255, 0) 50%),
+        #FFFFFF;
+}
+[data-bs-theme="dark"] .wallet-hero {
+    background:
+        linear-gradient(155deg, rgba(90, 169, 255, 0.11) 0%, rgba(17, 26, 43, 0) 55%),
+        #111A2B;
+}
+.wallet-grid-v2 {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px;
+}
+@media (min-width: 768px) {
+    .wallet-grid-v2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+    }
+}
+@media (min-width: 1200px) {
+    .wallet-grid-v2 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+.wallet-card-v2 {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 13px 14px 12px;
+    border-radius: 20px;
+    background: #FFFFFF;
+    border: 1px solid var(--ios-glass-border);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 8px 22px -12px rgba(15, 23, 42, 0.09);
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease, box-shadow 0.2s ease;
+}
+.wallet-card-v2:hover {
+    transform: translateY(-1px);
+    border-color: rgba(var(--bs-primary-rgb), 0.20);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05), 0 14px 30px -14px rgba(10, 108, 245, 0.18);
+}
+[data-bs-theme="dark"] .wallet-card-v2 {
+    background: #111A2B;
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 10px 26px -12px rgba(0, 0, 0, 0.5);
+}
+.wallet-card-v2.is-locked {
+    border-color: rgba(225, 29, 72, 0.28);
+}
+.wallet-v2-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.wallet-v2-ident {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.wallet-v2-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.92rem;
+    flex-shrink: 0;
+}
+.wallet-v2-name {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--ios-text);
+    line-height: 1.25;
+}
+.wallet-v2-sub {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.68rem;
+    color: var(--ios-text-tertiary);
+    margin-top: 1px;
+}
+.wallet-v2-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    display: inline-block;
+}
+.wallet-v2-lock-tag {
+    color: var(--ios-red);
+    font-weight: 600;
+}
+.wallet-v2-eq {
+    font-size: 1.12rem;
+    font-weight: 700;
+    color: var(--ios-text);
+    letter-spacing: -0.02em;
+    line-height: 1.18;
+}
+.wallet-v2-pct {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: var(--ios-text-tertiary);
+    margin-top: 1px;
+}
+.wallet-v2-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    font-size: 0.72rem;
+    color: var(--ios-text-secondary);
+}
+.wallet-v2-meta strong { color: var(--ios-text); font-weight: 600; }
+.wallet-v2-sep { opacity: 0.4; }
+.wallet-v2-substats {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.68rem;
+    color: var(--ios-text-tertiary);
+    padding: 5px 9px;
+    border-radius: 10px;
+    background: var(--ios-glass-bg-subtle);
+}
+.wallet-v2-holdings summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px;
+    border-radius: 10px;
+    font-size: 0.71rem;
+    font-weight: 600;
+    color: var(--ios-blue);
+    background: rgba(var(--bs-primary-rgb), 0.06);
+    cursor: pointer;
+}
+.wallet-v2-holdings summary::-webkit-details-marker { display: none; }
+.wallet-v2-chev {
+    font-size: 0.62rem;
+    transition: transform 0.18s ease;
+}
+.wallet-v2-holdings[open] .wallet-v2-chev { transform: rotate(180deg); }
+.wallet-v2-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid var(--ios-separator);
+}
+.wallet-v2-btn {
+    appearance: none;
+    flex: 1 1 0;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--ios-glass-border);
+    background: var(--ios-pill-bg);
+    color: var(--ios-text);
+    font-size: 0.74rem;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: transform 0.12s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+.wallet-v2-btn i { font-size: 0.68rem; }
+.wallet-v2-btn:hover {
+    background: rgba(var(--bs-primary-rgb), 0.10);
+    border-color: rgba(var(--bs-primary-rgb), 0.24);
+    color: var(--ios-blue);
+}
+.wallet-v2-btn:active { transform: scale(0.95); }
+.wallet-v2-btn.is-primary {
+    background: rgba(var(--bs-primary-rgb), 0.11);
+    border-color: rgba(var(--bs-primary-rgb), 0.20);
+    color: var(--ios-blue);
+}
+.wallet-v2-btn.is-primary:hover {
+    background: var(--ios-blue);
+    border-color: transparent;
+    color: #FFFFFF;
+}
+.wallet-v2-icon-btn {
+    appearance: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    border: 1px solid var(--ios-glass-border);
+    background: var(--ios-pill-bg);
+    color: var(--ios-text-secondary);
+    font-size: 0.74rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.12s ease, background-color 0.16s ease, color 0.16s ease;
+}
+.wallet-v2-icon-btn:hover { color: var(--ios-text); background: rgba(var(--bs-primary-rgb), 0.08); }
+.wallet-v2-icon-btn:active { transform: scale(0.92); }
+.wallet-v2-icon-btn.is-danger {
+    color: var(--ios-red);
+    background: rgba(225, 29, 72, 0.08);
+    border-color: rgba(225, 29, 72, 0.20);
+}
+[data-bs-theme="dark"] .wallet-v2-icon-btn.is-danger {
+    background: rgba(251, 113, 133, 0.12);
+    border-color: rgba(251, 113, 133, 0.24);
+}
