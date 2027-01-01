@@ -88,7 +88,9 @@ def password_policy_error(password: str) -> str:
 
 
 def _hash_otp(otp_code: str, user_id: int) -> str:
-    secret = current_app.config.get('SECRET_KEY') or 'dev-secret'
+    secret = str(current_app.config.get('SECRET_KEY') or '').strip()
+    if not secret:
+        raise RuntimeError('SECRET_KEY must be configured for OTP hashing')
     return hashlib.sha256(f'{user_id}:{otp_code}:{secret}'.encode('utf-8')).hexdigest()
 
 
@@ -210,7 +212,7 @@ def login():
 
     if request.method == 'POST':
         ip_key = f'ip:{_client_ip()}'
-        username = (request.form.get('username') or request.form.get('identifier') or '').strip()
+        username = (request.form.get('username') or request.form.get('identifier') or '').strip()[:120]
         password = request.form.get('password') or ''
         user_key = f'user:{username.lower()}' if username else ''
 
@@ -499,6 +501,13 @@ def resend_verification():
             flash(msg, 'warning')
             return redirect(url_for('auth.verify_email'))
 
+    if not check_rate_limit('resend_verify_ip', _client_ip(), limit=10, window_sec=600):
+        msg = 'ขอส่งอีเมลบ่อยเกินกำหนดจากเครือข่ายนี้ กรุณารอสักครู่แล้วลองใหม่'
+        if wants_json:
+            return jsonify({'ok': False, 'error': msg}), 429
+        flash(msg, 'danger')
+        return redirect(url_for('auth.verify_email'))
+
     if not is_gmail_configured():
         msg = 'ระบบยังไม่ได้เปิดใช้งาน Gmail SMTP (ผู้ดูแลสามารถตั้งค่าได้ที่หน้า Admin)'
         if wants_json:
@@ -515,7 +524,8 @@ def resend_verification():
             return jsonify({'ok': True, 'message': msg, 'cooldown_left': OTP_RESEND_COOLDOWN_SEC}), 200
         flash(msg, 'success')
     else:
-        msg = f'ไม่สามารถส่งอีเมลได้ในขณะนี้: {mail_res.get("error", "SMTP error")}'
+        logger.warning('Verification email resend failed for user_id=%s: %s', user.id, mail_res.get('error', 'SMTP error'))
+        msg = 'ไม่สามารถส่งอีเมลยืนยันได้ในขณะนี้ กรุณาลองใหม่อีกครั้งหรือติดต่อผู้ดูแลระบบ'
         if wants_json:
             return jsonify({'ok': False, 'error': msg}), 500
         flash(msg, 'danger')
@@ -534,7 +544,7 @@ def change_verify_email():
     if bool(user.email_verified):
         flash('อีเมลนี้ยืนยันไปแล้ว (เปลี่ยนอีเมลได้ที่หน้าตั้งค่า)', 'info')
         return redirect(_home_url_for(user) if current_user.is_authenticated else url_for('auth.login'))
-    if not check_rate_limit('change_verify_email', str(user.id), limit=5, window_sec=600):
+    if not check_rate_limit('change_verify_email_ip', _client_ip(), limit=10, window_sec=600) or not check_rate_limit('change_verify_email', str(user.id), limit=5, window_sec=600):
         flash('เปลี่ยนอีเมลบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่', 'danger')
         return redirect(url_for('auth.verify_email'))
 
@@ -589,7 +599,7 @@ def forgot_password():
             flash('Too many password reset requests. Please try again later.', 'danger')
             return render_template('forgot_password.html', mode='request', token=''), 429
 
-        identifier = (request.form.get('identifier') or request.form.get('username') or '').strip()
+        identifier = (request.form.get('identifier') or request.form.get('username') or '').strip()[:120]
         user = find_user_by_identifier(identifier)
         if user is not None:
             dispatch_password_reset(user, client_ip=ip)

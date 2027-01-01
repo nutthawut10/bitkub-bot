@@ -4140,5 +4140,142 @@ class TestV4UiPerfTourAndCsvExport(unittest.TestCase):
         self.assertIn('data-notif-cat="bot"', dash_html)
 
 
+class TestSecurityHardeningV5(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            u1 = User(username='sec_user1', email='sec1@example.com', is_active_account=True, email_verified=False, approval_status='APPROVED')
+            u1.set_password('StrongPass123!')
+            u_admin = User(username='sec_admin', email='secadmin@example.com', is_active_account=True, email_verified=True, is_admin=True, approval_status='APPROVED')
+            u_admin.set_password('StrongPass123!')
+            db.session.add_all([u1, u_admin])
+            db.session.commit()
+            self.u1_id = u1.id
+            self.admin_id = u_admin.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def _client(self, user_id):
+        c = self.app.test_client()
+        with c.session_transaction() as sess:
+            sess['_user_id'] = str(user_id)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = 'sec-csrf'
+        return c
+
+    def test_modern_security_headers_and_no_store_on_sensitive_routes(self):
+        anon = self.app.test_client()
+        r_login = anon.get('/login')
+        self.assertEqual(r_login.status_code, 200)
+        self.assertEqual(r_login.headers.get('Cross-Origin-Opener-Policy'), 'same-origin')
+        self.assertEqual(r_login.headers.get('Cross-Origin-Resource-Policy'), 'same-origin')
+        self.assertEqual(r_login.headers.get('X-Permitted-Cross-Domain-Policies'), 'none')
+        self.assertEqual(r_login.headers.get('X-Content-Type-Options'), 'nosniff')
+        self.assertEqual(r_login.headers.get('X-Frame-Options'), 'SAMEORIGIN')
+        self.assertIn("default-src 'self'", r_login.headers.get('Content-Security-Policy', ''))
+
+        # Public version API stays exempt from no-store override
+        r_ver = anon.get('/api/app-version')
+        self.assertEqual(r_ver.status_code, 200)
+        self.assertNotIn('no-store', r_ver.headers.get('Cache-Control', ''))
+
+        # Sensitive authenticated pages & APIs must set private no-store headers
+        admin = self._client(self.admin_id)
+        for path in ('/settings', '/admin/', '/api/notifications/unread', '/api/trades/export.csv'):
+            r = admin.get(path)
+            self.assertEqual(r.status_code, 200, f'Expected 200 on {path}')
+            self.assertIn('no-store', r.headers.get('Cache-Control', ''), f'Missing no-store on {path}')
+            self.assertEqual(r.headers.get('Pragma'), 'no-cache', f'Missing Pragma on {path}')
+
+    def test_max_content_length_and_hash_otp_fail_closed(self):
+        from config import Config as ProdConfig
+        from app.auth import _hash_otp
+        self.assertEqual(ProdConfig.MAX_CONTENT_LENGTH, 25 * 1024 * 1024)
+
+        old_max = self.app.config.get('MAX_CONTENT_LENGTH')
+        try:
+            self.app.config['MAX_CONTENT_LENGTH'] = 64
+            c = self._client(self.u1_id)
+            r_big = c.post(
+                '/api/notifications/test',
+                data='x' * 200,
+                content_type='application/json',
+                headers={'X-CSRFToken': 'sec-csrf'},
+            )
+            self.assertEqual(r_big.status_code, 413)
+        finally:
+            self.app.config['MAX_CONTENT_LENGTH'] = old_max
+
+        old_key = self.app.config['SECRET_KEY']
+        try:
+            self.app.config['SECRET_KEY'] = ''
+            with self.app.app_context():
+                with self.assertRaises(RuntimeError):
+                    _hash_otp('123456', self.u1_id)
+        finally:
+            self.app.config['SECRET_KEY'] = old_key
+
+    def test_resend_verification_ip_rate_limit_and_no_smtp_error_leak(self):
+        from unittest.mock import patch
+        from app.auth import _dynamic_limiters, _dynamic_limiters_lock
+
+        with _dynamic_limiters_lock:
+            _dynamic_limiters.clear()
+
+        c = self._client(self.u1_id)
+        # First request hits mocked SMTP failure -> must NOT leak internal SMTP secret/host detail
+        with patch('app.auth.is_gmail_configured', return_value=True), \
+             patch('app.auth._issue_email_verification', return_value=('111111', 'https://x/v', {'ok': False, 'error': 'SECRET_SMTP_HOST:587 auth trace'})):
+            r_err = c.post(
+                '/resend-verification',
+                json={},
+                headers={'X-CSRFToken': 'sec-csrf', 'X-Requested-With': 'XMLHttpRequest'},
+                environ_base={'REMOTE_ADDR': '10.22.33.44'},
+            )
+            self.assertEqual(r_err.status_code, 500)
+            body = r_err.get_json()
+            self.assertNotIn('SECRET_SMTP_HOST', body.get('error', ''))
+
+        # Simulate 10 more resend calls from same IP -> 11th must return 429
+        statuses = []
+        with patch('app.auth.is_gmail_configured', return_value=True), \
+             patch('app.auth._issue_email_verification', return_value=('222222', 'https://x/v', {'ok': True, 'error': ''})):
+            for _ in range(10):
+                r = c.post(
+                    '/resend-verification',
+                    json={},
+                    headers={'X-CSRFToken': 'sec-csrf', 'X-Requested-With': 'XMLHttpRequest'},
+                    environ_base={'REMOTE_ADDR': '10.22.33.44'},
+                )
+                statuses.append(r.status_code)
+        self.assertIn(429, statuses)
+
+    def test_oversized_identifiers_and_xss_escaping_guards(self):
+        anon = self.app.test_client()
+        anon.get('/login')
+        with anon.session_transaction() as sess:
+            tok = sess['_csrf_token']
+        big_id = 'a' * 5000
+        r_login = anon.post('/login', data={'csrf_token': tok, 'username': big_id, 'password': 'WrongPassword1!'}, follow_redirects=False)
+        self.assertIn(r_login.status_code, (302, 429))
+        r_forgot = anon.post('/forgot-password', data={'csrf_token': tok, 'identifier': big_id}, environ_base={'REMOTE_ADDR': '10.88.77.66'}, follow_redirects=False)
+        self.assertIn(r_forgot.status_code, (302, 429))
+
+        import os
+        for rel, marker in (
+            ('app/templates/dashboard.html', 'escDash(ALLOC_LABELS[idx])'),
+            ('app/templates/dashboard.html', 'escDash(sym)'),
+            ('app/templates/bot_control.html', "escBotHtml(leg.base || '')"),
+            ('app/templates/simulation.html', 'esc(base)'),
+        ):
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), rel), 'r', encoding='utf-8') as f:
+                self.assertIn(marker, f.read(), f'Missing XSS escape guard {marker} in {rel}')
+
+
 if __name__ == '__main__':
     unittest.main()

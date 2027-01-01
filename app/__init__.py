@@ -175,6 +175,9 @@ def create_app(config_class=Config):
             'Permissions-Policy',
             'geolocation=(), microphone=(), camera=(), payment=(), usb=()'
         )
+        response.headers.setdefault('Cross-Origin-Opener-Policy', 'same-origin')
+        response.headers.setdefault('Cross-Origin-Resource-Policy', 'same-origin')
+        response.headers.setdefault('X-Permitted-Cross-Domain-Policies', 'none')
         response.headers.setdefault('Content-Security-Policy', _CSP_POLICY)
         if request.is_secure:
             response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
@@ -186,6 +189,16 @@ def create_app(config_class=Config):
                 response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
             else:
                 response.headers.setdefault('Cache-Control', 'public, max-age=604800')
+        elif (
+            request.path.startswith((
+                '/settings', '/admin', '/wallets', '/bot', '/simulation',
+                '/dashboard', '/smart-trade', '/octobot', '/agent', '/api/',
+            ))
+            and request.path not in ('/api/app-version',)
+            and not request.path.startswith('/api/social/media/')
+        ):
+            response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
+            response.headers['Pragma'] = 'no-cache'
         try:
             from app.seo import apply_seo_headers
             apply_seo_headers(response)
@@ -263,6 +276,12 @@ def create_app(config_class=Config):
         if _is_json_request():
             return jsonify({'error': 'Not found'}), 404
         return render_template('error.html', code=404, message='Page not found.'), 404
+
+    @app.errorhandler(413)
+    def payload_too_large(e):
+        if _is_json_request():
+            return jsonify({'error': 'File or request payload exceeds 25 MB limit.'}), 413
+        return render_template('error.html', code=413, message='ไฟล์หรือข้อมูลมีขนาดใหญ่เกินกำหนด (สูงสุด 25 MB)'), 413
 
     @app.errorhandler(429)
     def too_many_requests(e):

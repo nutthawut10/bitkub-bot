@@ -1811,11 +1811,11 @@
                         const leg = legs[idx];
                         const c = colors[idx % colors.length];
                         const pct = sum > 0 ? ((Number(leg.value_thb || 0) / sum) * 100).toFixed(1) : '0.0';
-                        centerEl.innerHTML = '<span><i class="fund-center-dot" style="background:' + c + ';"></i>' + (leg.base || '') + '</span>' +
+                        centerEl.innerHTML = '<span><i class="fund-center-dot" style="background:' + c + ';"></i>' + escBotHtml(leg.base || '') + '</span>' +
                             '<strong class="tabular-nums">฿' + Number(leg.value_thb || 0).toLocaleString('en-US', { maximumFractionDigits: 0 }) + '</strong>' +
                             '<em class="tabular-nums">' + pct + '%</em>';
                     } else {
-                        centerEl.innerHTML = '<span>' + defaultLabel + '</span><strong class="tabular-nums">' + defaultVal + '</strong>';
+                        centerEl.innerHTML = '<span>' + escBotHtml(defaultLabel) + '</span><strong class="tabular-nums">' + escBotHtml(defaultVal) + '</strong>';
                     }
                 }
                 if (legendEl) {

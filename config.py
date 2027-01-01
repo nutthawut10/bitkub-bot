@@ -87,6 +87,7 @@ class Config:
     REMEMBER_COOKIE_SECURE = SESSION_COOKIE_SECURE
     PERMANENT_SESSION_LIFETIME = timedelta(hours=12)
 
-    # CSRF & Performance
+    # CSRF, Upload Cap & Performance
     CSRF_ENABLED = True
+    MAX_CONTENT_LENGTH = 25 * 1024 * 1024
     SEND_FILE_MAX_AGE_DEFAULT = timedelta(days=7)

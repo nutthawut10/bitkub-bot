@@ -547,7 +547,7 @@ function updateSimOrderPreview() {
 
     const btn = document.getElementById('simSubmitBtn');
     const typeLabel = simOrderType === 'limit' ? 'Limit' : 'Market';
-    btn.innerHTML = `<i class="fas fa-bolt me-1"></i>${simSide === 'BUY' ? 'ซื้อ' : 'ขาย'} ${base} (${typeLabel})`;
+    btn.innerHTML = `<i class="fas fa-bolt me-1"></i>${simSide === 'BUY' ? 'ซื้อ' : 'ขาย'} ${esc(base)} (${esc(typeLabel)})`;
     btn.className = (simSide === 'BUY' ? 'ios-btn-primary' : 'ios-btn-danger') + ' w-100 py-3 fw-bold';
 }
 

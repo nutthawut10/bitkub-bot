@@ -793,6 +793,9 @@
     }
 
     function isDarkMode() { return (document.documentElement.getAttribute('data-bs-theme') || 'light') === 'dark'; }
+    function escDash(s) {
+        return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
 
     function renderCharts() {
         if (typeof Chart === 'undefined') return;
@@ -822,9 +825,9 @@
                         const val = Number(ALLOC_DATA[idx] || 0);
                         const pct = ((val / sumData) * 100).toFixed(1);
                         const dotColor = palette[idx % palette.length];
-                        centerCallout.innerHTML = `<div class="donut-sub"><span class="alloc-legend-dot" style="background:${dotColor};"></span><span>${ALLOC_LABELS[idx]}</span></div><div class="donut-val tabular-nums">${fmtTHB2(val)}</div><div class="donut-pct text-primary tabular-nums">${pct}%</div>`;
+                        centerCallout.innerHTML = `<div class="donut-sub"><span class="alloc-legend-dot" style="background:${dotColor};"></span><span>${escDash(ALLOC_LABELS[idx])}</span></div><div class="donut-val tabular-nums">${fmtTHB2(val)}</div><div class="donut-pct text-primary tabular-nums">${pct}%</div>`;
                     } else {
-                        centerCallout.innerHTML = `<div class="donut-sub">${totalLabel}</div><div class="donut-val tabular-nums">${fmtTHB(TOTAL_BALANCE)}</div>`;
+                        centerCallout.innerHTML = `<div class="donut-sub">${escDash(totalLabel)}</div><div class="donut-val tabular-nums">${fmtTHB(TOTAL_BALANCE)}</div>`;
                     }
                 }
                 if (legendEl) {
@@ -873,7 +876,7 @@
                     const pct = ((Number(ALLOC_DATA[i] || 0) / sumData) * 100).toFixed(1);
                     return `<button type="button" class="alloc-legend-pill tabular-nums" data-idx="${i}">
                         <span class="alloc-legend-dot" style="background:${palette[i % palette.length]};"></span>
-                        <strong>${sym}</strong><span class="text-secondary">${pct}%</span>
+                        <strong>${escDash(sym)}</strong><span class="text-secondary">${pct}%</span>
                     </button>`;
                 }).join('');
                 legendEl.querySelectorAll('.alloc-legend-pill').forEach((btn) => {
