@@ -19,6 +19,7 @@ _CSP_POLICY = (
     "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; "
     "img-src 'self' data: blob: https:; "
     "connect-src 'self' https://api.bitkub.com https://cdn.jsdelivr.net; "
+    "worker-src 'self'; "
     "frame-ancestors 'self'; "
     "base-uri 'self'; "
     "form-action 'self'"
@@ -178,8 +179,13 @@ def create_app(config_class=Config):
         if request.is_secure:
             response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
 
-        if request.path.startswith('/static/'):
-            response.headers.setdefault('Cache-Control', 'public, max-age=604800')
+        if request.path == '/sw.js':
+            response.headers['Cache-Control'] = 'no-cache, must-revalidate'
+        elif request.path.startswith('/static/') and not request.path.startswith('/static/uploads/'):
+            if request.args.get('v'):
+                response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+            else:
+                response.headers.setdefault('Cache-Control', 'public, max-age=604800')
         try:
             from app.seo import apply_seo_headers
             apply_seo_headers(response)

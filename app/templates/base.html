@@ -63,13 +63,16 @@
     <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     {% if user_can_use_app %}
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
     {% endif %}
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet"></noscript>
     <link href="{{ url_for('static', filename='css/modern.css') }}?v={{ asset_ver|default('20261207') }}" rel="stylesheet">
 
     <script>
@@ -201,12 +204,21 @@
                             </svg>
                             <span id="socialNotifBadge" data-social-notif-badge class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger {% if unread_notifs <= 0 %}d-none{% endif %}" style="font-size:0.6rem;padding:0.2em 0.45em;">{{ unread_notifs }}</span>
                         </button>
-                        <div class="dropdown-menu dropdown-menu-end ios-notif-dropdown p-0" aria-labelledby="socialNotifBtn">
+                        <div class="dropdown-menu dropdown-menu-end ios-notif-dropdown notif-dropdown-enhanced p-0" aria-labelledby="socialNotifBtn">
                             <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom" style="border-color:var(--ios-separator) !important;">
                                 <span class="fw-bold small" data-i18n="notif.title">การแจ้งเตือน</span>
-                                <a href="/community" class="text-decoration-none" style="font-size:0.74rem;color:var(--ios-blue);" data-i18n="nav.community_short">ชุมชน</a>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style="font-size:0.72rem;color:var(--ios-blue);" data-notif-read-all>อ่านทั้งหมด</button>
                             </div>
-                            <div id="socialNotifList" data-social-notif-list style="max-height:300px;overflow-y:auto;">
+                            <div class="notif-action-strip">
+                                <button type="button" class="notif-enable-pill" data-notif-enable-btn><i class="fas fa-mobile-screen-button me-1"></i>เปิดแจ้งเตือนแถบบน</button>
+                                <button type="button" class="notif-test-pill" data-notif-test-btn><i class="fas fa-bolt me-1"></i>ทดสอบ</button>
+                            </div>
+                            <div class="notif-filter-bar">
+                                <button type="button" class="notif-cat-btn active" data-notif-cat="all">ทั้งหมด</button>
+                                <button type="button" class="notif-cat-btn" data-notif-cat="bot">บอท</button>
+                                <button type="button" class="notif-cat-btn" data-notif-cat="social">ชุมชน</button>
+                            </div>
+                            <div id="socialNotifList" data-social-notif-list style="max-height:320px;overflow-y:auto;">
                                 <div class="p-3 text-center text-secondary small" data-i18n="notif.loading">กำลังโหลด...</div>
                             </div>
                         </div>
@@ -296,12 +308,21 @@
                         </svg>
                         <span data-social-notif-badge class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger {% if unread_notifs_mob <= 0 %}d-none{% endif %}" style="font-size:0.58rem;padding:0.2em 0.42em;">{{ unread_notifs_mob }}</span>
                     </button>
-                    <div class="dropdown-menu ios-notif-dropdown ios-notif-dropdown-mobile p-0" aria-labelledby="socialNotifBtnMob">
+                    <div class="dropdown-menu ios-notif-dropdown ios-notif-dropdown-mobile notif-dropdown-enhanced p-0" aria-labelledby="socialNotifBtnMob">
                         <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom" style="border-color:var(--ios-separator) !important;">
                             <span class="fw-bold small" data-i18n="notif.title">การแจ้งเตือน</span>
-                            <a href="/community" class="text-decoration-none" style="font-size:0.74rem;color:var(--ios-blue);" data-i18n="nav.community_short">ชุมชน</a>
+                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style="font-size:0.72rem;color:var(--ios-blue);" data-notif-read-all>อ่านทั้งหมด</button>
                         </div>
-                        <div data-social-notif-list style="max-height:300px;overflow-y:auto;">
+                        <div class="notif-action-strip">
+                            <button type="button" class="notif-enable-pill" data-notif-enable-btn><i class="fas fa-mobile-screen-button me-1"></i>เปิดแจ้งเตือนแถบบน</button>
+                            <button type="button" class="notif-test-pill" data-notif-test-btn><i class="fas fa-bolt me-1"></i>ทดสอบ</button>
+                        </div>
+                        <div class="notif-filter-bar">
+                            <button type="button" class="notif-cat-btn active" data-notif-cat="all">ทั้งหมด</button>
+                            <button type="button" class="notif-cat-btn" data-notif-cat="bot">บอท</button>
+                            <button type="button" class="notif-cat-btn" data-notif-cat="social">ชุมชน</button>
+                        </div>
+                        <div data-social-notif-list style="max-height:320px;overflow-y:auto;">
                             <div class="p-3 text-center text-secondary small" data-i18n="notif.loading">กำลังโหลด...</div>
                         </div>
                     </div>
@@ -838,11 +859,12 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
     <script src="{{ url_for('static', filename='js/coin_picker.js') }}?v={{ asset_ver|default('20261206') }}"></script>
-    <script src="{{ url_for('static', filename='js/strategy_guide.js') }}?v={{ asset_ver|default('20261206') }}"></script>
-    <script src="{{ url_for('static', filename='js/backtest_modal.js') }}?v={{ asset_ver|default('20261206') }}"></script>
-    <script src="{{ url_for('static', filename='js/web_chat.js') }}?v={{ asset_ver|default('20261207') }}"></script>
-    <script src="{{ url_for('static', filename='js/guided_tour.js') }}?v={{ asset_ver|default('20270101') }}"></script>
-    <script src="{{ url_for('static', filename='js/command_palette.js') }}?v={{ asset_ver|default('20270101') }}"></script>
+    <script src="{{ url_for('static', filename='js/strategy_guide.js') }}?v={{ asset_ver|default('20261206') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/backtest_modal.js') }}?v={{ asset_ver|default('20261206') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/web_chat.js') }}?v={{ asset_ver|default('20261207') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/guided_tour.js') }}?v={{ asset_ver|default('20270101') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/command_palette.js') }}?v={{ asset_ver|default('20270101') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/notifications.js') }}?v={{ asset_ver|default('20270101') }}" defer></script>
     {% endif %}
     <script>
         window.updateGlobalAvatars = function (avatarUrl) {

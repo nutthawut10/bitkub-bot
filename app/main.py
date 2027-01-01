@@ -117,6 +117,7 @@ def _compute_asset_version() -> str:
         'static/js/backtest_modal.js',
         'static/js/guided_tour.js',
         'static/js/command_palette.js',
+        'static/js/notifications.js',
     ):
         p = os.path.join(base_dir, rel)
         try:
@@ -129,8 +130,12 @@ def _compute_asset_version() -> str:
 _ASSET_VER = _compute_asset_version()
 
 
+_ADMIN_PENDING_CACHE = {'ts': 0.0, 'count': 0}
+
+
 @bp.app_context_processor
 def inject_social_globals():
+    import time as _time
     unread = 0
     try:
         if current_user.is_authenticated:
@@ -142,7 +147,11 @@ def inject_social_globals():
     admin_pending_count = 0
     try:
         if current_user.is_authenticated and getattr(current_user, 'is_admin', False):
-            admin_pending_count = User.query.filter_by(approval_status='PENDING').count()
+            now_mono = _time.monotonic()
+            if now_mono - _ADMIN_PENDING_CACHE['ts'] > 15.0:
+                _ADMIN_PENDING_CACHE['count'] = User.query.filter_by(approval_status='PENDING').count()
+                _ADMIN_PENDING_CACHE['ts'] = now_mono
+            admin_pending_count = _ADMIN_PENDING_CACHE['count']
     except Exception:
         admin_pending_count = 0
     return {
@@ -2386,3 +2395,13 @@ def export_trades_csv():
             'X-Content-Type-Options': 'nosniff',
         },
     )
+
+
+@bp.route('/sw.js')
+def service_worker():
+    from flask import send_from_directory
+    static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
+    resp = send_from_directory(static_dir, 'sw.js', mimetype='application/javascript')
+    resp.headers['Service-Worker-Allowed'] = '/'
+    resp.headers['Cache-Control'] = 'no-cache, must-revalidate'
+    return resp

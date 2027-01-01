@@ -1440,40 +1440,104 @@ def api_create_report():
     return jsonify({'ok': True, 'report_id': report.id}), 201
 
 
+_NOTIF_CATEGORIES = {
+    'bot': ('BOT_TRADE', 'BOT_EVENT', 'BOT_CLONE', 'APPROVAL', 'SYSTEM'),
+    'social': ('REACT', 'COMMENT', 'FOLLOW', 'MENTION'),
+}
+
+
+def _serialize_notification_row(n, viewer_id):
+    actor = n.actor
+    target_url = (getattr(n, 'target_url', '') or '').strip()
+    if not target_url:
+        if n.notif_type == 'FOLLOW' and actor:
+            target_url = f'/u/{actor.username}'
+        elif n.notif_type in ('BOT_TRADE', 'BOT_EVENT'):
+            target_url = '/bot'
+        elif n.notif_type == 'APPROVAL':
+            target_url = '/dashboard'
+        elif n.post_id:
+            target_url = f'/community?post={n.post_id}'
+        else:
+            target_url = '/community'
+    return {
+        'id': n.id,
+        'notif_type': n.notif_type,
+        'post_id': n.post_id,
+        'message': n.message,
+        'url': target_url,
+        'is_read': bool(n.is_read),
+        'created_at': _time_ago(n.created_at),
+        'created_at_bkk': _format_bkk(n.created_at),
+        'actor': serialize_user_mini(actor, viewer_id=viewer_id) if actor else None,
+    }
+
+
 @bp.route('/api/social/notifications', methods=['GET'])
 @login_required
 def api_list_notifications():
-    notifs = (
+    category = (request.args.get('category') or 'all').strip().lower()
+    try:
+        limit = max(1, min(50, int(request.args.get('limit', 20))))
+    except (TypeError, ValueError):
+        limit = 20
+    try:
+        since_id = int(request.args.get('since_id', 0))
+    except (TypeError, ValueError):
+        since_id = 0
+
+    q = SocialNotification.query.options(joinedload(SocialNotification.actor)).filter_by(user_id=current_user.id)
+    if category in _NOTIF_CATEGORIES:
+        q = q.filter(SocialNotification.notif_type.in_(_NOTIF_CATEGORIES[category]))
+    if since_id > 0:
+        q = q.filter(SocialNotification.id > since_id)
+
+    notifs = q.order_by(SocialNotification.id.desc()).limit(limit).all()
+    unread_count = SocialNotification.query.filter_by(user_id=current_user.id, is_read=False).count()
+    items = [_serialize_notification_row(n, current_user.id) for n in notifs]
+    latest_id = items[0]['id'] if items else 0
+    return jsonify({'ok': True, 'notifications': items, 'unread_count': unread_count, 'latest_id': latest_id})
+
+
+@bp.route('/api/notifications/unread', methods=['GET'])
+@login_required
+def api_notifications_unread():
+    try:
+        since_id = int(request.args.get('since_id', 0))
+    except (TypeError, ValueError):
+        since_id = 0
+    unread_count = SocialNotification.query.filter_by(user_id=current_user.id, is_read=False).count()
+    latest_row = (
         SocialNotification.query.options(joinedload(SocialNotification.actor))
         .filter_by(user_id=current_user.id)
-        .order_by(SocialNotification.created_at.desc())
-        .limit(20)
-        .all()
+        .order_by(SocialNotification.id.desc())
+        .first()
+    )
+    latest_id = latest_row.id if latest_row else 0
+    latest_payload = None
+    if latest_row and (since_id == 0 or latest_row.id > since_id):
+        latest_payload = _serialize_notification_row(latest_row, current_user.id)
+    return jsonify({
+        'ok': True,
+        'unread_count': unread_count,
+        'latest_id': latest_id,
+        'latest': latest_payload,
+    })
+
+
+@bp.route('/api/notifications/test', methods=['POST'])
+@login_required
+def api_notifications_test():
+    from app.notify import notify_user
+    row = notify_user(
+        current_user.id,
+        'SYSTEM',
+        'ทดสอบการแจ้งเตือนแถบบน Android / ในแอป สำเร็จแล้ว!',
+        target_url='/dashboard',
     )
     unread_count = SocialNotification.query.filter_by(user_id=current_user.id, is_read=False).count()
-    items = []
-    for n in notifs:
-        actor = n.actor
-        target_url = (getattr(n, 'target_url', '') or '').strip() or '/community'
-        if not (getattr(n, 'target_url', '') or '').strip():
-            if n.notif_type == 'FOLLOW' and actor:
-                target_url = f'/u/{actor.username}'
-            elif n.notif_type in ('BOT_TRADE', 'BOT_EVENT'):
-                target_url = '/bot'
-            elif n.post_id:
-                target_url = f'/community?post={n.post_id}'
-        items.append({
-            'id': n.id,
-            'notif_type': n.notif_type,
-            'post_id': n.post_id,
-            'message': n.message,
-            'url': target_url,
-            'is_read': bool(n.is_read),
-            'created_at': _time_ago(n.created_at),
-            'created_at_bkk': _format_bkk(n.created_at),
-            'actor': serialize_user_mini(actor, viewer_id=current_user.id) if actor else None,
-        })
-    return jsonify({'ok': True, 'notifications': items, 'unread_count': unread_count})
+    payload = _serialize_notification_row(row, current_user.id) if row else None
+    return jsonify({'ok': bool(row), 'notification': payload, 'unread_count': unread_count})
 
 
 @bp.route('/api/social/notifications/read', methods=['POST'])

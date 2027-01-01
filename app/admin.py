@@ -401,6 +401,11 @@ def _approve_user(user, admin_id):
     user.approved_at = datetime.utcnow()
     user.approved_by_id = admin_id
     user.is_active_account = True
+    try:
+        from app.notify import notify_user
+        notify_user(user.id, 'APPROVAL', 'บัญชีของคุณได้รับการอนุมัติแล้ว — พร้อมใช้งานทุกฟีเจอร์!', target_url='/dashboard')
+    except Exception:
+        pass
 
 
 @bp.route('/users/bulk-approve', methods=['POST'])
@@ -521,6 +526,11 @@ def update_user(user_id):
         user.email_otp_expires_at = None
         db.session.commit()
         log_audit_event(current_user.id, 'ADMIN_VERIFY_EMAIL', f'user={user.username}', request.remote_addr or '')
+        try:
+            from app.notify import notify_user
+            notify_user(user.id, 'SYSTEM', 'อีเมลของคุณได้รับการยืนยันเรียบร้อยแล้ว', target_url='/settings')
+        except Exception:
+            pass
         flash(f'ยืนยันอีเมลของ {user.username} แล้ว', 'success')
 
     return _admin_redirect(tab)

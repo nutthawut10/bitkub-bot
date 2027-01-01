@@ -4095,6 +4095,50 @@ class TestV4UiPerfTourAndCsvExport(unittest.TestCase):
         self.assertEqual(r_login.status_code, 302)
         self.assertIn('/dashboard', r_login.headers.get('Location', ''))
 
+    def test_in_app_and_android_topbar_notifications_plus_sw_and_cache(self):
+        # Service worker served cleanly with scope & no-cache
+        sw = self.app.test_client().get('/sw.js')
+        self.assertEqual(sw.status_code, 200)
+        self.assertEqual(sw.headers.get('Service-Worker-Allowed'), '/')
+        self.assertIn('no-cache', sw.headers.get('Cache-Control', ''))
+
+        # Versioned static asset gets immutable 1-year Cache-Control
+        st = self.app.test_client().get('/static/js/app.js?v=20270101')
+        self.assertEqual(st.status_code, 200)
+        self.assertIn('immutable', st.headers.get('Cache-Control', ''))
+
+        # Auth-gated notification endpoints
+        anon = self.app.test_client()
+        self.assertEqual(anon.get('/api/notifications/unread').status_code, 401)
+
+        c = self._client(self.u1_id)
+        r_test = c.post('/api/notifications/test', json={}, headers={'X-CSRFToken': 'v4-csrf'})
+        self.assertEqual(r_test.status_code, 200)
+        data_t = r_test.get_json()
+        self.assertTrue(data_t['ok'])
+        nid = data_t['notification']['id']
+
+        r_unread = c.get('/api/notifications/unread?since_id=' + str(nid - 1))
+        self.assertEqual(r_unread.status_code, 200)
+        u_json = r_unread.get_json()
+        self.assertGreaterEqual(u_json['unread_count'], 1)
+        self.assertEqual(u_json['latest']['id'], nid)
+
+        r_bot = c.get('/api/social/notifications?category=bot')
+        self.assertEqual(r_bot.status_code, 200)
+        self.assertGreaterEqual(len(r_bot.get_json()['notifications']), 1)
+
+        # Dashboard loads deferred notifications.js and upgraded bell controls
+        from unittest.mock import patch
+        with patch('app.main.get_client') as m_gc:
+            m_gc.return_value.get_tickers.return_value = {}
+            m_gc.return_value.get_balances.return_value = {}
+            dash_html = c.get('/dashboard').get_data(as_text=True)
+        self.assertIn('notifications.js', dash_html)
+        self.assertIn('data-notif-enable-btn', dash_html)
+        self.assertIn('data-notif-test-btn', dash_html)
+        self.assertIn('data-notif-cat="bot"', dash_html)
+
 
 if __name__ == '__main__':
     unittest.main()

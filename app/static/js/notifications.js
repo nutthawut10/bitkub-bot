@@ -1,0 +1,481 @@
+/* ==========================================================================
+   Stupid Bot — In-App Notification Center + Android Top-Bar Alert Bridge
+   Supports:
+   1. Native Capacitor Android LocalNotifications (status bar heads-up banner)
+   2. Web / Android Chrome PWA ServiceWorker showNotification()
+   3. Slide-in In-App Glass Toast Banner (always works inside webview/browser)
+   ========================================================================== */
+(function () {
+    'use strict';
+
+    const POLL_INTERVAL_MS = 25000;
+    const LAST_SEEN_KEY = 'sb_notif_last_seen_id_v1';
+    const SOUND_KEY = 'sb_notif_os_enabled_v1';
+    const ANDROID_CHANNEL_ID = 'stupidbot_alerts';
+
+    let currentCategory = 'all';
+    let lastKnownId = 0;
+    let initialLoaded = false;
+    let pollTimer = null;
+    let swRegistration = null;
+    let nativeChannelReady = false;
+
+    try {
+        lastKnownId = Number(localStorage.getItem(LAST_SEEN_KEY) || 0) || 0;
+    } catch (e) {
+        lastKnownId = 0;
+    }
+
+    function getCsrfToken() {
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        return meta ? meta.getAttribute('content') || '' : '';
+    }
+
+    function isNativeAndroid() {
+        try {
+            return !!(
+                window.Capacitor &&
+                window.Capacitor.isNativePlatform &&
+                window.Capacitor.isNativePlatform() &&
+                window.Capacitor.Plugins &&
+                window.Capacitor.Plugins.LocalNotifications
+            );
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function getLocalNotifPlugin() {
+        return isNativeAndroid() ? window.Capacitor.Plugins.LocalNotifications : null;
+    }
+
+    function notifIconMeta(type) {
+        const t = String(type || 'SYSTEM').toUpperCase();
+        if (t === 'BOT_TRADE') return { icon: 'fa-robot', cls: 'is-bot', title: 'คำสั่งเทรดบอท' };
+        if (t === 'BOT_EVENT') return { icon: 'fa-bell', cls: 'is-warn', title: 'แจ้งเตือนบอท' };
+        if (t === 'APPROVAL') return { icon: 'fa-circle-check', cls: 'is-ok', title: 'อนุมัติบัญชี' };
+        if (t === 'BOT_CLONE') return { icon: 'fa-clone', cls: 'is-bot', title: 'แชร์บอท' };
+        if (t === 'COMMENT') return { icon: 'fa-comment', cls: 'is-social', title: 'ความคิดเห็นใหม่' };
+        if (t === 'REACT') return { icon: 'fa-heart', cls: 'is-social', title: 'ถูกใจโพสต์' };
+        if (t === 'FOLLOW') return { icon: 'fa-user-plus', cls: 'is-social', title: 'ผู้ติดตามใหม่' };
+        return { icon: 'fa-circle-info', cls: 'is-info', title: 'Stupid Bot' };
+    }
+
+    function updateBadges(count) {
+        const n = Math.max(0, Number(count || 0));
+        document.querySelectorAll('[data-social-notif-badge]').forEach((el) => {
+            el.textContent = n > 99 ? '99+' : String(n);
+            el.classList.toggle('d-none', n <= 0);
+            if (n > 0) {
+                el.classList.remove('sb-badge-pop');
+                void el.offsetWidth;
+                el.classList.add('sb-badge-pop');
+            }
+        });
+    }
+
+    async function ensureServiceWorker() {
+        if (!('serviceWorker' in navigator)) return null;
+        if (swRegistration) return swRegistration;
+        try {
+            swRegistration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+            return swRegistration;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    async function ensureNativeChannel() {
+        const plugin = getLocalNotifPlugin();
+        if (!plugin || nativeChannelReady) return;
+        try {
+            if (plugin.createChannel) {
+                await plugin.createChannel({
+                    id: ANDROID_CHANNEL_ID,
+                    name: 'Stupid Bot Alerts',
+                    description: 'แจ้งเตือนบอทเทรด สถานะบัญชี และกิจกรรมสำคัญบนแถบบน',
+                    importance: 5, // IMPORTANCE_HIGH -> heads-up banner in top bar
+                    visibility: 1,
+                    sound: 'default',
+                    vibration: true,
+                    lights: true,
+                    lightColor: '#1F5FA8'
+                });
+            }
+            if (plugin.addListener) {
+                plugin.addListener('localNotificationActionPerformed', (ev) => {
+                    const url = ev && ev.notification && ev.notification.extra && ev.notification.extra.url;
+                    if (url) window.location.href = url;
+                });
+            }
+            nativeChannelReady = true;
+        } catch (e) {}
+    }
+
+    function osPermissionState() {
+        if (isNativeAndroid()) {
+            return localStorage.getItem(SOUND_KEY) === '1' ? 'granted' : 'default';
+        }
+        if (typeof Notification === 'undefined') return 'unsupported';
+        return Notification.permission;
+    }
+
+    function syncEnableButtons() {
+        const state = osPermissionState();
+        document.querySelectorAll('[data-notif-enable-btn]').forEach((btn) => {
+            if (state === 'granted') {
+                btn.innerHTML = '<i class="fas fa-check-circle me-1"></i>แถบบนเปิดอยู่';
+                btn.classList.add('is-enabled');
+            } else if (state === 'denied') {
+                btn.innerHTML = '<i class="fas fa-bell-slash me-1"></i>ถูกปิดในตั้งค่า';
+                btn.classList.remove('is-enabled');
+            } else if (state === 'unsupported') {
+                btn.classList.add('d-none');
+            } else {
+                btn.innerHTML = '<i class="fas fa-mobile-screen-button me-1"></i>เปิดแจ้งเตือนแถบบน';
+                btn.classList.remove('is-enabled');
+            }
+        });
+    }
+
+    async function requestTopBarPermission() {
+        const plugin = getLocalNotifPlugin();
+        if (plugin) {
+            try {
+                const res = await plugin.requestPermissions();
+                const granted = res && (res.display === 'granted' || res.granted === true);
+                if (granted) {
+                    localStorage.setItem(SOUND_KEY, '1');
+                    await ensureNativeChannel();
+                    syncEnableButtons();
+                    showTopBarNotification({
+                        id: Date.now(),
+                        notif_type: 'SYSTEM',
+                        message: 'เปิดแจ้งเตือนแถบบน Android สำเร็จแล้ว!',
+                        url: '/dashboard'
+                    });
+                } else if (window.IOSUI && window.IOSUI.toast) {
+                    window.IOSUI.toast('กรุณาอนุญาตการแจ้งเตือนในตั้งค่ามือถือ', 'warning');
+                }
+            } catch (e) {}
+            return;
+        }
+
+        if (typeof Notification === 'undefined') {
+            if (window.IOSUI && window.IOSUI.toast) {
+                window.IOSUI.toast('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนแถบบน', 'warning');
+            }
+            return;
+        }
+        try {
+            const perm = await Notification.requestPermission();
+            syncEnableButtons();
+            if (perm === 'granted') {
+                localStorage.setItem(SOUND_KEY, '1');
+                await ensureServiceWorker();
+                await showTopBarNotification({
+                    id: Date.now(),
+                    notif_type: 'SYSTEM',
+                    message: 'เปิดแจ้งเตือนแถบบนมือถือ/เบราว์เซอร์เรียบร้อย!',
+                    url: '/dashboard'
+                });
+            } else if (perm === 'denied' && window.IOSUI && window.IOSUI.toast) {
+                window.IOSUI.toast('กรุณาเปิดสิทธิ์แจ้งเตือนในการตั้งค่าเว็บไซต์ของเบราว์เซอร์', 'warning');
+            }
+        } catch (e) {}
+    }
+
+    async function showTopBarNotification(n) {
+        const meta = notifIconMeta(n.notif_type);
+        const title = `Stupid Bot · ${meta.title}`;
+        const body = n.message || 'มีอัปเดตใหม่ใน Stupid Bot';
+        const url = n.url || '/dashboard';
+
+        // 1. Always try native Capacitor Android status-bar notification first
+        const plugin = getLocalNotifPlugin();
+        if (plugin) {
+            try {
+                await ensureNativeChannel();
+                const perm = plugin.checkPermissions ? await plugin.checkPermissions() : { display: 'granted' };
+                if (perm && perm.display === 'granted') {
+                    await plugin.schedule({
+                        notifications: [{
+                            id: Math.abs(Number(n.id || Date.now())) % 2000000000,
+                            title: title,
+                            body: body,
+                            channelId: ANDROID_CHANNEL_ID,
+                            smallIcon: 'ic_stat_icon_config_sample',
+                            sound: 'default',
+                            schedule: { at: new Date(Date.now() + 250) },
+                            extra: { url: url }
+                        }]
+                    });
+                }
+            } catch (e) {}
+        } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            // 2. Real OS / Android Chrome Top Status Bar Notification via Service Worker
+            try {
+                const reg = await ensureServiceWorker();
+                const opts = {
+                    body: body,
+                    icon: '/static/img/icon-192.png',
+                    badge: '/static/img/favicon-32.png',
+                    tag: 'stupidbot-' + (n.id || Date.now()),
+                    renotify: true,
+                    vibrate: [140, 60, 140],
+                    data: { url: url }
+                };
+                if (reg && reg.showNotification) {
+                    await reg.showNotification(title, opts);
+                } else {
+                    const osNotif = new Notification(title, opts);
+                    osNotif.onclick = () => { window.focus(); window.location.href = url; osNotif.close(); };
+                }
+            } catch (e) {}
+        }
+
+        // 3. Always show sleek in-app heads-up glass toast banner inside active tab
+        showInAppToast(meta, body, url);
+    }
+
+    function showInAppToast(meta, message, url) {
+        let wrap = document.getElementById('sbLiveNotifStack');
+        if (!wrap) {
+            wrap = document.createElement('div');
+            wrap.id = 'sbLiveNotifStack';
+            wrap.className = 'sb-live-notif-stack';
+            document.body.appendChild(wrap);
+        }
+        const card = document.createElement('a');
+        card.href = url || '/dashboard';
+        card.className = 'sb-live-notif-toast';
+        const iconSpan = document.createElement('span');
+        iconSpan.className = 'notif-type-icon ' + meta.cls;
+        iconSpan.innerHTML = `<i class="fas ${meta.icon}" aria-hidden="true"></i>`;
+        const textWrap = document.createElement('div');
+        textWrap.className = 'min-w-0 flex-grow-1';
+        const titleEl = document.createElement('div');
+        titleEl.className = 'fw-bold small';
+        titleEl.textContent = meta.title;
+        const msgEl = document.createElement('div');
+        msgEl.className = 'text-secondary sb-toast-msg';
+        msgEl.textContent = message;
+        textWrap.appendChild(titleEl);
+        textWrap.appendChild(msgEl);
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'sb-live-notif-close';
+        closeBtn.setAttribute('aria-label', 'Close');
+        closeBtn.innerHTML = '&times;';
+        closeBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            card.remove();
+        });
+        card.appendChild(iconSpan);
+        card.appendChild(textWrap);
+        card.appendChild(closeBtn);
+        wrap.appendChild(card);
+        requestAnimationFrame(() => card.classList.add('is-shown'));
+        try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+        setTimeout(() => {
+            card.classList.remove('is-shown');
+            setTimeout(() => card.remove(), 260);
+        }, 5500);
+    }
+
+    function renderNotificationItems(items) {
+        const listEls = document.querySelectorAll('[data-social-notif-list]');
+        const emptyTxt = window.I18N ? window.I18N.t('notif.empty', 'ยังไม่มีการแจ้งเตือน') : 'ยังไม่มีการแจ้งเตือน';
+        listEls.forEach((listEl) => {
+            if (!items || !items.length) {
+                listEl.innerHTML = `<div class="p-4 text-center text-secondary small"><i class="fas fa-bell-slash d-block mb-2 opacity-50"></i>${emptyTxt}</div>`;
+                return;
+            }
+            listEl.innerHTML = '';
+            items.forEach((n) => {
+                const meta = notifIconMeta(n.notif_type);
+                const a = document.createElement('a');
+                a.href = n.url || '/community';
+                a.className = 'notif-item-row' + (n.is_read ? '' : ' is-unread');
+
+                const iconEl = document.createElement('span');
+                iconEl.className = 'notif-type-icon ' + meta.cls;
+                iconEl.innerHTML = `<i class="fas ${meta.icon}" aria-hidden="true"></i>`;
+
+                const body = document.createElement('div');
+                body.className = 'min-w-0 flex-grow-1';
+                const msgDiv = document.createElement('div');
+                msgDiv.className = 'notif-item-msg';
+                msgDiv.textContent = n.message || 'มีกิจกรรมใหม่';
+                const timeDiv = document.createElement('div');
+                timeDiv.className = 'notif-item-time';
+                timeDiv.textContent = n.created_at || n.created_at_bkk || '';
+                body.appendChild(msgDiv);
+                body.appendChild(timeDiv);
+
+                a.appendChild(iconEl);
+                a.appendChild(body);
+                if (!n.is_read) {
+                    const dot = document.createElement('span');
+                    dot.className = 'notif-unread-dot';
+                    a.appendChild(dot);
+                }
+                listEl.appendChild(a);
+            });
+        });
+    }
+
+    async function loadDropdown(markRead) {
+        try {
+            const url = `/api/social/notifications?limit=20&category=${encodeURIComponent(currentCategory)}`;
+            const resp = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (!data || !data.ok) return;
+            renderNotificationItems(data.notifications || []);
+            if (data.latest_id && data.latest_id > lastKnownId) {
+                lastKnownId = data.latest_id;
+                try { localStorage.setItem(LAST_SEEN_KEY, String(lastKnownId)); } catch (e) {}
+            }
+            if (markRead && (data.unread_count || 0) > 0) {
+                await markAllRead();
+            } else {
+                updateBadges(data.unread_count || 0);
+            }
+        } catch (e) {}
+    }
+
+    async function markAllRead() {
+        try {
+            await fetch('/api/social/notifications/read', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+                body: '{}'
+            });
+            updateBadges(0);
+            document.querySelectorAll('.notif-item-row.is-unread').forEach((el) => {
+                el.classList.remove('is-unread');
+                const dot = el.querySelector('.notif-unread-dot');
+                if (dot) dot.remove();
+            });
+        } catch (e) {}
+    }
+
+    async function sendTestNotification(btn) {
+        if (btn) btn.disabled = true;
+        try {
+            const perm = osPermissionState();
+            if (perm === 'default') {
+                await requestTopBarPermission();
+            }
+            const resp = await fetch('/api/notifications/test', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+                body: '{}'
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (resp.ok && data.ok && data.notification) {
+                lastKnownId = Math.max(lastKnownId, Number(data.notification.id || 0));
+                try { localStorage.setItem(LAST_SEEN_KEY, String(lastKnownId)); } catch (e) {}
+                updateBadges(data.unread_count || 1);
+                await showTopBarNotification(data.notification);
+            }
+        } catch (e) {}
+        finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    async function pollUnread() {
+        if (document.hidden) return;
+        try {
+            const qs = initialLoaded && lastKnownId > 0 ? `?since_id=${lastKnownId}` : '';
+            const resp = await fetch('/api/notifications/unread' + qs, {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' }
+            });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (!data || !data.ok) return;
+            updateBadges(data.unread_count || 0);
+            const newestId = Number(data.latest_id || 0);
+            if (!initialLoaded) {
+                initialLoaded = true;
+                if (newestId > lastKnownId) {
+                    lastKnownId = newestId;
+                    try { localStorage.setItem(LAST_SEEN_KEY, String(lastKnownId)); } catch (e) {}
+                }
+                return;
+            }
+            if (newestId > lastKnownId) {
+                lastKnownId = newestId;
+                try { localStorage.setItem(LAST_SEEN_KEY, String(lastKnownId)); } catch (e) {}
+                if (data.latest) {
+                    await showTopBarNotification(data.latest);
+                }
+            }
+        } catch (e) {}
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        ensureServiceWorker();
+        if (isNativeAndroid()) ensureNativeChannel();
+        syncEnableButtons();
+
+        document.querySelectorAll('[data-social-notif-trigger]').forEach((btn) => {
+            btn.addEventListener('shown.bs.dropdown', () => loadDropdown(false));
+        });
+
+        document.querySelectorAll('[data-notif-cat]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                currentCategory = btn.getAttribute('data-notif-cat') || 'all';
+                document.querySelectorAll('[data-notif-cat]').forEach((b) => {
+                    b.classList.toggle('active', b.getAttribute('data-notif-cat') === currentCategory);
+                });
+                loadDropdown(false);
+            });
+        });
+
+        document.querySelectorAll('[data-notif-read-all]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                markAllRead();
+            });
+        });
+
+        document.querySelectorAll('[data-notif-enable-btn]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                requestTopBarPermission();
+            });
+        });
+
+        document.querySelectorAll('[data-notif-test-btn]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                sendTestNotification(btn);
+            });
+        });
+
+        setTimeout(pollUnread, 1500);
+        pollTimer = setInterval(pollUnread, POLL_INTERVAL_MS);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) pollUnread();
+        });
+    });
+
+    window.StupidBotNotify = {
+        poll: pollUnread,
+        enable: requestTopBarPermission,
+        test: sendTestNotification,
+        show: showTopBarNotification
+    };
+})();
