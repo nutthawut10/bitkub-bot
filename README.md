@@ -11,7 +11,7 @@
 [![Flask](https://img.shields.io/badge/Flask-Waitress%20WSGI-0F172A?style=flat-square&logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
 [![Bitkub API](https://img.shields.io/badge/Bitkub%20API-v3%20%2F%20v4-15803D?style=flat-square)](https://github.com/bitkub/bitkub-official-api-docs)
 [![LINE OA](https://img.shields.io/badge/LINE%20OA-@091icunf-06C755?style=flat-square&logo=line&logoColor=white)](https://saving.nutthawut.dev/octobot)
-[![Unit Tests](https://img.shields.io/badge/Tests-74%20Passed-15803D?style=flat-square)](test_logic.py)
+[![Unit Tests](https://img.shields.io/badge/Tests-112%20Passed-15803D?style=flat-square)](test_logic.py)
 
 [English](#-english) • [ภาษาไทย](#-ภาษาไทย) • [Screenshots](#-screenshots--visual-showcase) • [Architecture](#-system-architecture) • [Quick Start](#-quick-start--deployment)
 
@@ -128,22 +128,26 @@
 
 ```mermaid
 flowchart LR
-    User["Web / Mobile / Fold 7 Browser"] -->|HTTPS TLS 1.3| Nginx["Nginx Reverse Proxy\n(HSTS + Gzip + Rate Limit)"]
+    User["Web / Mobile / Fold 7 Browser"] -->|HTTPS TLS 1.3| Nginx["Nginx Reverse Proxy<br/>HSTS + Gzip + Static Cache"]
+    Android["Android App (Capacitor)<br/>Google Play Closed Testing"] -->|HTTPS + App Links| Nginx
     LineUser["LINE App (@091icunf)"] -->|Webhook HTTPS| Nginx
-    Nginx --> Waitress["Flask + Waitress WSGI\n(Port 4500)"]
+    Nginx --> Waitress["Flask + Waitress WSGI<br/>Port 8005 / 4500"]
 
     subgraph Core["Stupid Bot Platform"]
-        Waitress --> Auth["Auth & Multi-Tenant\n(Fernet AES + CSRF + Session)"]
-        Waitress --> Trading["Trading Engine (9 Strategies)\nSmartTrade + Bot Vaults"]
-        Waitress --> Agent["Unified Agentic AI Brain\n(Groq LLM + 8 Tools + Memory)"]
-        Waitress --> Social["Social Community\n(Pillow Media + Notifications)"]
-        Scheduler["APScheduler (1-Min Cycle)\nBots · SmartTrade · Wallet DCA\nPrice Alerts · LINE Briefings"] --> Trading
+        Waitress --> Auth["Auth & Multi-Tenant<br/>Fernet AES + CSRF + Email OTP"]
+        Waitress --> Trading["Trading Engine (12 Strategies)<br/>SmartTrade + Bot Vaults"]
+        Waitress --> Agent["Unified Agentic AI Brain<br/>Groq LLM + 8 Tools + Memory"]
+        Waitress --> Social["Social Community & Alerts<br/>Service Worker + In-App Notifs"]
+        Scheduler["APScheduler (1-Min Cycle)<br/>Bots, SmartTrade, DCA, Alerts"] --> Trading
     end
 
-    Trading <--> Bitkub["Bitkub REST API v3/v4\n(Pooled + Retry + Servertime Cache)"]
-    Agent <--> Groq["Groq LLM API\n(gpt-oss-120b / qwen3.8)"]
-    Core <--> DB[("MySQL / SQLite\nIndexed Multi-Tenant Schema")]
-    Core --> LineAPI["LINE Messaging API\n(Flex Cards + Rich Menu)"]
+    Trading <--> Bitkub["Bitkub REST API v3/v4<br/>Pooled + Retry + Cache"]
+    Agent <--> Groq["Groq LLM API<br/>gpt-oss-120b / qwen3.8"]
+    Trading --> DB[("MariaDB / MySQL / SQLite<br/>utf8mb4 Multi-Tenant Schema")]
+    Auth --> DB
+    Social --> DB
+    Auth --> Gmail["Gmail SMTP (STARTTLS)<br/>OTP, Approvals, Play Invites"]
+    Social --> LineAPI["LINE Messaging API<br/>Flex Cards + Rich Menu"]
 ```
 
 ---
@@ -153,11 +157,12 @@ flowchart LR
 | Layer | Technologies |
 | :--- | :--- |
 | **Backend** | Python 3.11+, Flask, Flask-Login, SQLAlchemy, Waitress WSGI, APScheduler |
-| **Database** | MySQL 8+ (Production with 11 composite indexes) / SQLite (Local & Tests) |
-| **AI & Messaging** | Groq LLM (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`), LINE Messaging API (Flex + Rich Menu) |
-| **Frontend** | Bootstrap 5.3, Custom Restrained Fintech CSS (`modern.css`), Chart.js 4, Prompt Font, TH/EN i18n |
-| **Security** | Fernet AES Secret Encryption, CSRF Protection, `ProxyFix`, HSTS, Rate Limiting, Pillow Image Validation |
-| **DevOps** | Nginx Reverse Proxy + Let's Encrypt SSL (`win-acme`), Automated DB Backups, GitHub Actions CI |
+| **Database** | MariaDB 10.6 / MySQL 8+ (Production `utf8mb4_unicode_ci` + DB Gateway) / SQLite (Local & Tests) |
+| **AI & Messaging** | Groq LLM (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`), LINE Messaging API, Gmail SMTP (`STARTTLS` OTP & Branded HTML) |
+| **Frontend** | Bootstrap 5.3, Custom Fintech CSS (`modern.css`), Chart.js 4, Service Worker (`sw.js`), Prompt Font, TH/EN i18n |
+| **Mobile** | Capacitor 6 Android App (`com.quehome.bitkubbot`, Google Play Closed Testing Alpha) |
+| **Security** | Fernet AES Secret Encryption, CSRF Protection, `ProxyFix`, HSTS, CSP, Rate Limiting, Pillow Image Validation |
+| **DevOps** | Vultr Linux + Nginx (Gzip Level 6, Static Cache) + Let's Encrypt SSL (Certbot), Daily Automated DB Backups |
 
 ---
 
@@ -188,7 +193,7 @@ python run.py
 ```
 Access the app at `http://127.0.0.1:4500` (or behind Nginx HTTPS at `https://saving.nutthawut.dev`).
 
-### 4. Run Full Unit Test Suite (84 Tests)
+### 4. Run Full Unit Test Suite (112 Tests)
 ```bash
 python -m unittest test_logic.py -v
 ```
