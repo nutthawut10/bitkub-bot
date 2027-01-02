@@ -1,7 +1,7 @@
 /* Stupid Bot Service Worker — Instant Repeat Loads & Android Status-Bar Notifications */
 'use strict';
 
-const CACHE_NAME = 'stupidbot-static-v7';
+const CACHE_NAME = 'stupidbot-static-v8';
 
 self.addEventListener('install', (event) => {
     event.waitUntil(self.skipWaiting());

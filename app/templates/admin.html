@@ -444,20 +444,20 @@
         <h6 class="fw-bold mb-3"><i class="fas fa-inbox text-primary me-2"></i>กล่องข้อความจากลูกค้า</h6>
         <div class="ios-list-group">
             {% for m in messages %}
-            <div class="ios-list-item p-3 d-flex flex-column gap-2">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <div>
-                        <span class="fw-bold small">{{ m.subject }}</span>
-                        <span class="text-secondary small ms-2">โดย {{ m.name }} ({{ m.email }})</span>
+            <div class="ios-list-item p-3 d-flex flex-column gap-2 align-items-stretch">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 min-w-0">
+                    <div class="min-w-0" style="overflow-wrap:anywhere;">
+                        <span class="fw-bold small d-block">{{ m.subject }}</span>
+                        <span class="text-secondary small">โดย {{ m.name }} ({{ m.email }})</span>
                     </div>
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-2 flex-shrink-0">
                         <span class="ios-pill {{ 'ios-badge-medium' if m.status == 'NEW' else ('ios-badge-low' if m.status == 'REPLIED' else 'bg-body-secondary text-secondary') }}">
                             {{ m.status }}
                         </span>
-                        <small class="text-secondary tabular-nums">{{ m.created_at|bkk_time('%d %b %H:%M') }}</small>
+                        <small class="text-secondary tabular-nums text-nowrap">{{ m.created_at|bkk_time('%d %b %H:%M') }}</small>
                     </div>
                 </div>
-                <div class="small text-secondary" style="white-space: pre-wrap;">{{ m.message }}</div>
+                <div class="small text-secondary" style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ m.message }}</div>
                 <div class="d-flex gap-2 justify-content-end">
                     <form method="POST" action="{{ url_for('admin.update_message', msg_id=m.id, new_status='READ') }}" class="m-0">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -1146,14 +1146,12 @@
         <h6 class="fw-bold mb-3">บันทึกการทำงานล่าสุด</h6>
         <div class="admin-user-cards">
             {% for log in audit_logs %}
-            <article class="admin-user-card">
-                <div class="d-flex justify-content-between gap-2">
-                    <div class="min-w-0">
-                        <div class="fw-semibold small">{{ log.action }}</div>
-                        <div class="text-secondary small text-truncate">{{ log.detail or '-' }}</div>
-                    </div>
-                    <div class="text-secondary small text-nowrap">{{ log.created_at|bkk_time('%d/%m %H:%M') if log.created_at else '-' }}</div>
+            <article class="admin-user-card admin-audit-card">
+                <div class="admin-audit-head">
+                    <div class="fw-semibold small admin-audit-action">{{ log.action }}</div>
+                    <div class="text-secondary small text-nowrap tabular-nums flex-shrink-0">{{ log.created_at|bkk_time('%d/%m %H:%M') if log.created_at else '-' }}</div>
                 </div>
+                <div class="text-secondary small admin-audit-detail mt-1">{{ log.detail or '-' }}</div>
             </article>
             {% else %}
             <div class="text-center py-4 text-secondary">ยังไม่มีบันทึก</div>

@@ -4532,13 +4532,35 @@ body, button, input, select, textarea {
     padding-top: 0.55rem;
     border-top: 1px solid var(--ios-separator);
 }
-.admin-user-cards { display: flex; flex-direction: column; gap: 0.65rem; }
+.admin-user-cards { display: flex; flex-direction: column; gap: 0.65rem; min-width: 0; max-width: 100%; }
 .admin-user-card {
     padding: 0.8rem;
     border-radius: 16px;
     background: var(--ios-glass-bg-subtle);
     border: 1px solid var(--ios-separator);
     min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+.admin-audit-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.6rem;
+    min-width: 0;
+}
+.admin-audit-action {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.3;
+}
+.admin-audit-detail {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    line-height: 1.38;
 }
 .admin-user-actions {
     display: grid;
