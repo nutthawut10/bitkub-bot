@@ -381,11 +381,11 @@ function renderVaults(vaults, totalCash) {
         const pct = totalCash > 0 ? (v.balance_thb / totalCash * 100).toFixed(0) : 0;
         return `
         <div class="col-12 col-sm-6 col-xl-3">
-            <div class="p-3 rounded-4 h-100 d-flex flex-column justify-content-between" style="background: rgba(120,120,128,0.07); border-top: 3px solid ${esc(v.color)};">
-                <div>
-                    <div class="d-flex justify-content-between align-items-center gap-1 mb-1">
-                        <span class="fw-bold small text-truncate">${esc(v.name)}</span>
-                        <button type="button" class="btn btn-sm p-1 border-0 ${v.locked ? 'text-danger' : 'text-secondary'}"
+            <div class="p-3 rounded-4 h-100 d-flex flex-column justify-content-between" style="background: var(--ios-glass-bg-subtle); border: 1px solid var(--ios-separator); min-width: 0; overflow: hidden;">
+                <div class="min-w-0">
+                    <div class="d-flex justify-content-between align-items-center gap-1 mb-1 min-w-0">
+                        <span class="fw-bold small text-truncate d-inline-flex align-items-center gap-1 min-w-0"><i style="width:8px;height:8px;border-radius:50%;background:${esc(v.color)};flex-shrink:0;display:inline-block;"></i><span class="text-truncate">${esc(v.name)}</span></span>
+                        <button type="button" class="btn btn-sm p-1 border-0 flex-shrink-0 ${v.locked ? 'text-danger' : 'text-secondary'}"
                                 title="${v.locked ? 'ปลดล็อก' : 'ล็อกพอร์ต'}" onclick="toggleVaultLock('${esc(v.id)}')">
                             <i class="fas fa-${v.locked ? 'lock' : 'lock-open'}" style="font-size:0.78rem;"></i>
                         </button>

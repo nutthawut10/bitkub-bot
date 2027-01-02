@@ -131,12 +131,12 @@
                 {% for u in pending_users %}
                 <article class="admin-user-card">
                     <div class="d-flex justify-content-between align-items-start gap-2">
-                        <label class="d-flex align-items-start gap-2 min-w-0 mb-0">
-                            <input type="checkbox" class="form-check-input mt-1 approve-check" name="user_ids" value="{{ u.id }}">
-                            <span class="min-w-0">
+                        <label class="d-flex align-items-start gap-2 min-w-0 flex-grow-1 mb-0">
+                            <input type="checkbox" class="form-check-input mt-1 approve-check flex-shrink-0" name="user_ids" value="{{ u.id }}">
+                            <span class="min-w-0 flex-grow-1" style="overflow-wrap:anywhere;">
                                 <span class="fw-bold d-block text-truncate">{{ u.username }}</span>
-                                <span class="text-secondary small d-block text-truncate">{{ u.email or 'ไม่มีอีเมล' }}</span>
-                                <span class="text-secondary small d-block">สมัคร {{ u.created_at|bkk_time('%d/%m/%Y %H:%M') if u.created_at else '-' }} · อีเมล {{ 'ยืนยันแล้ว' if u.email_verified else 'ยังไม่ยืนยัน' }}{% if u.referred_by_id %} · ชวนโดย {{ user_map.get(u.referred_by_id, '#' ~ u.referred_by_id) }}{% endif %}</span>
+                                <span class="text-secondary small d-block" style="overflow-wrap:anywhere;">{{ u.email or 'ไม่มีอีเมล' }}</span>
+                                <span class="text-secondary small d-block" style="overflow-wrap:anywhere;">สมัคร {{ u.created_at|bkk_time('%d/%m/%Y %H:%M') if u.created_at else '-' }} · อีเมล {{ 'ยืนยันแล้ว' if u.email_verified else 'ยังไม่ยืนยัน' }}{% if u.referred_by_id %} · ชวนโดย {{ user_map.get(u.referred_by_id, '#' ~ u.referred_by_id) }}{% endif %}</span>
                             </span>
                         </label>
                     </div>
@@ -216,9 +216,9 @@
             {% set state = u.approval_state %}
             <article class="admin-user-card admin-user-item" data-search="{{ (u.username ~ ' ' ~ (u.email or ''))|lower }}" data-state="{{ 'admin' if u.is_admin else ('suspended' if not u.is_active_account else state|lower) }}">
                 <div class="d-flex justify-content-between align-items-start gap-2">
-                    <div class="min-w-0">
+                    <div class="min-w-0 flex-grow-1">
                         <div class="fw-bold text-truncate">{{ u.username }}</div>
-                        <div class="text-secondary small text-truncate">{{ u.email or '-' }}</div>
+                        <div class="text-secondary small" style="overflow-wrap:anywhere;">{{ u.email or '-' }}</div>
                         <div class="d-flex flex-wrap gap-1 mt-1">
                             <span class="ios-pill {{ 'role-badge-admin' if u.is_admin else 'role-badge-user' }}" style="font-size:0.65rem;">
                                 <i class="fas {{ 'fa-shield-halved' if u.is_admin else 'fa-user' }} me-1"></i>{{ 'ADMIN' if u.is_admin else 'USER' }}
@@ -953,16 +953,16 @@
                      data-google="{{ '1' if t.is_google_email else '0' }}"
                      data-email="{{ t.email }}"
                      data-search="{{ (t.email ~ ' ' ~ (t.display_name or '') ~ ' ' ~ (t.note or '') ~ ' ' ~ (t.admin_note or '') ~ ' ' ~ tester_names.get(t.matched_user_id, ''))|lower }}">
-                <div class="d-flex justify-content-between align-items-start gap-2">
-                    <label class="d-flex align-items-start gap-2 min-w-0 mb-0">
-                        <input type="checkbox" class="form-check-input mt-1 tester-check" form="bulkTesterForm" name="tester_ids" value="{{ t.id }}">
-                        <span class="min-w-0">
+                <div class="d-flex justify-content-between align-items-start gap-2 min-w-0">
+                    <label class="d-flex align-items-start gap-2 min-w-0 flex-grow-1 mb-0">
+                        <input type="checkbox" class="form-check-input mt-1 tester-check flex-shrink-0" form="bulkTesterForm" name="tester_ids" value="{{ t.id }}">
+                        <span class="min-w-0 flex-grow-1" style="overflow-wrap:anywhere;">
                             <span class="fw-bold d-block" style="overflow-wrap:anywhere;">{{ t.email }}</span>
-                            <span class="text-secondary small d-block">{{ t.display_name or 'ไม่ระบุชื่อ' }}{% if t.matched_user_id %} · สมาชิก {{ tester_names.get(t.matched_user_id, '#' ~ t.matched_user_id) }}{% endif %}</span>
-                            <span class="text-secondary small d-block">{{ t.created_at|bkk_time('%d/%m/%Y %H:%M') if t.created_at else '-' }}{% if t.note %} · {{ t.note }}{% endif %}</span>
+                            <span class="text-secondary small d-block" style="overflow-wrap:anywhere;">{{ t.display_name or 'ไม่ระบุชื่อ' }}{% if t.matched_user_id %} · สมาชิก {{ tester_names.get(t.matched_user_id, '#' ~ t.matched_user_id) }}{% endif %}</span>
+                            <span class="text-secondary small d-block" style="overflow-wrap:anywhere;">{{ t.created_at|bkk_time('%d/%m/%Y %H:%M') if t.created_at else '-' }}{% if t.note %} · {{ t.note }}{% endif %}</span>
                         </span>
                     </label>
-                    <span class="ios-pill {{ 'ios-badge-medium' if t.status == 'NEW' else ('ios-badge-high' if t.status == 'REJECTED' else 'ios-badge-low') }}">{{ t.status or 'NEW' }}</span>
+                    <span class="ios-pill flex-shrink-0 text-nowrap {{ 'ios-badge-medium' if t.status == 'NEW' else ('ios-badge-high' if t.status == 'REJECTED' else 'ios-badge-low') }}">{{ t.status or 'NEW' }}</span>
                 </div>
                 {% if not t.is_google_email %}
                 <div class="small text-warning mt-2">อีเมลนี้ไม่ใช่ Gmail ตรวจว่าเป็นบัญชี Google ที่ใช้ Play Store หรือไม่</div>

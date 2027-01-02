@@ -420,16 +420,16 @@
                     {% set used = s.used_allocation_thb or 0 %}
                     {% set pct = ((used / cap * 100) if cap > 0 else 0) %}
                     <div class="p-2 px-3 rounded-3" style="background: rgba(120,120,128,0.07);">
-                        <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
-                            <div>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1 min-w-0">
+                            <div class="min-w-0">
                                 <span class="fw-bold small">{{ s.symbol }}</span>
                                 <span class="ios-pill bg-body-secondary text-secondary ms-1" style="font-size:0.64rem;">{{ s.strategy_type }}</span>
                             </div>
-                            <span class="ios-pill" style="font-size:0.66rem; background:{{ (w.color ~ '22') if w else 'rgba(120,120,128,0.14)' }}; color:{{ w.color if w else 'var(--ios-text-secondary)' }};">
+                            <span class="ios-pill text-truncate" style="max-width:100%; font-size:0.66rem; background:{{ (w.color ~ '22') if w else 'rgba(120,120,128,0.14)' }}; color:{{ w.color if w else 'var(--ios-text-secondary)' }};">
                                 <i class="fas {{ w.icon if w else 'fa-wallet' }} me-1"></i>{{ w.name if w else 'ยังไม่ผูกกระเป๋า' }}
                             </span>
                         </div>
-                        <div class="d-flex justify-content-between small text-secondary tabular-nums mb-1" style="font-size:0.72rem;">
+                        <div class="d-flex flex-wrap justify-content-between gap-1 small text-secondary tabular-nums mb-1" style="font-size:0.72rem;">
                             <span>ใช้ไป ฿{{ "{:,.2f}".format(used) }}</span>
                             <span>{% if cap > 0 %}วงเงินสูงสุด ฿{{ "{:,.2f}".format(cap) }} ({{ "{:,.0f}".format([pct, 100]|min) }}%){% else %}ไม่จำกัด (ตามยอดกระเป๋า){% endif %}</span>
                         </div>
@@ -468,20 +468,20 @@
                 <div class="wallet-history-list">
                     {% for tx in summary.transfers %}
                     <div class="wallet-history-item">
-                        <div class="min-w-0">
-                            <div class="fw-semibold text-truncate" style="font-size:0.8rem;">
+                        <div class="min-w-0 flex-grow-1">
+                            <div class="fw-semibold" style="font-size:0.8rem; overflow-wrap:anywhere;">
                                 {% if tx.from_wallet_id %}
                                 {{ summary.wallet_name_map.get(tx.from_wallet_id, 'กระเป๋า') }} → {{ summary.wallet_name_map.get(tx.to_wallet_id, 'กระเป๋า') }}
                                 {% else %}
                                 {{ summary.wallet_name_map.get(tx.to_wallet_id, 'กระเป๋า') }}
                                 {% endif %}
                             </div>
-                            <div class="text-secondary" style="font-size:0.68rem;">
+                            <div class="text-secondary" style="font-size:0.68rem; overflow-wrap:anywhere;">
                                 {{ tx.timestamp|bkk_time('%d/%m %H:%M') }}
                                 {% if tx.note %} · {{ tx.note }}{% endif %}
                             </div>
                         </div>
-                        <strong class="tabular-nums text-nowrap">฿{{ "{:,.2f}".format(tx.amount_thb) }}</strong>
+                        <strong class="tabular-nums text-nowrap flex-shrink-0">฿{{ "{:,.2f}".format(tx.amount_thb) }}</strong>
                     </div>
                     {% else %}
                     <div class="text-center text-secondary py-4 small">ยังไม่มีประวัติการโอนย้าย</div>

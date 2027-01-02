@@ -7469,3 +7469,66 @@ body {
 .notif-type-icon.is-danger { background: rgba(225, 29, 72, 0.14); color: #E11D48; }
 [data-bs-theme="dark"] .notif-type-icon.is-admin { color: #60A5FA; }
 [data-bs-theme="dark"] .notif-type-icon.is-danger { color: #FDA4AF; }
+
+/* ==========================================================================
+   Global Anti-Overflow & Responsive Layout Guardrails (All 24 Templates)
+   Prevents long emails, URLs, notes, tokens & flex items from escaping cards
+   ========================================================================== */
+.ios-card,
+.ios-list-group,
+.ios-list-item,
+.dash-history-card,
+.bot-history-card,
+.wallet-history-item,
+.admin-user-card,
+.pending-meta > div {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+.dash-history-card,
+.bot-history-card,
+.wallet-history-item,
+.admin-user-card,
+.wallet-card-v2 {
+    overflow: hidden;
+}
+.ios-list-item > *,
+.d-flex > .text-truncate {
+    min-width: 0;
+}
+.pending-meta > div {
+    flex-wrap: wrap;
+    align-items: baseline;
+}
+.pending-meta strong,
+.ios-list-item code,
+.ios-card .font-monospace:not(td):not(th):not(input):not(textarea),
+.wallet-history-item .text-secondary,
+.bot-history-card .text-secondary,
+.dash-history-card .text-secondary,
+.social-post-content,
+.social-comment-text,
+.community-post-body {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+.ios-card .ios-pill,
+.ios-card .badge {
+    max-width: 100%;
+}
+.table-responsive {
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+}
+@media (max-width: 380px) {
+    .ios-card {
+        padding: 0.9rem !important;
+    }
+    .ios-pill {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}

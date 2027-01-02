@@ -4324,7 +4324,8 @@ class TestSecurityHardeningV5(unittest.TestCase):
 
         with open(os.path.join(root, 'app/static/sw.js'), 'r', encoding='utf-8') as f:
             sw_js = f.read()
-        self.assertIn('stupidbot-static-v8', sw_js)
+        self.assertIn('stupidbot-static-v9', sw_js)
+        self.assertIn('Global Anti-Overflow', css)
         self.assertIn('notif_read', sw_js)
         self.assertIn('admin-tabs-modern', css)
         self.assertIn('border-radius: 18px !important;', css)
