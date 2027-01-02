@@ -866,6 +866,10 @@
                         <input type="checkbox" class="ios-toggle" id="lineMorningEnabled" checked>
                         <span class="fw-semibold">เปิดส่งอัตโนมัติทุกเช้า</span>
                     </label>
+                    <label class="d-inline-flex align-items-center gap-2 small mb-0" style="cursor:pointer;">
+                        <input type="checkbox" class="ios-toggle" id="lineEveningEnabled" checked>
+                        <span class="fw-semibold">สรุป PnL รอบเย็น (21:00 น.)</span>
+                    </label>
                 </div>
             </div>
         </div>
@@ -1234,6 +1238,8 @@
         if (timeEl && data.morning_time) timeEl.value = data.morning_time;
         const enabledEl = document.getElementById('lineMorningEnabled');
         if (enabledEl && typeof data.morning_enabled === 'boolean') enabledEl.checked = data.morning_enabled;
+        const evEnabledEl = document.getElementById('lineEveningEnabled');
+        if (evEnabledEl && typeof data.evening_enabled === 'boolean') evEnabledEl.checked = data.evening_enabled;
         const lastBadge = document.getElementById('lineLastMorningBadge');
         if (lastBadge) {
             if (data.last_morning_date) {
@@ -1262,6 +1268,7 @@
                 channel_secret: (document.getElementById('lineChannelSecret')?.value || '').trim(),
                 morning_time: document.getElementById('lineMorningTime')?.value || '08:00',
                 morning_enabled: !!document.getElementById('lineMorningEnabled')?.checked,
+                evening_enabled: !!document.getElementById('lineEveningEnabled')?.checked,
             };
             const data = await window.IOSUI.apiFetch('/api/line/config', { method: 'POST', body: payload });
             if (data && data.ok) {

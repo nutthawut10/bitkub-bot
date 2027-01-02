@@ -134,7 +134,7 @@ SOCIAL_NOTIFICATION_COLUMNS = {
 
 # Columns on social_post (name -> (sqlite_def, mysql_def))
 SOCIAL_POST_COLUMNS = {
-    'image_url': ("VARCHAR(255) DEFAULT ''", "VARCHAR(255) DEFAULT ''"),
+    'image_url': ("VARCHAR(255) DEFAULT NULL", "VARCHAR(255) DEFAULT NULL"),
     'is_pinned': ('BOOLEAN DEFAULT 0', 'TINYINT(1) DEFAULT 0'),
     'shared_strategy_json': ("TEXT DEFAULT ''", 'TEXT'),
     'edited_at': ('DATETIME', 'DATETIME'),
@@ -390,6 +390,32 @@ def ensure_schema(app):
                         app.logger.info('Created unique index uq_user_webhook_token')
             except Exception as exc:
                 app.logger.warning(f'Unique webhook_token index skipped: {exc}')
+
+            # Normalize empty SocialPost.image_url to NULL and enforce DB-level uniqueness
+            try:
+                inspector = inspect(db.engine)
+                if 'social_post' in inspector.get_table_names():
+                    dialect = db.engine.dialect.name.lower()
+                    is_mysql = 'mysql' in dialect or 'mariadb' in dialect
+                    with db.engine.begin() as conn:
+                        if is_mysql:
+                            col_info = next((c for c in inspector.get_columns('social_post') if c.get('name') == 'image_url'), None)
+                            if col_info and not col_info.get('nullable', True):
+                                conn.execute(text('ALTER TABLE `social_post` MODIFY `image_url` VARCHAR(255) NULL DEFAULT NULL'))
+                            conn.execute(text("UPDATE `social_post` SET `image_url` = NULL WHERE `image_url` = ''"))
+                        else:
+                            conn.execute(text("UPDATE \"social_post\" SET \"image_url\" = NULL WHERE \"image_url\" = ''"))
+                    existing_idx = {ix['name'] for ix in inspector.get_indexes('social_post')}
+                    unique_names = {uq.get('name') for uq in inspector.get_unique_constraints('social_post')}
+                    if 'uq_social_post_image_url' not in existing_idx and 'uq_social_post_image_url' not in unique_names:
+                        with db.engine.begin() as conn:
+                            if is_mysql:
+                                conn.execute(text('CREATE UNIQUE INDEX `uq_social_post_image_url` ON `social_post` (`image_url`)'))
+                            else:
+                                conn.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS "uq_social_post_image_url" ON "social_post" ("image_url")'))
+                        app.logger.info('Created unique index uq_social_post_image_url')
+            except Exception as exc:
+                app.logger.warning(f'Unique social_post.image_url index skipped: {exc}')
 
             # Seed encrypted default Groq API key if not already set
             if db.session.get(PlatformSetting, 'groq_api_key') is None:

@@ -1003,12 +1003,16 @@ def api_create_post():
         symbol_tag=symbol_tag,
         sentiment=sentiment,
         strategy_tag=strategy_tag,
-        image_url=image_url,
+        image_url=image_url or None,
         shared_strategy_json=shared_strategy_json,
         created_at=_utcnow(),
     )
     db.session.add(post)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': 'รูปภาพนี้ถูกใช้งานในโพสต์อื่นแล้ว กรุณาอัปโหลดใหม่'}), 409
 
     return jsonify({
         'ok': True,

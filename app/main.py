@@ -1688,11 +1688,16 @@ def settings():
         api_key = (request.form.get('api_key') or '').strip()
         api_secret = (request.form.get('api_secret') or '').strip()
 
-        if not api_key:
+        if api_key and current_user.bitkub_api_key and api_key != current_user.bitkub_api_key and not api_secret:
+            flash('กรุณากรอก API Secret ใหม่ควบคู่กับ API Key ใหม่', 'danger')
+            return redirect(url_for('main.settings'))
+
+        if api_key:
+            current_user.bitkub_api_key = api_key
+        elif not current_user.bitkub_api_key:
             flash('API Key cannot be empty.', 'danger')
             return redirect(url_for('main.settings'))
 
-        current_user.bitkub_api_key = api_key
         if api_secret:
             current_user.bitkub_api_secret = api_secret
         elif not current_user.bitkub_api_secret:

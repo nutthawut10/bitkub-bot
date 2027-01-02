@@ -540,13 +540,17 @@ class WebhookLog(db.Model):
 
 class SocialPost(db.Model):
     """Community trading post / idea shared by a member."""
+    __table_args__ = (
+        db.UniqueConstraint('image_url', name='uq_social_post_image_url'),
+    )
+
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
     content = db.Column(db.Text, nullable=False)
     symbol_tag = db.Column(db.String(20), default='')
     sentiment = db.Column(db.String(16), default='NEUTRAL')  # BULLISH | BEARISH | NEUTRAL
     strategy_tag = db.Column(db.String(24), default='')
-    image_url = db.Column(db.String(255), default='')
+    image_url = db.Column(db.String(255), nullable=True, default=None)
     is_pinned = db.Column(db.Boolean, default=False)
     shared_strategy_json = db.Column(db.Text, default='')
     edited_at = db.Column(db.DateTime, nullable=True)

@@ -130,6 +130,8 @@ def get_line_config_dict(user=None) -> dict:
             'morning_enabled': _parse_bool(get_platform_setting('line_morning_enabled', '1'), default=True),
             'morning_time': get_platform_setting('line_morning_time', '08:00') or '08:00',
             'last_morning_date': get_platform_setting('line_last_morning_date', ''),
+            'evening_enabled': _parse_bool(get_platform_setting('line_evening_enabled', '1'), default=True),
+            'last_evening_date': get_platform_setting('line_last_evening_date', ''),
         })
     return cfg
 
@@ -1796,7 +1798,7 @@ def api_save_line_config():
     data = _get_payload()
     is_admin = bool(getattr(current_user, 'is_admin', False))
 
-    global_fields = {'channel_access_token', 'channel_secret', 'default_user_id', 'morning_enabled', 'morning_time'}
+    global_fields = {'channel_access_token', 'channel_secret', 'default_user_id', 'morning_enabled', 'morning_time', 'evening_enabled'}
     if not is_admin:
         # Strict RBAC: reject ANY request from a USER that tries to touch global LINE OA settings
         if any(k in data for k in global_fields):
@@ -1816,6 +1818,10 @@ def api_save_line_config():
         if 'morning_enabled' in data:
             enabled = _parse_bool(data.get('morning_enabled'), default=True)
             set_platform_setting('line_morning_enabled', '1' if enabled else '0', is_secret=False, commit=False)
+
+        if 'evening_enabled' in data:
+            ev_enabled = _parse_bool(data.get('evening_enabled'), default=True)
+            set_platform_setting('line_evening_enabled', '1' if ev_enabled else '0', is_secret=False, commit=False)
 
         if 'morning_time' in data:
             m_time = str(data.get('morning_time') or '08:00').strip()
@@ -2055,7 +2061,7 @@ def run_evening_pnl_if_due(app, now_bkk: datetime = None) -> bool:
     """Push Daily Evening PnL Summary at 21:00 Asia/Bangkok (once per day)."""
     with app.app_context():
         try:
-            if not _parse_bool(get_platform_setting('line_morning_enabled', '1'), default=True):
+            if not _parse_bool(get_platform_setting('line_evening_enabled', '1'), default=True):
                 return False
             token = get_platform_setting('line_channel_access_token', '').strip()
             if not token:

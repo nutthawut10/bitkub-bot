@@ -105,8 +105,9 @@
                             <label for="api_key" class="form-label small fw-semibold text-secondary" data-i18n="settings.api_key">API Key</label>
                             <div class="input-group">
                                 <input type="password" class="form-control ios-input font-monospace" id="api_key" name="api_key"
-                                       value="{{ current_user.bitkub_api_key or '' }}"
-                                       placeholder="กรอก Bitkub API Key ส่วนตัว" autocomplete="off" required>
+                                       value=""
+                                       placeholder="{{ 'เว้นว่างหากใช้ค่าเดิม หรือกรอกใหม่' if has_api_keys else 'กรอก Bitkub API Key ส่วนตัว' }}"
+                                       autocomplete="off" {% if not has_api_keys %}required{% endif %}>
                                 <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_key', this)" title="แสดง/ซ่อน API Key" aria-label="แสดงหรือซ่อน API Key">
                                     <i class="fas fa-eye"></i>
                                 </button>

@@ -4909,6 +4909,94 @@ class TestSwarmAuditRegressions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gateway_fetch_rows('users', db_name='other/../../etc')
 
+    def test_settings_api_key_hidden_and_blank_preserved(self):
+        with self.app.app_context():
+            u = db.session.get(User, self.uid)
+            u.bitkub_api_key = 'MY_KEY_ABCDEF_123456'
+            u.bitkub_api_secret = 'MY_SECRET_XYZ_987654'
+            db.session.commit()
+
+        c = self.app.test_client()
+        self._login(c)
+        r = c.get('/settings')
+        self.assertEqual(r.status_code, 200)
+        html = r.get_data(as_text=True)
+        self.assertNotIn('MY_KEY_ABCDEF_123456', html)
+        self.assertNotIn('MY_SECRET_XYZ_987654', html)
+        with c.session_transaction() as sess:
+            tok = sess['_csrf_token']
+
+        # Blank key + blank secret preserves both existing credentials
+        r2 = c.post('/settings', data={'csrf_token': tok, 'api_key': '', 'api_secret': '', 'daily_max_loss_pct': '7.5'})
+        self.assertEqual(r2.status_code, 302)
+        with self.app.app_context():
+            u = db.session.get(User, self.uid)
+            self.assertEqual(u.bitkub_api_key, 'MY_KEY_ABCDEF_123456')
+            self.assertEqual(u.bitkub_api_secret, 'MY_SECRET_XYZ_987654')
+            self.assertAlmostEqual(u.daily_max_loss_pct, 7.5, places=1)
+
+        # New key with blank secret must be rejected (no mixing new key + old secret)
+        c.post('/settings', data={'csrf_token': tok, 'api_key': 'NEW_KEY_999', 'api_secret': ''})
+        with self.app.app_context():
+            u = db.session.get(User, self.uid)
+            self.assertEqual(u.bitkub_api_key, 'MY_KEY_ABCDEF_123456')
+
+    def test_contact_email_and_separate_line_evening_toggle(self):
+        from app.models import set_platform_setting
+        from app.line_bot import run_evening_pnl_if_due, get_line_config_dict
+
+        anon = self.app.test_client()
+        rc = anon.get('/contact')
+        self.assertEqual(rc.status_code, 200)
+        chtml = rc.get_data(as_text=True)
+        self.assertIn('Nutthawut_10@hotmail.com', chtml)
+        self.assertNotIn('support@bitkubbot.app', chtml)
+
+        # Non-admin cannot modify evening_enabled
+        c = self.app.test_client()
+        self._login(c)
+        c.get('/settings')
+        with c.session_transaction() as sess:
+            tok = sess['_csrf_token']
+        rb = c.post('/api/line/config', json={'evening_enabled': False}, headers={'X-CSRF-Token': tok})
+        self.assertEqual(rb.status_code, 403)
+
+        # Evening PnL respects line_evening_enabled='0' even when line_morning_enabled='1'
+        with self.app.app_context():
+            set_platform_setting('line_channel_access_token', 'tok_test', is_secret=True, commit=True)
+            set_platform_setting('line_morning_enabled', '1', is_secret=False, commit=True)
+            set_platform_setting('line_evening_enabled', '0', is_secret=False, commit=True)
+            u = db.session.get(User, self.uid)
+            u.is_admin = True
+            u.role = 'ADMIN'
+            u.line_user_id = 'U_ADMIN_1'
+            db.session.commit()
+            cfg = get_line_config_dict(u)
+            self.assertTrue(cfg['morning_enabled'])
+            self.assertFalse(cfg['evening_enabled'])
+            sent = run_evening_pnl_if_due(self.app, now_bkk=datetime(2027, 1, 2, 21, 5, 0))
+            self.assertFalse(sent)
+
+    def test_social_post_image_url_unique_allows_multiple_nulls(self):
+        from sqlalchemy.exc import IntegrityError
+        from app.models import SocialPost
+
+        with self.app.app_context():
+            p1 = SocialPost(user_id=self.uid, content='no img 1', image_url=None)
+            p2 = SocialPost(user_id=self.uid, content='no img 2', image_url=None)
+            db.session.add_all([p1, p2])
+            db.session.commit()
+
+            p3 = SocialPost(user_id=self.uid, content='img 1', image_url='/static/uploads/posts/uniq_abc.jpg')
+            db.session.add(p3)
+            db.session.commit()
+
+            p4 = SocialPost(user_id=self.uid, content='img dup', image_url='/static/uploads/posts/uniq_abc.jpg')
+            db.session.add(p4)
+            with self.assertRaises(IntegrityError):
+                db.session.commit()
+            db.session.rollback()
+
 
 if __name__ == '__main__':
     unittest.main()
