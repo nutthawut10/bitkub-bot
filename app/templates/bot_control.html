@@ -38,8 +38,9 @@
         </div>
         <div class="bot-kpi">
             <span class="bot-kpi-label">กำไรรวมบอท</span>
-            <span class="bot-kpi-value tabular-nums {{ 'text-success' if total_bot_pnl > 0 else ('text-danger' if total_bot_pnl < 0 else '') }}">
-                {{ '+' if total_bot_pnl > 0 else '' }}฿{{ "{:,.0f}".format(total_bot_pnl) }}
+            {% set total_bot_pnl_c = 0.0 if (total_bot_pnl|abs < 0.5) else total_bot_pnl %}
+            <span class="bot-kpi-value tabular-nums {{ 'text-success' if total_bot_pnl_c > 0 else ('text-danger' if total_bot_pnl_c < 0 else '') }}">
+                {{ '+' if total_bot_pnl_c > 0 else ('-' if total_bot_pnl_c < 0 else '') }}฿{{ "{:,.0f}".format(total_bot_pnl_c|abs) }}
             </span>
         </div>
     </div>

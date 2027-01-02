@@ -105,7 +105,7 @@
             'dash.active_bots': 'บอทที่ทำงานอยู่',
             'dash.paper_bots': 'โหมดจำลอง',
             'dash.thb_available': 'เงินบาทพร้อมใช้',
-            'dash.assets_held': 'จำนวนเหรียญที่ถือ',
+            'dash.assets_held': 'เหรียญที่ถือ',
             'dash.allocation_title': 'สัดส่วนสินทรัพย์ในพอร์ต',
             'dash.allocation_sub': 'แสดงสัดส่วนเหรียญเทียบมูลค่ารวม',
             'dash.perf_title': 'แนวโน้มมูลค่าพอร์ต',

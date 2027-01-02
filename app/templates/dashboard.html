@@ -97,7 +97,10 @@
             <div>
                 <div class="hero-balance tabular-nums fw-bold mb-1">฿{{ "{:,.2f}".format(total_balance) }}</div>
                 <div class="text-secondary small">
-                    {{ assets|length }} <span data-i18n="dash.assets_held">สินทรัพย์</span> • Bitkub Spot
+                    {% set disp_coins = coin_count if coin_count is defined else (assets|length) %}
+                    <span {% if (dust_count|default(0)) > 0 %}title="ไม่นับเศษเหรียญมูลค่าต่ำกว่า ฿1 จำนวน {{ dust_count }} รายการ (รวมอยู่ในมูลค่าพอร์ตแล้ว)"{% endif %}>
+                        {{ disp_coins }} <span data-i18n="dash.assets_held">เหรียญที่ถือ</span>{% if has_thb_cash|default(False) %} (+เงินสด){% endif %}
+                    </span> • Bitkub Spot
                     {% set pw_pct = 0.0 if ((paper_wallet.pnl_pct or 0)|abs < 0.005) else (paper_wallet.pnl_pct or 0) %}
                     <span class="ms-2 text-secondary fw-semibold">
                         <i class="fas fa-flask me-1"></i>จำลอง: ฿{{ "{:,.0f}".format(paper_wallet.total_value_thb) }}
@@ -112,7 +115,10 @@
                 {% set pct_val = 0.0 if ((p['percent'] or 0)|abs < 0.005) else (p['percent'] or 0) %}
                 {% set chg_val = 0.0 if ((p['change'] or 0)|abs < 0.5) else (p['change'] or 0) %}
                 {% set is_pos = pct_val >= 0 and chg_val >= 0 %}
-                <div class="pnl-pill-card">
+                {% set basis_dt = p.get('basis_time') %}
+                {% set nf_val = p.get('net_flow', 0.0) or 0.0 %}
+                <div class="pnl-pill-card"
+                     title="{% if basis_dt %}เทียบจาก {{ basis_dt|bkk_time('%d/%m/%Y %H:%M') }} (฿{{ '{:,.0f}'.format(p.get('baseline', 0) or 0) }}){% if nf_val|abs >= 1 %} · ปรับยอดฝาก/ถอนสุทธิ {{ '+' if nf_val > 0 else '-' }}฿{{ '{:,.0f}'.format(nf_val|abs) }}{% elif p.get('cycle_reset') %} · นับเฉพาะรอบพอร์ตปัจจุบัน{% endif %}{% else %}ยังไม่มีข้อมูลย้อนหลัง{% endif %}">
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <span class="text-secondary fw-semibold" style="font-size: 0.7rem;">{{ label }}</span>
                         <i class="fas fa-arrow-{{ 'trend-up text-success' if is_pos else 'trend-down text-danger' }}" style="font-size: 0.68rem;"></i>
@@ -171,7 +177,18 @@
     {% if wallet_summary is defined and wallet_summary.wallet_cards %}
     <section class="ios-card p-3 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-            <div class="fw-bold small"><i class="fas fa-vault text-primary me-2"></i>กระเป๋าจัดสรรเงินทุน</div>
+            <div>
+                <div class="fw-bold small"><i class="fas fa-vault text-primary me-2"></i>กระเป๋าจัดสรรเงินทุน</div>
+                {% set vault_eq_all = wallet_summary.get('total_vault_equity_thb', 0.0) or 0.0 %}
+                {% set vault_gap = total_balance - vault_eq_all %}
+                {% if vault_eq_all > 0 and (vault_gap|abs) >= 1.0 %}
+                <div class="text-secondary tabular-nums" style="font-size:0.68rem;">
+                    มูลค่าสุทธิหลังหักค่าธรรมเนียมขาย 0.25% · สินทรัพย์นอกกระเป๋า/ส่วนต่าง ≈ {{ '+' if vault_gap > 0 else '-' }}฿{{ "{:,.0f}".format(vault_gap|abs) }}
+                </div>
+                {% elif vault_eq_all > 0 %}
+                <div class="text-secondary" style="font-size:0.68rem;">มูลค่าสุทธิหลังหักค่าธรรมเนียมขาย 0.25%</div>
+                {% endif %}
+            </div>
             <a href="{{ url_for('main.wallets_page') }}" class="ios-pill bg-primary-subtle text-primary text-decoration-none fw-semibold" style="font-size:0.72rem;">
                 โอนย้าย / จัดการกระเป๋า <i class="fas fa-chevron-right ms-1" style="font-size:0.6rem;"></i>
             </a>
@@ -207,8 +224,10 @@
             <div class="d-flex flex-wrap gap-2 small">
                 {% set tot_pnl = bot_pnl.totals.total_pnl_thb if bot_pnl.totals else 0 %}
                 {% set tot_pct = bot_pnl.totals.total_pnl_pct if bot_pnl.totals else 0 %}
-                <span class="ios-pill {{ 'ios-badge-low' if tot_pnl >= 0 else 'ios-badge-high' }} tabular-nums fw-bold">
-                    รวม: {{ '+' if tot_pnl >= 0 else '' }}฿{{ "{:,.0f}".format(tot_pnl) }} ({{ '+' if tot_pct >= 0 else '' }}{{ "{:,.1f}".format(tot_pct) }}%)
+                {% set tot_pnl_c = 0.0 if (tot_pnl|abs < 0.5) else tot_pnl %}
+                {% set tot_pct_c = 0.0 if (tot_pct|abs < 0.05) else tot_pct %}
+                <span class="ios-pill {{ 'ios-badge-low' if tot_pnl_c >= 0 else 'ios-badge-high' }} tabular-nums fw-bold">
+                    รวม: {{ '+' if tot_pnl_c > 0 else ('-' if tot_pnl_c < 0 else '') }}฿{{ "{:,.0f}".format(tot_pnl_c|abs) }} ({{ '+' if tot_pct_c > 0 else '' }}{{ "{:,.1f}".format(tot_pct_c) }}%)
                 </span>
                 <a href="{{ url_for('main.bot_control') }}" class="ios-pill bg-primary-subtle text-primary text-decoration-none fw-semibold">
                     จัดการบอท <i class="fas fa-chevron-right ms-1" style="font-size: 0.65rem;"></i>
@@ -590,7 +609,7 @@
                     </div>
                     <div class="d-flex justify-content-between align-items-center mt-2 tabular-nums small">
                         <span class="text-secondary">{{ tx.status or 'complete' }}</span>
-                        <strong>{{ "{:,.6f}".format(tx.amount or 0) }}</strong>
+                        <strong>{% if tx.currency == 'THB' %}฿{{ "{:,.2f}".format(tx.amount or 0) }}{% else %}{{ "{:,.6f}".format(tx.amount or 0) }}{% endif %}</strong>
                     </div>
                 </div>
                 {% else %}
@@ -614,7 +633,7 @@
                             <td class="text-secondary small tabular-nums text-nowrap">{{ tx.timestamp|bkk_time('%d %b %Y %H:%M') }}</td>
                             <td class="text-nowrap"><span class="ios-pill {{ 'ios-badge-low' if tx.txn_type == 'DEPOSIT' else 'ios-badge-medium' }} text-nowrap">{{ tx.txn_type }}</span></td>
                             <td class="fw-bold small text-nowrap">{{ tx.currency }}</td>
-                            <td class="text-end fw-bold tabular-nums small text-nowrap">{{ "{:,.6f}".format(tx.amount or 0) }}</td>
+                            <td class="text-end fw-bold tabular-nums small text-nowrap">{% if tx.currency == 'THB' %}฿{{ "{:,.2f}".format(tx.amount or 0) }}{% else %}{{ "{:,.6f}".format(tx.amount or 0) }}{% endif %}</td>
                             <td class="text-end text-nowrap"><span class="ios-pill bg-body-secondary text-secondary text-nowrap">{{ tx.status or 'complete' }}</span></td>
                         </tr>
                         {% else %}

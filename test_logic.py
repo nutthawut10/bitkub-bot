@@ -3333,12 +3333,15 @@ class TestDashboardPnlAndComposerLayout(unittest.TestCase):
             type('Log', (), {'timestamp': now - timedelta(days=2), 'total_balance_thb': 2.15})(),
             type('Log', (), {'timestamp': now - timedelta(hours=2), 'total_balance_thb': 9980.0})(),
         ]
+        # Without cashflow bridge, a near-zero reset (2.15) starts a clean new cycle at 9980.0
         day = compute_portfolio_pnl(9993.73, logs, now, 1)
-        self.assertLess(abs(day['percent']), 100)
-        self.assertAlmostEqual(day['change'], 4093.73, places=2)
+        self.assertAlmostEqual(day['change'], 13.73, places=2)
+        self.assertAlmostEqual(day['percent'], 0.1376, places=2)
+        self.assertTrue(day['cycle_reset'])
 
         all_time = compute_portfolio_pnl(9993.73, logs, now, 365, is_all_time=True)
-        self.assertAlmostEqual(all_time['percent'], 69.385, places=2)
+        self.assertAlmostEqual(all_time['change'], 13.73, places=2)
+        self.assertAlmostEqual(all_time['percent'], 0.1376, places=2)
 
     def test_snapshot_guard_skips_partial_balance_fetch(self):
         from app.main import should_record_portfolio_snapshot
@@ -4324,7 +4327,7 @@ class TestSecurityHardeningV5(unittest.TestCase):
 
         with open(os.path.join(root, 'app/static/sw.js'), 'r', encoding='utf-8') as f:
             sw_js = f.read()
-        self.assertIn('stupidbot-static-v9', sw_js)
+        self.assertIn('stupidbot-static-v10', sw_js)
         self.assertIn('Global Anti-Overflow', css)
         self.assertIn('notif_read', sw_js)
         self.assertIn('admin-tabs-modern', css)
@@ -4565,6 +4568,197 @@ class TestRbacAndBrowserAdminNotifications(unittest.TestCase):
             js = f.read()
         for marker in ('BG_POLL_INTERVAL_MS', 'document.title', 'playChime', 'NEW_USER', 'CONTACT_MSG', 'NEW_TESTER', 'REPORT'):
             self.assertIn(marker, js)
+
+
+class TestAccuratePortfolioAndBotCalculations(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            u = User(username='mathuser', email='math@example.com', email_verified=True, approval_status='APPROVED')
+            u.set_password('StrongPass123!')
+            db.session.add(u)
+            db.session.commit()
+            self.uid = u.id
+
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
+
+    def test_cashflow_adjusted_pnl_eliminates_phantom_deposit_profit(self):
+        from app.main import compute_portfolio_pnl
+
+        now = datetime(2027, 1, 2, 4, 25, 0)
+        logs = [
+            type('Log', (), {'timestamp': datetime(2026, 1, 26, 3, 24, 21), 'total_balance_thb': 5900.23})(),
+            type('Log', (), {'timestamp': datetime(2026, 12, 10, 8, 44, 48), 'total_balance_thb': 2.16})(),
+            type('Log', (), {'timestamp': datetime(2026, 12, 31, 0, 43, 20), 'total_balance_thb': 10002.60})(),
+            type('Log', (), {'timestamp': datetime(2027, 1, 1, 4, 1, 38), 'total_balance_thb': 9766.22})(),
+        ]
+        cashflows = [
+            type('Tx', (), {'timestamp': datetime(2026, 12, 31, 0, 42, 33), 'currency': 'THB', 'txn_type': 'DEPOSIT', 'amount': 10000.0, 'status': 'complete'})(),
+            # Crypto airdrop dust must NOT be treated as THB cashflow
+            type('Tx', (), {'timestamp': datetime(2026, 12, 21, 19, 1, 48), 'currency': 'IOST', 'txn_type': 'DEPOSIT', 'amount': 24.12, 'status': 'complete'})(),
+        ]
+        day = compute_portfolio_pnl(9487.05, logs, now, 1, cashflows=cashflows)
+        week = compute_portfolio_pnl(9487.05, logs, now, 7, cashflows=cashflows)
+        month = compute_portfolio_pnl(9487.05, logs, now, 30, cashflows=cashflows)
+        all_t = compute_portfolio_pnl(9487.05, logs, now, 365, is_all_time=True, cashflows=cashflows)
+
+        self.assertAlmostEqual(day['change'], -279.17, places=2)
+        self.assertAlmostEqual(day['percent'], -2.86, places=2)
+        for p in (week, month, all_t):
+            self.assertAlmostEqual(p['change'], -515.11, places=2)
+            self.assertAlmostEqual(p['percent'], -5.15, places=2)
+            self.assertAlmostEqual(p['net_flow'], 10000.0, places=2)
+
+        # Mid-cycle deposit without near-zero trough must produce 0% profit when market is flat
+        flat_logs = [type('Log', (), {'timestamp': now - timedelta(hours=12), 'total_balance_thb': 5000.0})()]
+        flat_cf = [type('Tx', (), {'timestamp': now - timedelta(hours=2), 'currency': 'THB', 'txn_type': 'DEPOSIT', 'amount': 5000.0, 'status': 'complete'})()]
+        flat_pnl = compute_portfolio_pnl(10000.0, flat_logs, now, 1, cashflows=flat_cf)
+        self.assertAlmostEqual(flat_pnl['change'], 0.0, places=2)
+        self.assertAlmostEqual(flat_pnl['percent'], 0.0, places=2)
+
+    def test_bot_pnl_excludes_ancient_orphans_and_never_double_counts_fees(self):
+        from app.models import WalletAccount
+
+        with self.app.app_context():
+            bot = TradeSettings(
+                user_id=self.uid, symbol='BTC_THB', strategy_type='REBALANCE',
+                is_active=True, paper_mode=False,
+            )
+            db.session.add(bot)
+            db.session.flush()
+            vault = WalletAccount(
+                user_id=self.uid, code=f'BOT_{bot.id}', name='Bot Vault',
+                wallet_type='BOT_VAULT', strategy_id=bot.id, balance_thb=1492.44,
+                total_deposited_thb=9900.0, created_at=datetime(2026, 12, 31, 0, 48, 0),
+            )
+            db.session.add(vault)
+            # Ancient orphan Jan 2026 trades lacking strategy_id MUST NOT hijack Bot #15
+            db.session.add(TradeHistory(
+                user_id=self.uid, strategy_id=None, symbol='BTC_THB', side='SELL',
+                price=2745240.0, amount=0.000394806, cost=1083.84, fee=0.0,
+                strategy_label='Rebalance', is_paper=False, timestamp=datetime(2026, 1, 27, 2, 50, 0),
+            ))
+            db.session.add(TradeHistory(
+                user_id=self.uid, strategy_id=None, symbol='BTC_THB', side='BUY',
+                price=2745240.0, amount=0.000182134, cost=500.0, fee=0.0,
+                strategy_label='Rebalance', is_paper=False, timestamp=datetime(2026, 1, 27, 3, 8, 0),
+            ))
+            # Real Bot buys where amount was stored as gross cost/price before 0.25% coin fee
+            db.session.add(TradeHistory(
+                user_id=self.uid, strategy_id=bot.id, symbol='BTC_THB', side='BUY',
+                price=1726630.0, amount=0.00226321, cost=3907.73, fee=9.7693,
+                strategy_label='REBALANCE', is_paper=False, timestamp=datetime(2026, 12, 31, 0, 49, 58),
+            ))
+            # Paper bot with fees already baked into amount & proceeds must NOT double-count fees
+            pbot = TradeSettings(
+                user_id=self.uid, symbol='ETH_THB', strategy_type='RSI',
+                is_active=True, paper_mode=True,
+            )
+            db.session.add(pbot)
+            db.session.flush()
+            db.session.add(TradeHistory(
+                user_id=self.uid, strategy_id=pbot.id, symbol='ETH_THB', side='BUY',
+                price=100.0, amount=9.975, cost=1000.0, fee=2.5,
+                strategy_label='[PAPER] RSI', is_paper=True, timestamp=datetime(2026, 12, 31, 1, 0, 0),
+            ))
+            db.session.add(TradeHistory(
+                user_id=self.uid, strategy_id=pbot.id, symbol='ETH_THB', side='SELL',
+                price=100.0, amount=9.975, cost=995.00625, fee=2.49375,
+                strategy_label='[PAPER] RSI', is_paper=True, timestamp=datetime(2026, 12, 31, 2, 0, 0),
+            ))
+            db.session.commit()
+
+            summary = calculate_bot_pnl_summary(
+                self.uid,
+                tickers={'THB_BTC': {'last': 1610588.04}, 'THB_ETH': {'last': 100.0}},
+            )
+            b = summary['per_bot'][bot.id]
+            self.assertEqual(b['trades_count'], 1)
+            self.assertEqual(b['sell_count'], 0)
+            self.assertAlmostEqual(b['invested_thb'], 3907.73, places=2)
+            # Net qty = (3907.73 - 9.7693) / 1726630 = 0.00225755 * 1610588.04 = 3635.99
+            self.assertAlmostEqual(b['holding_value_thb'], 3635.99, places=1)
+            self.assertAlmostEqual(b['pnl_thb'], 3635.99 - 3907.73, places=1)
+
+            pb = summary['per_bot'][pbot.id]
+            self.assertAlmostEqual(pb['pnl_thb'], -4.99, places=2)  # NOT -9.99 (no double fee!)
+
+            # Missing ticker falls back to cost basis instead of fake -100% wipeout
+            fallback_sum = calculate_bot_pnl_summary(self.uid, tickers={})
+            self.assertAlmostEqual(fallback_sum['per_bot'][bot.id]['pnl_thb'], 0.0, places=2)
+
+    def test_transfer_decrements_passthrough_deposit_and_negative_thb_sign_format(self):
+        from app.wallets import ensure_default_wallets, create_dedicated_bot_wallet, transfer_between_wallets
+
+        with self.app.app_context():
+            ws = {w.code: w for w in ensure_default_wallets(self.uid, initial_main_thb=9900.0)}
+            s = TradeSettings(user_id=self.uid, symbol='BTC_THB', strategy_type='REBALANCE', is_active=True)
+            db.session.add(s)
+            db.session.commit()
+            vault = create_dedicated_bot_wallet(self.uid, s)
+            ok1, _ = transfer_between_wallets(self.uid, ws['MAIN'].id, ws['TRADING'].id, 9900.0)
+            ok2, _ = transfer_between_wallets(self.uid, ws['TRADING'].id, vault.id, 9900.0)
+            self.assertTrue(ok1 and ok2)
+            db.session.expire_all()
+            from app.models import WalletAccount
+            trading = WalletAccount.query.filter_by(user_id=self.uid, code='TRADING').first()
+            vault = db.session.get(WalletAccount, vault.id)
+            self.assertAlmostEqual(trading.total_deposited_thb, 0.0, places=2)
+            self.assertAlmostEqual(vault.total_deposited_thb, 9900.0, places=2)
+
+            # Seed losing bot trade so /dashboard and /bot render "-฿..." (NEVER "฿-...")
+            db.session.add(TradeHistory(
+                user_id=self.uid, strategy_id=s.id, symbol='BTC_THB', side='BUY',
+                price=200.0, amount=5.0, cost=1000.0, fee=0.0,
+                strategy_label='REBALANCE', is_paper=False, timestamp=datetime(2026, 12, 31, 1, 0, 0),
+            ))
+            db.session.commit()
+
+        from unittest.mock import patch
+        client = self.app.test_client()
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(self.uid)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+        with patch('app.bitkub_client.BitkubClient.get_ticker', return_value={'THB_BTC': {'last': 150.0}}):
+            r_dash = client.get('/dashboard')
+            r_bot = client.get('/bot')
+        self.assertEqual(r_dash.status_code, 200)
+        self.assertEqual(r_bot.status_code, 200)
+        dash_html = r_dash.get_data(as_text=True)
+        bot_html = r_bot.get_data(as_text=True)
+        self.assertIn('รวม: -฿250', dash_html)
+        self.assertNotIn('฿-250', dash_html)
+        self.assertIn('-฿250', bot_html)
+        self.assertNotIn('฿-250', bot_html)
+
+    def test_sync_transactions_ingests_v4_fiat_utc(self):
+        from unittest.mock import patch, MagicMock
+        from app.main import sync_transactions
+        from app.models import TransactionHistory
+
+        fake_client = MagicMock()
+        fake_client.get_crypto_deposit_history.return_value = {'error': 0, 'result': []}
+        fake_client.get_crypto_withdraw_history.return_value = {'error': 0, 'result': []}
+        fake_client.get_fiat_deposit_history.return_value = {
+            'code': 0,
+            'data': [{'txn_id': 'THBDP001', 'currency': 'THB', 'amount': '10000.00', 'status': 'complete', 'time': 1798677753}],
+        }
+        fake_client.get_fiat_withdraw_history.return_value = {'code': 0, 'data': []}
+
+        with self.app.app_context():
+            u = db.session.get(User, self.uid)
+            with patch('app.main.get_client', return_value=fake_client):
+                sync_transactions(u, force=True)
+            row = TransactionHistory.query.filter_by(user_id=self.uid, txn_id='DEP_FIAT_THBDP001').first()
+            self.assertIsNotNone(row)
+            self.assertEqual(row.currency, 'THB')
+            self.assertAlmostEqual(row.amount, 10000.0, places=2)
+            self.assertEqual(row.timestamp, datetime.utcfromtimestamp(1798677753))
 
 
 if __name__ == '__main__':

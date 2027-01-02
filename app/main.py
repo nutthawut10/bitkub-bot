@@ -65,8 +65,48 @@ def should_record_portfolio_snapshot(total_balance, previous_balance=None):
     return True
 
 
-def compute_portfolio_pnl(current_balance, logs, now, delta_days, is_all_time=False):
-    """Compare live equity with a plausible historical snapshot."""
+def _is_completed_cashflow_status(status) -> bool:
+    st = str(status or '').strip().lower()
+    if not st:
+        return True
+    return st in ('complete', 'completed', 'success', 'succeeded', 'done', 'confirmed', 'finished')
+
+
+def _normalize_thb_cashflows(cashflows):
+    """Return ascending list of (timestamp, txn_type, amount_thb) for completed THB deposits/withdrawals."""
+    items = []
+    for cf in cashflows or []:
+        cur = str(getattr(cf, 'currency', '') or '').strip().upper()
+        if cur != 'THB':
+            continue
+        if not _is_completed_cashflow_status(getattr(cf, 'status', 'complete')):
+            continue
+        ttype = str(getattr(cf, 'txn_type', '') or '').strip().upper()
+        if ttype not in ('DEPOSIT', 'WITHDRAW'):
+            continue
+        ts = getattr(cf, 'timestamp', None)
+        if ts is None:
+            continue
+        try:
+            amt = float(getattr(cf, 'amount', 0.0) or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(amt) or amt <= 0:
+            continue
+        items.append((ts, ttype, amt))
+    items.sort(key=lambda x: x[0])
+    return items
+
+
+def compute_portfolio_pnl(current_balance, logs, now, delta_days, is_all_time=False, cashflows=None):
+    """Compute cashflow-adjusted & cycle-reset-aware portfolio PnL.
+
+    - Adjusts for completed THB deposits/withdrawals inside (baseline_time, now] so
+      new deposits are NEVER reported as phantom trading profit.
+    - Detects near-zero account resets (e.g. full withdrawal -> later re-deposit) and
+      starts the current cycle cleanly at the trough (when bridged by a THB deposit)
+      or at the first plausible post-trough snapshot.
+    """
     current = float(current_balance or 0.0)
     rows = []
     for log in logs or []:
@@ -74,33 +114,109 @@ def compute_portfolio_pnl(current_balance, logs, now, delta_days, is_all_time=Fa
         balance = getattr(log, 'total_balance_thb', None)
         if stamp is None:
             continue
-        rows.append((stamp, balance))
+        try:
+            bval = float(balance or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(bval) or bval < 0:
+            continue
+        rows.append((stamp, bval))
+    rows.sort(key=lambda x: x[0])
     if not rows:
-        return {'change': 0.0, 'percent': 0.0}
+        return {'change': 0.0, 'percent': 0.0, 'baseline': 0.0, 'net_flow': 0.0, 'basis_time': None, 'cycle_reset': False}
+
+    cf_items = _normalize_thb_cashflows(cashflows)
+
+    # Identify latest near-zero cycle reset trough followed by a plausible recovery snapshot
+    reset_thresh = max(20.0, current * 0.15) if current >= 100.0 else 0.0
+    last_trough_idx = None
+    if reset_thresh > 0:
+        for idx, (_, bval) in enumerate(rows):
+            if bval < reset_thresh:
+                has_recovery_after = any(rb >= reset_thresh for _, rb in rows[idx + 1:])
+                if has_recovery_after:
+                    last_trough_idx = idx
+
+    cycle_reset = False
+    bridged_trough = False
+    cycle_rows = rows
+    if last_trough_idx is not None:
+        first_post_idx = next(
+            (j for j in range(last_trough_idx + 1, len(rows)) if rows[j][1] >= reset_thresh),
+            None,
+        )
+        if first_post_idx is not None:
+            cycle_reset = True
+            trough_ts, trough_val = rows[last_trough_idx]
+            post_ts, post_val = rows[first_post_idx]
+            bridge_dep = sum(
+                amt for cts, ttype, amt in cf_items
+                if trough_ts < cts <= post_ts and ttype == 'DEPOSIT'
+            )
+            bridge_wd = sum(
+                amt for cts, ttype, amt in cf_items
+                if trough_ts < cts <= post_ts and ttype == 'WITHDRAW'
+            )
+            expected_post = trough_val + bridge_dep - bridge_wd
+            if bridge_dep > 0 and expected_post > 0 and abs(expected_post - post_val) <= max(50.0, post_val * 0.25):
+                # True deposit bridges trough -> post-trough cleanly; keep trough as cycle origin
+                cycle_rows = rows[last_trough_idx:]
+                bridged_trough = True
+            else:
+                # No matching deposit record bridges the reset; start cleanly at first post-trough snapshot
+                cycle_rows = rows[first_post_idx:]
+
+    if not cycle_rows:
+        return {'change': 0.0, 'percent': 0.0, 'baseline': 0.0, 'net_flow': 0.0, 'basis_time': None, 'cycle_reset': cycle_reset}
+
+    def _row_is_usable(idx_in_cycle, bval):
+        if bridged_trough and idx_in_cycle == 0:
+            return True
+        return is_plausible_portfolio_baseline(bval, current)
 
     if is_all_time:
-        candidates = rows
+        candidates = [(i, row) for i, row in enumerate(cycle_rows)]
     else:
         target = now - timedelta(days=delta_days)
-        older = [row for row in rows if row[0] <= target]
-        candidates = list(reversed(older)) if older else rows
+        older = [(i, row) for i, row in enumerate(cycle_rows) if row[0] <= target]
+        candidates = list(reversed(older)) if older else [(i, row) for i, row in enumerate(cycle_rows)]
 
     baseline = None
     baseline_time = None
-    for stamp, balance in candidates:
-        if is_plausible_portfolio_baseline(balance, current):
-            baseline = float(balance)
+    for idx_in_cycle, (stamp, bval) in candidates:
+        if _row_is_usable(idx_in_cycle, bval):
+            baseline = float(bval)
             baseline_time = stamp
             break
 
-    if baseline is None:
-        return {'change': 0.0, 'percent': 0.0}
-    if baseline_time is not None and (now - baseline_time).total_seconds() < 5:
-        return {'change': 0.0, 'percent': 0.0}
+    if baseline is None or baseline_time is None:
+        return {'change': 0.0, 'percent': 0.0, 'baseline': 0.0, 'net_flow': 0.0, 'basis_time': None, 'cycle_reset': cycle_reset}
+    if (now - baseline_time).total_seconds() < 5:
+        return {'change': 0.0, 'percent': 0.0, 'baseline': round(baseline, 2), 'net_flow': 0.0, 'basis_time': baseline_time, 'cycle_reset': cycle_reset}
 
-    change = _clean_pnl_zero(current - baseline)
-    percent = _clean_pnl_zero((change / baseline) * 100.0)
-    return {'change': change, 'percent': percent}
+    deposits = sum(
+        amt for cts, ttype, amt in cf_items
+        if baseline_time < cts <= now and ttype == 'DEPOSIT'
+    )
+    withdrawals = sum(
+        amt for cts, ttype, amt in cf_items
+        if baseline_time < cts <= now and ttype == 'WITHDRAW'
+    )
+    net_flow = deposits - withdrawals
+    denom = baseline + deposits
+    if denom <= 0:
+        return {'change': 0.0, 'percent': 0.0, 'baseline': round(baseline, 2), 'net_flow': round(net_flow, 2), 'basis_time': baseline_time, 'cycle_reset': cycle_reset}
+
+    change = _clean_pnl_zero((current - baseline) - net_flow)
+    percent = _clean_pnl_zero((change / denom) * 100.0)
+    return {
+        'change': change,
+        'percent': percent,
+        'baseline': round(baseline, 2),
+        'net_flow': round(net_flow, 2),
+        'basis_time': baseline_time,
+        'cycle_reset': cycle_reset,
+    }
 
 
 def _compute_asset_version() -> str:
@@ -345,11 +461,15 @@ def sync_transactions(user, force: bool = False):
     try:
         added = False
 
-        def _ingest(resp, prefix, txn_type):
+        def _ingest(resp, prefix, txn_type, default_currency='UNKNOWN'):
             nonlocal added
-            if not isinstance(resp, dict) or resp.get('error') != 0:
+            if not isinstance(resp, dict):
                 return
-            items = resp.get('result')
+            items = None
+            if resp.get('error') == 0 and isinstance(resp.get('result'), list):
+                items = resp.get('result')
+            elif str(resp.get('code')) == '0' and isinstance(resp.get('data'), list):
+                items = resp.get('data')
             if not isinstance(items, list):
                 return
             for item in items:
@@ -363,7 +483,7 @@ def sync_transactions(user, force: bool = False):
                     continue
                 raw_ts = item.get('time')
                 try:
-                    ts = datetime.fromtimestamp(float(raw_ts)) if raw_ts else datetime.utcnow()
+                    ts = datetime.utcfromtimestamp(float(raw_ts)) if raw_ts else datetime.utcnow()
                 except (ValueError, TypeError, OSError):
                     ts = datetime.utcnow()
 
@@ -371,7 +491,7 @@ def sync_transactions(user, force: bool = False):
                     user_id=user.id,
                     txn_id=txn_id,
                     hash=str(item.get('hash') or raw_id)[:128],
-                    currency=str(item.get('currency') or 'UNKNOWN')[:10],
+                    currency=str(item.get('currency') or default_currency)[:10].upper(),
                     amount=safe_float(item.get('amount'), 0.0),
                     txn_type=txn_type,
                     status=str(item.get('status') or 'complete')[:20],
@@ -382,6 +502,8 @@ def sync_transactions(user, force: bool = False):
 
         _ingest(client.get_crypto_deposit_history(limit=15), 'DEP', 'DEPOSIT')
         _ingest(client.get_crypto_withdraw_history(limit=15), 'WD', 'WITHDRAW')
+        _ingest(client.get_fiat_deposit_history(limit=50), 'DEP_FIAT', 'DEPOSIT', default_currency='THB')
+        _ingest(client.get_fiat_withdraw_history(limit=50), 'WD_FIAT', 'WITHDRAW', default_currency='THB')
 
         if added:
             db.session.commit()
@@ -1062,12 +1184,27 @@ def dashboard():
         .order_by(PortfolioLog.timestamp.asc())
         .all()
     )
+    thb_cashflows = (
+        TransactionHistory.query.filter_by(user_id=current_user.id, currency='THB')
+        .order_by(TransactionHistory.timestamp.asc())
+        .all()
+    )
     pnls = {
-        'day': compute_portfolio_pnl(total_balance, pnl_logs, now, 1),
-        'week': compute_portfolio_pnl(total_balance, pnl_logs, now, 7),
-        'month': compute_portfolio_pnl(total_balance, pnl_logs, now, 30),
-        'year': compute_portfolio_pnl(total_balance, pnl_logs, now, 365, is_all_time=True),
+        'day': compute_portfolio_pnl(total_balance, pnl_logs, now, 1, cashflows=thb_cashflows),
+        'week': compute_portfolio_pnl(total_balance, pnl_logs, now, 7, cashflows=thb_cashflows),
+        'month': compute_portfolio_pnl(total_balance, pnl_logs, now, 30, cashflows=thb_cashflows),
+        'year': compute_portfolio_pnl(total_balance, pnl_logs, now, 365, is_all_time=True, cashflows=thb_cashflows),
     }
+
+    coin_count = sum(
+        1 for sym, item in asset_breakdown.items()
+        if sym != 'THB' and safe_float(item.get('value'), 0.0) >= 1.0
+    )
+    dust_count = sum(
+        1 for sym, item in asset_breakdown.items()
+        if sym != 'THB' and 0.0 < safe_float(item.get('value'), 0.0) < 1.0
+    )
+    has_thb_cash = safe_float((asset_breakdown.get('THB') or {}).get('amount'), 0.0) >= 1.0
 
     # Build Portfolio Performance time series for Area Chart
     recent_logs = (
@@ -1130,6 +1267,9 @@ def dashboard():
         history_meta=history_meta,
         transactions=transactions,
         assets=asset_breakdown,
+        coin_count=coin_count,
+        dust_count=dust_count,
+        has_thb_cash=has_thb_cash,
         total_balance=total_balance,
         chart_labels=chart_labels,
         chart_data=chart_data,

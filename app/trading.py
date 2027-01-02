@@ -1323,21 +1323,28 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
         fill_amt = _safe_float(res_obj.get('amt'), 0.0)
 
         if side_u == 'BUY':
-            if fill_rec > 0:
-                asset_qty = fill_rec
             if fill_amt > 0:
                 cost_thb = fill_amt
             if fill_rat > 0:
                 price = fill_rat
+            eff_fee = fill_fee if fill_fee > 0 else round(cost_thb * PAPER_FEE_RATE, 4)
+            if fill_rec > 0:
+                asset_qty = fill_rec
+            elif price > 0:
+                asset_qty = max(0.0, cost_thb - eff_fee) / price
             elif asset_qty > 0 and cost_thb > 0:
                 price = cost_thb / asset_qty
         else:
             if fill_amt > 0:
                 asset_qty = fill_amt
-            if fill_rec > 0:
-                cost_thb = fill_rec
             if fill_rat > 0:
                 price = fill_rat
+            gross_sell = (asset_qty * price) if (asset_qty > 0 and price > 0) else cost_thb
+            eff_fee = fill_fee if fill_fee > 0 else round(gross_sell * PAPER_FEE_RATE, 4)
+            if fill_rec > 0:
+                cost_thb = fill_rec
+            elif price > 0:
+                cost_thb = max(0.0, gross_sell - eff_fee)
             elif asset_qty > 0 and cost_thb > 0:
                 price = cost_thb / asset_qty
 
@@ -1356,9 +1363,12 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
 
         strategy.last_run = datetime.utcnow()
         realized_pnl_live = 0.0
-        eff_fee = fill_fee if fill_fee > 0 else round(cost_thb * PAPER_FEE_RATE, 4)
-        gross_live = cost_thb
-        net_live = max(0.0, gross_live - eff_fee)
+        if side_u == 'BUY':
+            gross_live = cost_thb
+            net_live = max(0.0, gross_live - eff_fee)
+        else:
+            gross_live = (asset_qty * price) if (asset_qty > 0 and price > 0) else (cost_thb + eff_fee)
+            net_live = cost_thb
         try:
             if is_dedicated_vault:
                 from app.wallets import record_vault_buy_fill, record_vault_sell_fill
@@ -2876,7 +2886,7 @@ def calculate_bot_pnl_summary(user_id, tickers=None):
       }
     """
     strategies = TradeSettings.query.filter_by(user_id=user_id).all()
-    trades = TradeHistory.query.filter_by(user_id=user_id).order_by(TradeHistory.timestamp.asc()).all()
+    trades = TradeHistory.query.filter_by(user_id=user_id).order_by(TradeHistory.timestamp.asc(), TradeHistory.id.asc()).all()
 
     if tickers is None and strategies:
         try:
@@ -2884,25 +2894,58 @@ def calculate_bot_pnl_summary(user_id, tickers=None):
         except Exception:
             tickers = {}
 
+    # Optional vault creation timestamps so legacy sid=None trades never pollute newer dedicated bots
+    vault_created_by_sid = {}
+    try:
+        from app.models import WalletAccount
+        for w in WalletAccount.query.filter_by(user_id=user_id, wallet_type='BOT_VAULT').all():
+            if getattr(w, 'strategy_id', None) and getattr(w, 'created_at', None):
+                vault_created_by_sid[w.strategy_id] = w.created_at
+    except Exception:
+        pass
+
     # Bucket trades by strategy_id
     trades_by_bot = {s.id: [] for s in strategies}
-    # Fallback index for legacy trades lacking strategy_id (only when unambiguous)
-    unique_by_sym_type = {}
-    counts_by_sym_type = {}
-    for s in strategies:
-        key = (to_order_symbol(s.symbol), str(s.strategy_type or '').upper())
-        counts_by_sym_type[key] = counts_by_sym_type.get(key, 0) + 1
-        unique_by_sym_type[key] = s.id
-
+    strategy_by_id = {s.id: s for s in strategies}
+    earliest_explicit_ts = {}
     for t in trades:
         sid = getattr(t, 'strategy_id', None)
         if sid in trades_by_bot:
             trades_by_bot[sid].append(t)
-        elif sid is None:
-            raw_lbl = str(getattr(t, 'strategy_label', '') or '').replace('[PAPER]', '').strip().upper()
-            key = (to_order_symbol(t.symbol), raw_lbl)
-            if counts_by_sym_type.get(key) == 1:
-                trades_by_bot[unique_by_sym_type[key]].append(t)
+            ts = getattr(t, 'timestamp', None)
+            if ts is not None and (sid not in earliest_explicit_ts or ts < earliest_explicit_ts[sid]):
+                earliest_explicit_ts[sid] = ts
+
+    # Fallback index for legacy trades lacking strategy_id (only when unambiguous, mode-matched, and chronologically plausible)
+    unique_by_sym_type_mode = {}
+    counts_by_sym_type_mode = {}
+    for s in strategies:
+        is_p = bool(_get_attr(s, 'paper_mode', False))
+        key = (to_order_symbol(s.symbol), str(s.strategy_type or '').upper(), is_p)
+        counts_by_sym_type_mode[key] = counts_by_sym_type_mode.get(key, 0) + 1
+        unique_by_sym_type_mode[key] = s.id
+
+    for t in trades:
+        sid = getattr(t, 'strategy_id', None)
+        if sid is None:
+            raw_lbl_full = str(getattr(t, 'strategy_label', '') or '').strip()
+            t_is_paper = bool(getattr(t, 'is_paper', False)) or raw_lbl_full.upper().startswith('[PAPER]')
+            raw_lbl = raw_lbl_full.replace('[PAPER]', '').replace('[paper]', '').strip().upper()
+            key = (to_order_symbol(t.symbol), raw_lbl, t_is_paper)
+            if counts_by_sym_type_mode.get(key) == 1:
+                cand_sid = unique_by_sym_type_mode[key]
+                t_ts = getattr(t, 'timestamp', None)
+                # Reject ancient orphan trades recorded long before the bot's vault or first explicit trade
+                vault_ts = vault_created_by_sid.get(cand_sid)
+                if vault_ts is not None and t_ts is not None and t_ts < (vault_ts - timedelta(minutes=10)):
+                    continue
+                first_ts = earliest_explicit_ts.get(cand_sid)
+                if first_ts is not None and t_ts is not None and t_ts < (first_ts - timedelta(hours=24)):
+                    continue
+                cand_s = strategy_by_id.get(cand_sid)
+                if cand_s is not None and bool(_get_attr(cand_s, 'paper_mode', False)) != t_is_paper:
+                    continue
+                trades_by_bot[cand_sid].append(t)
 
     per_bot = {}
     total_invested = 0.0
@@ -2916,51 +2959,75 @@ def calculate_bot_pnl_summary(user_id, tickers=None):
         if s.is_active:
             active_bots += 1
 
-        bot_trades = trades_by_bot.get(s.id, [])
+        bot_trades = sorted(
+            trades_by_bot.get(s.id, []),
+            key=lambda x: (getattr(x, 'timestamp', None) or datetime.min, getattr(x, 'id', 0) or 0),
+        )
         buy_count = 0
         sell_count = 0
         invested_thb = 0.0
         returned_thb = 0.0
-        fees_thb = 0.0
-        # Track per-symbol holdings for multi-coin bots accurately
-        sym_bought_qty = {}
-        sym_bought_cost = {}
-        sym_sold_qty = {}
+        # Running per-symbol position (qty net of unapplied buy fee, cost basis) for accurate PnL & win rate
+        pos_qty = {}
+        pos_basis = {}
         winning_sells = 0
 
         for t in bot_trades:
             sym_key = to_order_symbol(t.symbol)
             side_u = str(t.side or '').upper()
-            qty = _safe_float(t.amount, 0.0)
-            cost = _safe_float(t.cost, 0.0)
-            price = _safe_float(t.price, 0.0)
-            fees_thb += _safe_float(getattr(t, 'fee', 0.0), 0.0)
+            qty = max(0.0, _safe_float(t.amount, 0.0))
+            cost = max(0.0, _safe_float(t.cost, 0.0))
+            price = max(0.0, _safe_float(t.price, 0.0))
+            fee = max(0.0, _safe_float(getattr(t, 'fee_thb', None), 0.0) or _safe_float(getattr(t, 'fee', 0.0), 0.0))
+            raw_lbl = str(getattr(t, 'strategy_label', '') or '').strip().upper()
+            t_is_paper = bool(getattr(t, 'is_paper', False)) or raw_lbl.startswith('[PAPER]')
 
             if side_u == 'BUY':
                 buy_count += 1
                 invested_thb += cost
-                sym_bought_qty[sym_key] = sym_bought_qty.get(sym_key, 0.0) + qty
-                sym_bought_cost[sym_key] = sym_bought_cost.get(sym_key, 0.0) + cost
+                eff_qty = qty
+                # Legacy live BUYs sometimes stored gross qty (cost / price) before subtracting 0.25% coin fee.
+                # Paper trades and net-recorded fills already subtracted the fee from qty — do NOT double-count!
+                if (not t_is_paper) and fee > 0 and price > 0 and qty > 0:
+                    if abs(qty * price - cost) <= max(0.05, cost * 0.0005):
+                        eff_qty = max(0.0, cost - fee) / price
+                pos_qty[sym_key] = pos_qty.get(sym_key, 0.0) + eff_qty
+                pos_basis[sym_key] = pos_basis.get(sym_key, 0.0) + cost
             elif side_u == 'SELL':
                 sell_count += 1
-                returned_thb += cost
-                sym_sold_qty[sym_key] = sym_sold_qty.get(sym_key, 0.0) + qty
-                b_qty = sym_bought_qty.get(sym_key, 0.0)
-                b_cost = sym_bought_cost.get(sym_key, 0.0)
-                avg_buy_price = (b_cost / b_qty) if b_qty > 0 else 0.0
-                if avg_buy_price > 0 and price > avg_buy_price:
-                    winning_sells += 1
+                gross_sell = qty * price if (qty > 0 and price > 0) else cost
+                net_proceeds = cost
+                # If a live SELL stored gross proceeds (not yet minus fee), subtract the fee once.
+                if (not t_is_paper) and fee > 0 and gross_sell > 0:
+                    if abs(cost - gross_sell) <= max(0.05, gross_sell * 0.0005):
+                        net_proceeds = max(0.0, cost - fee)
+                returned_thb += net_proceeds
+
+                held_before = pos_qty.get(sym_key, 0.0)
+                basis_before = pos_basis.get(sym_key, 0.0)
+                if held_before > 1e-12 and qty > 0:
+                    sold_qty = min(qty, held_before)
+                    avg_cost_per_unit = basis_before / held_before
+                    sold_basis = avg_cost_per_unit * sold_qty
+                    if net_proceeds > sold_basis + 1e-6:
+                        winning_sells += 1
+                    prop = min(1.0, sold_qty / held_before)
+                    pos_qty[sym_key] = max(0.0, held_before - sold_qty)
+                    pos_basis[sym_key] = max(0.0, basis_before * (1.0 - prop))
+                elif price > 0 and net_proceeds > 0:
+                    # Orphan sell without prior buy cannot determine cost basis reliably
+                    pass
 
         holding_qty_total = 0.0
         holding_value_thb = 0.0
-        for sym_key, b_qty in sym_bought_qty.items():
-            rem_qty = max(0.0, b_qty - sym_sold_qty.get(sym_key, 0.0))
+        for sym_key, rem_qty in pos_qty.items():
             if rem_qty > 1e-12:
                 holding_qty_total += rem_qty
-                cur_p = resolve_current_price(None, sym_key, tickers=tickers, fallback=0.0)
+                avg_fallback = (pos_basis.get(sym_key, 0.0) / rem_qty) if rem_qty > 1e-12 else 0.0
+                cur_p = resolve_current_price(None, sym_key, tickers=tickers, fallback=avg_fallback)
                 holding_value_thb += rem_qty * cur_p
 
-        bot_val = returned_thb + holding_value_thb - fees_thb
+        bot_val = returned_thb + holding_value_thb
         pnl_thb = bot_val - invested_thb
         pnl_pct = (pnl_thb / invested_thb) * 100.0 if invested_thb > 0 else 0.0
         win_rate = (winning_sells / sell_count) * 100.0 if sell_count > 0 else 0.0

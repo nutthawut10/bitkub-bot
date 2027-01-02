@@ -731,6 +731,10 @@ def transfer_between_wallets(user_id, from_wallet_id, to_wallet_id, amount_thb, 
 
     src.balance_thb = round(float(src.balance_thb or 0.0) - amt, 2)
     dst.balance_thb = round(float(dst.balance_thb or 0.0) + amt, 2)
+    if src.code != 'MAIN':
+        src_dep = float(src.total_deposited_thb or 0.0)
+        if src_dep > 0:
+            src.total_deposited_thb = round(max(0.0, src_dep - amt), 2)
     if dst.code != 'MAIN':
         dst.total_deposited_thb = round(float(dst.total_deposited_thb or 0.0) + amt, 2)
 
