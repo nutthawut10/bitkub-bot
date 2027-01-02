@@ -172,7 +172,9 @@
         rafId: 0,
         curBox: { x: 0, y: 0, w: 0, h: 0 },
         keyHandler: null,
-        resizeHandler: null
+        resizeHandler: null,
+        scrollHandler: null,
+        scrollRaf: 0
     };
 
     function createOverlay() {
@@ -292,7 +294,12 @@
     }
 
     function esc(s) {
-        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     function renderStep(animateScroll) {
@@ -368,8 +375,10 @@
         if (!state.active) return;
         state.active = false;
         if (state.rafId) cancelAnimationFrame(state.rafId);
+        if (state.scrollRaf) cancelAnimationFrame(state.scrollRaf);
         if (state.keyHandler) document.removeEventListener('keydown', state.keyHandler);
         if (state.resizeHandler) window.removeEventListener('resize', state.resizeHandler);
+        if (state.scrollHandler) window.removeEventListener('scroll', state.scrollHandler);
         if (state.root) {
             const el = state.root;
             el.classList.remove('is-open');
@@ -410,14 +419,18 @@
         state.keyHandler = (e) => {
             if (!state.active) return;
             if (e.key === 'Escape') { e.preventDefault(); stopTour(true); }
-            else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+            else if (e.key === 'ArrowRight') {
+                if (state.idx < state.steps.length - 1) goTo(state.idx + 1);
+                else stopTour(true);
+            } else if (e.key === 'Enter') {
+                if (e.target && e.target.closest && e.target.closest('button, a, input, select, textarea')) return;
                 if (state.idx < state.steps.length - 1) goTo(state.idx + 1);
                 else stopTour(true);
             } else if (e.key === 'ArrowLeft') {
                 if (state.idx > 0) goTo(state.idx - 1);
             }
         };
-        state.resizeHandler = () => {
+        const syncSpot = () => {
             if (!state.active) return;
             const step = state.steps[state.idx];
             if (!step) return;
@@ -426,8 +439,17 @@
             applyBox(box);
             positionPopover(box);
         };
+        state.resizeHandler = syncSpot;
+        state.scrollHandler = () => {
+            if (state.scrollRaf) return;
+            state.scrollRaf = requestAnimationFrame(() => {
+                state.scrollRaf = 0;
+                syncSpot();
+            });
+        };
         document.addEventListener('keydown', state.keyHandler);
         window.addEventListener('resize', state.resizeHandler, { passive: true });
+        window.addEventListener('scroll', state.scrollHandler, { passive: true });
         renderStep(true);
     }
 

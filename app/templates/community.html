@@ -362,7 +362,7 @@
                 </button>
                 {% if search_q %}
                 <a href="{{ url_for('social.community', filter=active_filter, symbol=active_symbol or None) }}"
-                   class="ios-btn-secondary ios-btn-sm px-2 text-decoration-none" style="border-radius: 999px;" title="ล้างการค้นหา">
+                   class="ios-btn-secondary ios-btn-sm px-2 text-decoration-none" style="border-radius: 999px;" title="ล้างการค้นหา" aria-label="ล้างการค้นหา">
                     <i class="fas fa-xmark"></i>
                 </a>
                 {% endif %}
@@ -399,7 +399,8 @@
                 {% if active_symbol %}
                 <a href="{{ url_for('social.community', filter=active_filter, q=search_q or None) }}"
                    class="social-tag-pill social-tag-coin"
-                   title="ล้างตัวกรองเหรียญ">
+                   title="ล้างตัวกรองเหรียญ"
+                   aria-label="ล้างตัวกรองเหรียญ {{ active_symbol }}">
                     #{{ active_symbol }} <i class="fas fa-xmark ms-1"></i>
                 </a>
                 {% endif %}
@@ -1001,7 +1002,7 @@
                         </span>
                     </div>
                     <div class="d-flex align-items-center gap-1">
-                        <button type="button" class="reaction-pill js-share-post" data-post-id="${post.id}" title="คัดลอกลิงก์โพสต์"><i class="fas fa-link"></i></button>
+                        <button type="button" class="reaction-pill js-share-post" data-post-id="${post.id}" title="คัดลอกลิงก์โพสต์" aria-label="คัดลอกลิงก์โพสต์"><i class="fas fa-link"></i></button>
                         ${bookmarkHtml}
                         <button type="button" class="reaction-pill js-toggle-comments" data-post-id="${post.id}">
                             <i class="far fa-comment"></i>
@@ -1334,7 +1335,7 @@
             const uname = blockBtn.dataset.username || '';
             const ok = (window.IOSUI && typeof window.IOSUI.confirm === 'function')
                 ? await window.IOSUI.confirm('บล็อกผู้ใช้', `ต้องการบล็อก @${uname} และซ่อนโพสต์ทั้งหมดใช่หรือไม่?`, null, { danger: true })
-                : true;
+                : window.confirm(`ต้องการบล็อก @${uname} และซ่อนโพสต์ทั้งหมดใช่หรือไม่?`);
             if (!ok) return;
             try {
                 await apiPost(`/api/social/block/${uid}`, {});
@@ -1415,7 +1416,7 @@
             const postId = delPostBtn.dataset.postId;
             const ok = (window.IOSUI && typeof window.IOSUI.confirm === 'function')
                 ? await window.IOSUI.confirm('ลบโพสต์', 'ต้องการลบโพสต์นี้ใช่หรือไม่?', null, { danger: true })
-                : true;
+                : window.confirm('ต้องการลบโพสต์นี้ใช่หรือไม่?');
             if (!ok) return;
             try {
                 await apiPost(`/api/social/posts/${postId}/delete`, {});

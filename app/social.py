@@ -27,6 +27,7 @@ AJAX JSON APIs:
 from datetime import datetime, timedelta, timezone
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -192,15 +193,19 @@ def _sanitize_post_image_url(raw, owner_id=None) -> str:
     return val
 
 
+def _escape_like(text: str) -> str:
+    return str(text or '').replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+
+
 def _search_matched_users(search_q: str, viewer_id=None, following_ids=None, blocked_ids=None, limit: int = 5) -> list:
     if not search_q:
         return []
-    like_pat = f'%{search_q}%'
+    like_pat = f'%{_escape_like(search_q)}%'
     q = (
         User.query
         .filter((User.is_active_account == True) | (User.is_active_account == None))  # noqa: E711, E712
         .filter((User.is_public_profile == True) | (User.is_public_profile == None))  # noqa: E711, E712
-        .filter(or_(User.username.ilike(like_pat), User.display_name.ilike(like_pat)))
+        .filter(or_(User.username.ilike(like_pat, escape='\\'), User.display_name.ilike(like_pat, escape='\\')))
     )
     if blocked_ids:
         q = q.filter(~User.id.in_(blocked_ids))
@@ -339,7 +344,7 @@ def _sanitize_shared_strategy(raw) -> str:
     }
     try:
         amt = float(raw.get('dca_amount') or 0)
-        if amt > 0:
+        if math.isfinite(amt) and amt > 0:
             cleaned['dca_amount'] = round(amt, 2)
     except (ValueError, TypeError):
         pass
@@ -349,7 +354,7 @@ def _sanitize_shared_strategy(raw) -> str:
     for key in ('stop_loss_pct', 'take_profit_pct'):
         try:
             val = float(raw.get(key) or 0)
-            if val > 0:
+            if math.isfinite(val) and val > 0:
                 cleaned[key] = round(val, 2)
         except (ValueError, TypeError):
             pass
@@ -358,7 +363,7 @@ def _sanitize_shared_strategy(raw) -> str:
         rules = sanitize_ruleset(raw.get('custom_rules') or raw.get('custom_rules_json') or {})
         if ruleset_is_valid(rules):
             cleaned['custom_rules'] = rules
-    return json.dumps(cleaned, ensure_ascii=False)
+    return json.dumps(cleaned, ensure_ascii=False, allow_nan=False)
 
 
 def _parse_shared_strategy(raw_json):
@@ -602,14 +607,14 @@ def _query_visible_posts(viewer, active_filter='all', active_symbol='', search_q
         q = q.filter(SocialPost.symbol_tag == active_symbol)
 
     if search_q:
-        like_pat = f'%{search_q}%'
+        like_pat = f'%{_escape_like(search_q)}%'
         q = q.filter(
             or_(
-                SocialPost.content.ilike(like_pat),
-                SocialPost.symbol_tag.ilike(like_pat),
-                SocialPost.strategy_tag.ilike(like_pat),
-                User.username.ilike(like_pat),
-                User.display_name.ilike(like_pat),
+                SocialPost.content.ilike(like_pat, escape='\\'),
+                SocialPost.symbol_tag.ilike(like_pat, escape='\\'),
+                SocialPost.strategy_tag.ilike(like_pat, escape='\\'),
+                User.username.ilike(like_pat, escape='\\'),
+                User.display_name.ilike(like_pat, escape='\\'),
             )
         )
 
@@ -625,7 +630,10 @@ def _query_visible_posts(viewer, active_filter='all', active_symbol='', search_q
             return [], None, False
 
     if cursor and active_filter != 'top':
-        q = q.filter(SocialPost.id < cursor)
+        q = q.filter(
+            ~((SocialPost.is_pinned == True) & (User.is_admin == True)),  # noqa: E712
+            SocialPost.id < cursor,
+        )
 
     fetch_n = limit + 1 if active_filter != 'top' else min(80, limit * 3)
     from sqlalchemy import case
@@ -1038,9 +1046,15 @@ def api_edit_post(post_id):
     post.edited_at = _utcnow()
     db.session.commit()
 
+    following_ids = {
+        row[0] for row in db.session.query(UserFollow.following_id).filter_by(follower_id=current_user.id).all()
+    }
+    bookmarked_ids = {
+        row[0] for row in db.session.query(PostBookmark.post_id).filter_by(user_id=current_user.id).all()
+    }
     return jsonify({
         'ok': True,
-        'post': serialize_post(post, viewer=current_user),
+        'post': serialize_post(post, viewer=current_user, following_ids=following_ids, bookmarked_ids=bookmarked_ids),
     })
 
 
@@ -1084,7 +1098,8 @@ def api_upload_avatar():
     if not check_rate_limit('social_avatar', str(current_user.id), limit=15, window_sec=300):
         return jsonify({'ok': False, 'error': 'อัปโหลดถี่เกินไป กรุณารอสักครู่'}), 429
 
-    remove_flag = str(request.form.get('remove') or (request.get_json(silent=True) or {}).get('remove') or '').strip().lower()
+    raw_json = request.get_json(silent=True)
+    remove_flag = str(request.form.get('remove') or (raw_json.get('remove') if isinstance(raw_json, dict) else '') or '').strip().lower()
     if remove_flag in ('1', 'true', 'yes'):
         old_url = getattr(current_user, 'avatar_url', '') or ''
         current_user.avatar_url = ''
@@ -1099,7 +1114,12 @@ def api_upload_avatar():
 
     old_url = getattr(current_user, 'avatar_url', '') or ''
     current_user.avatar_url = res
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        _remove_local_upload(res)
+        return jsonify({'ok': False, 'error': 'บันทึกรูปโปรไฟล์ไม่สำเร็จ'}), 500
     if old_url and old_url != res:
         _remove_local_upload(old_url)
     return jsonify({'ok': True, 'avatar_url': res})
@@ -1111,7 +1131,8 @@ def api_upload_cover():
     if not check_rate_limit('social_cover', str(current_user.id), limit=15, window_sec=300):
         return jsonify({'ok': False, 'error': 'อัปโหลดถี่เกินไป กรุณารอสักครู่'}), 429
 
-    remove_flag = str(request.form.get('remove') or (request.get_json(silent=True) or {}).get('remove') or '').strip().lower()
+    raw_json = request.get_json(silent=True)
+    remove_flag = str(request.form.get('remove') or (raw_json.get('remove') if isinstance(raw_json, dict) else '') or '').strip().lower()
     if remove_flag in ('1', 'true', 'yes'):
         old_url = getattr(current_user, 'cover_url', '') or ''
         current_user.cover_url = ''
@@ -1126,7 +1147,12 @@ def api_upload_cover():
 
     old_url = getattr(current_user, 'cover_url', '') or ''
     current_user.cover_url = res
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        _remove_local_upload(res)
+        return jsonify({'ok': False, 'error': 'บันทึกรูปปกไม่สำเร็จ'}), 500
     if old_url and old_url != res:
         _remove_local_upload(old_url)
     return jsonify({'ok': True, 'cover_url': res})
@@ -1237,16 +1263,21 @@ def api_comment_post(post_id):
         message=f'{current_user.public_name} แสดงความคิดเห็นบนโพสต์ของคุณ',
     )
 
-    # Detect @username mentions in comment and notify mentioned active users
-    mentioned_names = {m.strip() for m in _MENTION_RE.findall(content)}
+    # Detect @username mentions in comment and notify mentioned active users who can view the post
+    mentioned_names = list({m.strip() for m in _MENTION_RE.findall(content)})[:10]
     if mentioned_names:
-        mentioned_users = User.query.filter(User.username.in_(mentioned_names)).limit(5).all()
+        mentioned_users = User.query.filter(User.username.in_(mentioned_names)).all()
+        notified_mentions = 0
         for mu in mentioned_users:
+            if notified_mentions >= 5:
+                break
             if (
                 mu.id != current_user.id
                 and mu.id != post.user_id
                 and _is_user_active(mu)
+                and not _is_profile_private_for(post.user, mu)
                 and not _is_blocked_between(current_user.id, mu.id)
+                and not _is_blocked_between(post.user_id, mu.id)
             ):
                 _create_notification(
                     mu.id,
@@ -1255,6 +1286,7 @@ def api_comment_post(post_id):
                     post_id=post.id,
                     message=f'{current_user.public_name} กล่าวถึงคุณในความคิดเห็น',
                 )
+                notified_mentions += 1
     db.session.commit()
 
     comments_count = PostComment.query.filter_by(post_id=post_id).count()
@@ -1458,7 +1490,7 @@ def api_create_report():
 
 _NOTIF_CATEGORIES = {
     'bot': ('BOT_TRADE', 'BOT_EVENT', 'BOT_CLONE', 'APPROVAL', 'SYSTEM'),
-    'social': ('REACT', 'COMMENT', 'FOLLOW', 'MENTION'),
+    'social': ('REACT', 'COMMENT', 'FOLLOW', 'MENTION', 'BOT_REVIEW'),
     'admin': ('NEW_USER', 'CONTACT_MSG', 'NEW_TESTER', 'REPORT'),
 }
 
@@ -1555,6 +1587,8 @@ def api_notifications_unread():
 @bp.route('/api/notifications/test', methods=['POST'])
 @login_required
 def api_notifications_test():
+    if not check_rate_limit('notif_test', str(current_user.id), limit=5, window_sec=300):
+        return jsonify({'ok': False, 'error': 'ส่งแจ้งเตือนทดสอบถี่เกินไป กรุณารอสักครู่'}), 429
     from app.notify import notify_user
     row = notify_user(
         current_user.id,
@@ -1659,7 +1693,7 @@ def api_update_profile():
         if theme in VALID_COVER_THEMES:
             current_user.cover_theme = theme
     if 'is_public_profile' in data:
-        current_user.is_public_profile = _parse_bool(data.get('is_public_profile'), default=True)
+        current_user.is_public_profile = _parse_bool(data.get('is_public_profile'), default=bool(current_user.is_public_profile))
 
     db.session.commit()
 
@@ -1675,8 +1709,10 @@ def api_review_shared_bot(post_id):
     if not check_rate_limit('bot_review', str(current_user.id), limit=30, window_sec=300):
         return jsonify({'ok': False, 'error': 'รีวิวถี่เกินไป กรุณารอสักครู่'}), 429
     post = db.session.get(SocialPost, post_id)
-    if not post:
+    if not post or not _is_user_active(post.user):
         return jsonify({'ok': False, 'error': 'ไม่พบโพสต์'}), 404
+    if _is_profile_private_for(post.user, current_user) or _is_blocked_between(current_user.id, post.user_id):
+        return jsonify({'ok': False, 'error': 'Permission denied'}), 403
     if not _parse_shared_strategy(getattr(post, 'shared_strategy_json', '')):
         return jsonify({'ok': False, 'error': 'รีวิวได้เฉพาะโพสต์ที่แชร์บอท'}), 400
     if post.user_id == current_user.id:
@@ -1696,7 +1732,17 @@ def api_review_shared_bot(post_id):
     else:
         row = BotReview(user_id=current_user.id, post_id=post.id, rating=rating, comment=comment)
         db.session.add(row)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        row = BotReview.query.filter_by(user_id=current_user.id, post_id=post.id).first()
+        if row:
+            row.rating = rating
+            row.comment = comment
+            db.session.commit()
+        else:
+            return jsonify({'ok': False, 'error': 'ไม่สามารถบันทึกรีวิวได้ กรุณาลองใหม่'}), 409
     try:
         from app.notify import notify_user
         notify_user(

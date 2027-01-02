@@ -38,13 +38,18 @@
             { group: en ? 'Quick Actions' : 'คำสั่งด่วน', icon: 'fa-wand-magic-sparkles', label: en ? 'Open AI Assistant' : 'เปิดผู้ช่วย AI Stupid Bot', meta: 'Chat', kw: 'ai chat assistant groq ผู้ช่วย แชท', run: () => { const btn = document.getElementById('webChatLauncher'); if (btn) btn.click(); } }
         ];
         if (isAdmin) {
-            cmds.push({ group: en ? 'Pages' : 'ไปที่หน้า', icon: 'fa-shield-halved', label: en ? 'Admin Console' : 'หน้าจัดการแอดมิน', meta: '/admin', kw: 'admin users testers แอดมิน', run: () => { location.href = '/admin'; } });
+            cmds.push({ group: en ? 'Pages' : 'ไปที่หน้า', icon: 'fa-shield-halved', label: en ? 'Admin Console' : 'หน้าจัดการแอดมิน', meta: '/admin/', kw: 'admin users testers แอดมิน', run: () => { location.href = '/admin/'; } });
         }
         return cmds;
     }
 
     function esc(s) {
-        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     function ensureDom() {
@@ -153,7 +158,9 @@
         activeIdx = 0;
         render('');
         backdrop.classList.add('is-open');
-        setTimeout(() => inputEl.focus(), 20);
+        setTimeout(() => {
+            if (backdrop && backdrop.classList.contains('is-open') && inputEl) inputEl.focus();
+        }, 20);
     }
 
     function close() {
@@ -162,7 +169,7 @@
     }
 
     document.addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 'k') {
             e.preventDefault();
             if (backdrop && backdrop.classList.contains('is-open')) close();
             else open();

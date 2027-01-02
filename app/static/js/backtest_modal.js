@@ -12,6 +12,8 @@
   var priceChart = null;
   var compareChart = null;
   var autoRefreshTimer = null;
+  var reqSeq = 0;
+  var ftInFlight = false;
 
   var currentCtx = {
     strategyId: null,
@@ -40,20 +42,55 @@
     return inp ? inp.value : '';
   }
 
+  function parsePair(symbol) {
+    var s = String(symbol || 'BTC_THB').trim().toUpperCase();
+    if (s.indexOf('THB_') === 0) {
+      var b1 = s.slice(4) || 'BTC';
+      return { base: b1, display: b1 + '/THB' };
+    }
+    if (s.slice(-4) === '_THB') {
+      var b2 = s.slice(0, -4) || 'BTC';
+      return { base: b2, display: b2 + '/THB' };
+    }
+    var parts = s.split('_');
+    return { base: parts[0] || 'BTC', display: parts.length > 1 ? parts[0] + '/' + parts[1] : s };
+  }
+
+  function parseJsonResp(r) {
+    return r.json().catch(function () {
+      return { ok: false, error: 'HTTP ' + r.status };
+    }).then(function (data) {
+      if (!r.ok && (!data || data.ok !== false)) {
+        return Object.assign({ ok: false, error: (data && data.error) || ('HTTP ' + r.status) }, data || {});
+      }
+      return data;
+    });
+  }
+
+  function parseFeePct() {
+    var raw = parseFloat(document.getElementById('btFeeInput').value);
+    return Number.isFinite(raw) ? Math.max(0, raw) : 0.25;
+  }
+
   function fmtTHB(n) {
-    var num = Number(n || 0);
+    var raw = Number(n);
+    var num = Number.isFinite(raw) ? raw : 0;
+    if (Math.abs(num) < 0.005) num = 0;
     return (num < 0 ? '-฿' : '฿') + Math.abs(num).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
   function fmtSignedTHB(n) {
-    var num = Number(n || 0);
+    var raw = Number(n);
+    var num = Number.isFinite(raw) ? raw : 0;
+    if (Math.abs(num) < 0.005) return '฿0.00';
     if (num > 0) return '+฿' + num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    if (num < 0) return '-฿' + Math.abs(num).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return '฿0.00';
+    return '-฿' + Math.abs(num).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
   function fmtPct(n) {
-    var num = Number(n || 0);
+    var raw = Number(n);
+    var num = Number.isFinite(raw) ? raw : 0;
+    if (Math.abs(num) < 0.005) return '0.00%';
     return (num > 0 ? '+' : '') + num.toFixed(2) + '%';
   }
 
@@ -338,7 +375,7 @@
       if (e.target.checked) {
         if (autoRefreshTimer) clearInterval(autoRefreshTimer);
         autoRefreshTimer = setInterval(function () {
-          if (currentCtx.tab === 'forward' && currentCtx.strategyId) {
+          if (!document.hidden && !ftInFlight && currentCtx.tab === 'forward' && currentCtx.strategyId) {
             runForwardTest(true);
           }
         }, 15000);
@@ -385,8 +422,9 @@
   }
 
   function runBacktest() {
+    var seq = ++reqSeq;
     currentCtx.initialCapital = Math.max(1000, parseFloat(document.getElementById('btCapitalInput').value) || 100000);
-    currentCtx.feePct = Math.max(0, parseFloat(document.getElementById('btFeeInput').value) || 0.25);
+    currentCtx.feePct = parseFeePct();
     var slVal = document.getElementById('btSlInput').value;
     var tpVal = document.getElementById('btTpInput').value;
 
@@ -408,8 +446,9 @@
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
       body: JSON.stringify(body),
     })
-      .then(function (r) { return r.json(); })
+      .then(parseJsonResp)
       .then(function (data) {
+        if (seq !== reqSeq) return;
         if (!data || !data.ok) {
           showError((data && data.error) || 'Backtest failed.');
           return;
@@ -417,11 +456,16 @@
         currentCtx.lastBacktest = data;
         renderReport(data);
       })
-      .catch(function (err) { showError('Network error: ' + err.message); });
+      .catch(function (err) {
+        if (seq === reqSeq) showError('Network error: ' + err.message);
+      });
   }
 
   function runForwardTest(silent) {
     if (!currentCtx.strategyId) return;
+    if (silent && ftInFlight) return;
+    var seq = ++reqSeq;
+    ftInFlight = true;
     if (!silent) {
       setLoading(true, isTH()
         ? 'กำลังดึงราคาตลาดสด Bitkub และคำนวณผล Forward Test...'
@@ -432,17 +476,22 @@
       method: 'GET',
       headers: { 'Accept': 'application/json' },
     })
-      .then(function (r) { return r.json(); })
+      .then(parseJsonResp)
       .then(function (data) {
+        ftInFlight = false;
+        if (seq !== reqSeq) return;
         if (!data || !data.ok) {
-          showError((data && data.error) || 'Forward Test failed.');
+          if (!silent) showError((data && data.error) || 'Forward Test failed.');
           return;
         }
         currentCtx.lastForward = data;
         renderForwardBar(data);
         renderReport(data);
       })
-      .catch(function (err) { if (!silent) showError('Network error: ' + err.message); });
+      .catch(function (err) {
+        ftInFlight = false;
+        if (seq === reqSeq && !silent) showError('Network error: ' + err.message);
+      });
   }
 
   function runForwardTick() {
@@ -454,7 +503,7 @@
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
       body: JSON.stringify({}),
     })
-      .then(function (r) { return r.json(); })
+      .then(parseJsonResp)
       .then(function (data) {
         btn.disabled = false;
         if (data && data.ok) {
@@ -482,7 +531,7 @@
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
       body: JSON.stringify({}),
     })
-      .then(function (r) { return r.json(); })
+      .then(parseJsonResp)
       .then(function (data) {
         btn.disabled = false;
         if (data && data.ok) {
@@ -501,8 +550,9 @@
   }
 
   function runCompareAll() {
+    var seq = ++reqSeq;
     currentCtx.initialCapital = Math.max(1000, parseFloat(document.getElementById('btCapitalInput').value) || 100000);
-    currentCtx.feePct = Math.max(0, parseFloat(document.getElementById('btFeeInput').value) || 0.25);
+    currentCtx.feePct = parseFeePct();
 
     setLoading(true, isTH()
       ? 'กำลังเปรียบเทียบทั้ง 9 กลยุทธ์บน ' + currentCtx.symbol + ' (' + currentCtx.lookbackDays + ' วัน)...'
@@ -518,8 +568,9 @@
         fee_pct: currentCtx.feePct,
       }),
     })
-      .then(function (r) { return r.json(); })
+      .then(parseJsonResp)
       .then(function (data) {
+        if (seq !== reqSeq) return;
         if (!data || !data.ok) {
           showError((data && data.error) || 'Comparison failed.');
           return;
@@ -527,12 +578,14 @@
         currentCtx.lastCompare = data;
         renderCompareResults(data);
       })
-      .catch(function (err) { showError('Network error: ' + err.message); });
+      .catch(function (err) {
+        if (seq === reqSeq) showError('Network error: ' + err.message);
+      });
   }
 
   function renderForwardBar(data) {
     var sig = data.live_signal || {};
-    document.getElementById('ftLivePrice').textContent = (data.symbol || '').replace('_THB', '/THB') + ' ' + fmtTHB(data.live_price);
+    document.getElementById('ftLivePrice').textContent = parsePair(data.symbol).display + ' ' + fmtTHB(data.live_price);
     var badge = document.getElementById('ftSignalBadge');
     var act = (sig.action || 'HOLD').toUpperCase();
     badge.textContent = (isTH() ? 'สัญญาณตอนนี้: ' : 'Signal: ') + act;
@@ -586,7 +639,7 @@
     document.getElementById('btVerdictSummary').textContent = th ? (v.summary_th || '') : (v.summary_en || '');
     document.getElementById('btNoteText').textContent = th ? (data.note_th || '') : (data.note_en || '');
     document.getElementById('btDeployedInfo').textContent = m.deployed_capital != null
-      ? ((th ? 'ทุนที่ใช้หมุนเวียน: ' : 'Deployed: ') + fmtTHB(m.deployed_capital) + ' (' + m.deployed_pct + '%)')
+      ? ((th ? 'ทุนที่ใช้หมุนเวียน: ' : 'Deployed: ') + fmtTHB(m.deployed_capital) + ' (' + (m.deployed_pct != null ? m.deployed_pct : 0) + '%)')
       : '';
 
     // 6 KPI Cards
@@ -611,7 +664,7 @@
     }).join('');
 
     document.getElementById('btEqFinal').textContent = fmtTHB(m.final_equity);
-    document.getElementById('btCandleInfo').textContent = (data.symbol || '').replace('_THB', '/THB') + (data.candle_count ? ' • ' + data.candle_count + ' bars' : '');
+    document.getElementById('btCandleInfo').textContent = parsePair(data.symbol).display + (data.candle_count ? ' • ' + data.candle_count + ' bars' : '');
 
     renderCharts(data);
 
@@ -666,9 +719,9 @@
         '  <td><span class="ios-pill ' + riskCls + '" style="font-size:0.64rem;">' + escHtml(r.risk_level) + '</span></td>',
         '  <td class="text-end fw-bold tabular-nums ' + pnlCls + '">' + fmtPct(r.net_profit_pct) + '</td>',
         '  <td class="text-end tabular-nums ' + alphaCls + '">' + fmtPct(r.alpha_pct) + '</td>',
-        '  <td class="text-end tabular-nums text-warning">-' + Number(r.max_drawdown_pct).toFixed(1) + '%</td>',
-        '  <td class="text-end tabular-nums">' + Number(r.win_rate_pct).toFixed(0) + '%</td>',
-        '  <td class="text-end tabular-nums">' + r.total_trades + '</td>',
+        '  <td class="text-end tabular-nums text-warning">-' + Number(r.max_drawdown_pct || 0).toFixed(1) + '%</td>',
+        '  <td class="text-end tabular-nums">' + Number(r.win_rate_pct || 0).toFixed(0) + '%</td>',
+        '  <td class="text-end tabular-nums">' + Number(r.total_trades || 0) + '</td>',
         '  <td class="text-end"><button type="button" class="ios-btn-secondary ios-btn-sm py-0 px-2" style="font-size:0.7rem;" data-inspect-strat="' + escHtml(r.strategy_type) + '">' + (th ? 'ดูกราฟ' : 'Chart') + '</button></td>',
         '</tr>',
       ].join('');
@@ -779,7 +832,7 @@
     var grad = eqCtx.createLinearGradient(0, 0, 0, 240);
     var isProfit = (data.metrics && data.metrics.net_profit_thb >= 0);
     grad.addColorStop(0, isProfit ? 'rgba(52, 199, 89, 0.30)' : 'rgba(255, 59, 48, 0.25)');
-    grad.addColorStop(1, 'rgba(52, 199, 89, 0.0)');
+    grad.addColorStop(1, isProfit ? 'rgba(52, 199, 89, 0.0)' : 'rgba(255, 59, 48, 0.0)');
     var mainColor = isProfit ? '#34C759' : '#FF3B30';
     var plugins = (typeof ChartDataLabels !== 'undefined') ? [ChartDataLabels] : [];
 
@@ -804,7 +857,10 @@
               anchor: 'end',
               color: mainColor,
               font: { family: "'Prompt', sans-serif", weight: '700', size: 11 },
-              formatter: function (v) { return '฿' + Math.round(v).toLocaleString(); },
+              formatter: function (v) {
+                var num = Math.round(Number(v) || 0);
+                return (num < 0 ? '-฿' : '฿') + Math.abs(num).toLocaleString();
+              },
             },
           },
           {
@@ -868,7 +924,13 @@
           legend: { position: 'top', labels: { color: pal.text, font: { family: "'Prompt', sans-serif", size: 11 }, usePointStyle: true, boxWidth: 10 } },
           tooltip: {
             backgroundColor: pal.tooltipBg,
-            titleFont: { family: "'Prompt', sans-serif" },
+            titleColor: pal.text,
+            bodyColor: pal.text,
+            borderColor: pal.tooltipBorder,
+            borderWidth: 1,
+            cornerRadius: 12,
+            padding: 10,
+            titleFont: { family: "'Prompt', sans-serif", weight: '700' },
             bodyFont: { family: "'Prompt', sans-serif" },
             callbacks: {
               label: function (ctx) {
@@ -889,7 +951,7 @@
   function showModal(title, subtitle, symbol, stype, tab) {
     ensureModal();
     stopAutoRefresh();
-    var base = String(symbol || 'BTC_THB').split('_')[0];
+    var base = parsePair(symbol).base;
     document.getElementById('btCoinBadge').textContent = base.slice(0, 4);
     document.getElementById('btBadgeType').textContent = stype || 'BOT';
     document.getElementById('btTitle').textContent = title;
@@ -901,7 +963,9 @@
     if (forwardBtn) forwardBtn.style.opacity = currentCtx.strategyId ? '1' : '0.45';
 
     setActiveTab(tab || 'backtest');
-    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    if (window.bootstrap && window.bootstrap.Modal) {
+      window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
   }
 
   window.BacktestModal = {
@@ -916,7 +980,7 @@
 
       var th = isTH();
       showModal(
-        (th ? 'Strategy Lab • ' : 'Strategy Lab • ') + currentCtx.symbol.replace('_THB', '/THB'),
+        'Strategy Lab • ' + parsePair(currentCtx.symbol).display,
         th ? 'วิเคราะห์ Backtest ย้อนหลัง • Forward Test ตลาดสด • เทียบ 9 กลยุทธ์' : 'Historical Backtest • Live Forward Test • 9-Strategy Comparison',
         currentCtx.symbol,
         currentCtx.strategyType,
@@ -939,7 +1003,7 @@
 
       var th = isTH();
       showModal(
-        (th ? 'ทดสอบก่อนสร้าง • ' : 'Pre-Flight Lab • ') + currentCtx.symbol.replace('_THB', '/THB'),
+        (th ? 'ทดสอบก่อนสร้าง • ' : 'Pre-Flight Lab • ') + parsePair(currentCtx.symbol).display,
         th ? 'จำลองผลกำไรขาดทุนจากราคาจริงย้อนหลังบน Bitkub เพื่อช่วยตัดสินใจ' : 'Simulate PnL on real Bitkub history before creating the bot',
         currentCtx.symbol,
         currentCtx.strategyType,

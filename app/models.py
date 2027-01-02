@@ -271,6 +271,8 @@ class User(UserMixin, db.Model):
         self.password_hash = generate_password_hash(password)
 
     def check_password(self, password):
+        if not self.password_hash or not password:
+            return False
         return check_password_hash(self.password_hash, password)
 
     trade_settings = db.relationship('TradeSettings', backref='user', lazy=True)
@@ -279,7 +281,11 @@ class User(UserMixin, db.Model):
 
 @login_manager.user_loader
 def load_user(id):
-    return db.session.get(User, int(id))
+    try:
+        uid = int(id)
+    except (TypeError, ValueError):
+        return None
+    return db.session.get(User, uid)
 
 
 class TradeSettings(db.Model):
@@ -779,6 +785,10 @@ def get_platform_setting(key: str, default: str = '') -> str:
             return decrypted if decrypted != '' else default
         return row.value
     except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
         return default
 
 

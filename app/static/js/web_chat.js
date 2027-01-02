@@ -18,7 +18,7 @@
 
     function safeUrl(url) {
         const u = String(url || '').trim();
-        if (u.startsWith('/') || u.startsWith('https://')) return u;
+        if ((u.startsWith('/') && !u.startsWith('//')) || u.startsWith('https://')) return u;
         return '/dashboard';
     }
 
@@ -153,7 +153,13 @@
             messagesEl.innerHTML = '<div class="p-3"><div class="ios-skeleton-line mb-2"></div><div class="ios-skeleton-line" style="width:72%;"></div></div>';
             try {
                 const res = await fetch('/api/chat/history', { credentials: 'same-origin' });
-                const data = res.ok ? await res.json().catch(() => ({})) : {};
+                if (!res.ok) {
+                    historyLoaded = false;
+                    messagesEl.innerHTML = '';
+                    messagesEl.appendChild(createEmptyWelcome());
+                    return;
+                }
+                const data = await res.json().catch(() => ({}));
                 const list = (data && Array.isArray(data.messages)) ? data.messages : [];
                 messagesEl.innerHTML = '';
                 if (!list.length) {
@@ -163,6 +169,7 @@
                 }
                 scrollToBottom(messagesEl);
             } catch (e) {
+                historyLoaded = false;
                 messagesEl.innerHTML = '';
                 messagesEl.appendChild(createEmptyWelcome());
             }
@@ -335,8 +342,14 @@
                             if (window.IOSUI && window.IOSUI.toast) {
                                 window.IOSUI.toast('ล้างประวัติการสนทนาแล้ว', 'info');
                             }
+                        } else if (window.IOSUI && window.IOSUI.toast) {
+                            window.IOSUI.toast('ไม่สามารถล้างประวัติแชทได้ กรุณาลองใหม่', 'danger');
                         }
-                    } catch (_) {}
+                    } catch (_) {
+                        if (window.IOSUI && window.IOSUI.toast) {
+                            window.IOSUI.toast('การเชื่อมต่อขัดข้อง กรุณาลองใหม่', 'danger');
+                        }
+                    }
                 };
                 if (window.IOSUI && typeof window.IOSUI.confirm === 'function') {
                     window.IOSUI.confirm(
@@ -345,7 +358,7 @@
                         doClear,
                         { danger: true, confirmText: 'ล้างประวัติ', cancelText: 'ยกเลิก' }
                     );
-                } else {
+                } else if (window.confirm('ต้องการลบประวัติการสนทนาทั้งหมดของคุณใช่หรือไม่?')) {
                     doClear();
                 }
             });

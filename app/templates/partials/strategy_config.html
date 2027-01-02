@@ -102,6 +102,10 @@
     {% elif s.strategy_type == 'CDC_ACTION_ZONE' %}
         <div>TF: <strong>{{ s.timeframe or '1D' }}</strong> • ซื้อ: <strong>{{ "฿{:,.0f}".format(s.dca_amount) if s.dca_amount and s.dca_amount > 0 else "All In" }}</strong></div>
 
+    {% elif s.strategy_type == 'CUSTOM' %}
+        <div><i class="fas fa-sliders me-1 text-primary"></i>TF: <strong>{{ s.timeframe or '60' }}</strong> • ขนาดไม้: <strong>฿{{ "{:,.0f}".format(s.dca_amount or 0) }}</strong></div>
+        <div class="text-secondary">Custom Rules (เงื่อนไขซื้อ-ขายที่ออกแบบเอง)</div>
+
     {% else %}
         <div>TF: <strong>{{ s.timeframe or '60' }}</strong> • ขนาดไม้: <strong>฿{{ "{:,.0f}".format(s.dca_amount or 0) }}</strong></div>
         <div class="text-secondary">MACD({{ s.period_1 or 12 }}, {{ s.period_2 or 26 }}, {{ s.period_3 or 9 }})</div>

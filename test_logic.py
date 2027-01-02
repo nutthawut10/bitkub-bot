@@ -4327,7 +4327,7 @@ class TestSecurityHardeningV5(unittest.TestCase):
 
         with open(os.path.join(root, 'app/static/sw.js'), 'r', encoding='utf-8') as f:
             sw_js = f.read()
-        self.assertIn('stupidbot-static-v10', sw_js)
+        self.assertIn('stupidbot-static-v11', sw_js)
         self.assertIn('Global Anti-Overflow', css)
         self.assertIn('notif_read', sw_js)
         self.assertIn('admin-tabs-modern', css)
@@ -4759,6 +4759,155 @@ class TestAccuratePortfolioAndBotCalculations(unittest.TestCase):
             self.assertEqual(row.currency, 'THB')
             self.assertAlmostEqual(row.amount, 10000.0, places=2)
             self.assertEqual(row.timestamp, datetime.utcfromtimestamp(1798677753))
+
+
+class TestSwarmAuditRegressions(unittest.TestCase):
+    def setUp(self):
+        self.app = create_app(TestConfig)
+        with self.app.app_context():
+            db.create_all()
+            u = User(
+                username='reguser', email='reguser@example.com',
+                is_admin=False, role='USER', is_active_account=True,
+                email_verified=True, approval_status='APPROVED', plan='MEMBER',
+            )
+            u.set_password('StrongPass!123')
+            u.bitkub_api_key = 'reg-public-key-123'
+            u.bitkub_api_secret = 'ULTRA_SECRET_VALUE_999'
+            db.session.add(u)
+            db.session.commit()
+            self.uid = u.id
+
+    def _login(self, client, csrf='reg-csrf'):
+        with client.session_transaction() as sess:
+            sess['_user_id'] = str(self.uid)
+            sess['_fresh'] = True
+            sess['_sv'] = 1
+            sess['_csrf_token'] = csrf
+        return csrf
+
+    def test_auth_reset_fingerprint_logout_and_safe_redirect(self):
+        from app.auth import _password_fingerprint, _is_safe_redirect_url
+        with self.app.app_context():
+            u = db.session.get(User, self.uid)
+            fp_before = _password_fingerprint(u.password_hash)
+            u.set_password('AnotherPass!456')
+            fp_after = _password_fingerprint(u.password_hash)
+            self.assertEqual(len(fp_before), 16)
+            self.assertNotEqual(fp_before, fp_after)
+
+        with self.app.test_request_context('/', base_url='https://dca.que-home.com'):
+            self.assertTrue(_is_safe_redirect_url('/dashboard'))
+            self.assertFalse(_is_safe_redirect_url(' //evil.com'))
+            self.assertFalse(_is_safe_redirect_url('/dashboard\r\nSet-Cookie: a=b'))
+            self.assertFalse(_is_safe_redirect_url('/ok\t/bad'))
+
+        c = self.app.test_client()
+        csrf = self._login(c)
+        with c.session_transaction() as sess:
+            sess['pending_verify_uid'] = 999
+        r = c.get('/logout', follow_redirects=False)
+        self.assertIn(r.status_code, (302, 303))
+        with c.session_transaction() as sess:
+            self.assertNotIn('_user_id', sess)
+            self.assertNotIn('_sv', sess)
+            self.assertNotIn('pending_verify_uid', sess)
+
+    def test_llm_trader_nan_clamped_safely(self):
+        from app.llm_trader import _clamp, _safe_float
+        self.assertEqual(_safe_float('NaN', 50.0), 50.0)
+        self.assertEqual(_safe_float('inf', 0.0), 0.0)
+        self.assertEqual(_safe_float('-inf', 3.0), 3.0)
+        self.assertEqual(_clamp(float('nan'), 0.0, 100.0), 0.0)
+        self.assertEqual(_clamp(float('inf'), 0.0, 100.0), 0.0)
+
+        fake_resp = MagicMock()
+        fake_resp.status_code = 200
+        fake_resp.json.return_value = {
+            'choices': [{
+                'message': {
+                    'content': json.dumps({
+                        'action': 'BUY',
+                        'confidence': 'NaN',
+                        'allocation_pct': 'NaN',
+                        'stop_loss_pct': 'NaN',
+                        'take_profit_pct': 'NaN',
+                        'reason_th': 'ok',
+                        'reason_en': 'ok',
+                    })
+                }
+            }]
+        }
+        with patch('app.llm_trader.requests.post', return_value=fake_resp):
+            res = analyze_market_with_groq(
+                'BTC_THB',
+                {'price': 1000000.0, 'recent_closes': [990000.0, 1000000.0]},
+                risk_level='MEDIUM',
+                api_key='gsk_test',
+            )
+        self.assertEqual(res['confidence'], 0.0)
+        self.assertEqual(res['allocation_pct'], 50.0)
+        self.assertEqual(res['stop_loss_pct'], 3.0)
+        self.assertEqual(res['take_profit_pct'], 6.0)
+
+    def test_custom_rules_micro_price_and_non_list(self):
+        from app.custom_rules import sanitize_rule, sanitize_ruleset
+        rule = sanitize_rule({'metric': 'price', 'op': '<=', 'value': 0.00004})
+        self.assertIsNotNone(rule)
+        self.assertAlmostEqual(rule['value'], 0.00004, places=8)
+        rs = sanitize_ruleset({'match': 'ALL', 'buy': 123, 'sell': {'bad': True}})
+        self.assertEqual(rs, {'match': 'ALL', 'buy': [], 'sell': []})
+
+    def test_line_signature_non_ascii_and_config_bind_blocked(self):
+        from app.line_bot import verify_line_signature
+        self.assertFalse(verify_line_signature(b'{}', 'ลายเซ็น-ไม่ถูกต้อง', 'secret123'))
+        c = self.app.test_client()
+        csrf = self._login(c)
+        r = c.post(
+            '/api/line/config',
+            json={'user_line_id': 'U_ATTACKER_SPOOF'},
+            headers={'X-CSRFToken': csrf},
+        )
+        self.assertEqual(r.status_code, 403)
+        with self.app.app_context():
+            u = db.session.get(User, self.uid)
+            self.assertEqual(u.line_user_id or '', '')
+
+    def test_settings_secret_not_echoed_and_smart_trade_llm_keys(self):
+        c = self.app.test_client()
+        self._login(c)
+        r_set = c.get('/settings')
+        self.assertEqual(r_set.status_code, 200)
+        set_html = r_set.get_data(as_text=True)
+        self.assertNotIn('ULTRA_SECRET_VALUE_999', set_html)
+        self.assertIn('id="api_secret"', set_html)
+
+        r_st = c.get('/smart-trade')
+        self.assertEqual(r_st.status_code, 200)
+        st_html = r_st.get_data(as_text=True)
+        self.assertIn('a.stop_loss_pct', st_html)
+        self.assertIn('a.take_profit_pct', st_html)
+        self.assertIn('a.reason_th', st_html)
+        self.assertIn("'-฿'", st_html)
+
+    def test_wallets_reject_str_int_self_transfer_and_db_gateway_traversal(self):
+        from app.wallets import transfer_between_wallets
+        from app.models import WalletAccount
+        from app.db_gateway import gateway_fetch_rows
+        with self.app.app_context():
+            w = WalletAccount(user_id=self.uid, code='MAIN', name='Main', wallet_type='MAIN', balance_thb=1000.0)
+            db.session.add(w)
+            db.session.commit()
+            ok, _msg = transfer_between_wallets(self.uid, str(w.id), w.id, 100.0)
+            self.assertFalse(ok)
+            db.session.refresh(w)
+            self.assertAlmostEqual(w.balance_thb, 1000.0, places=2)
+
+        with patch('app.db_gateway.get_gateway_config', return_value={'url': 'https://gw.example', 'api_key': 'k', 'db': 'mydb'}):
+            with self.assertRaises(ValueError):
+                gateway_fetch_rows('../secrets')
+            with self.assertRaises(ValueError):
+                gateway_fetch_rows('users', db_name='other/../../etc')
 
 
 if __name__ == '__main__':

@@ -34,8 +34,8 @@ def normalize_email(value: str) -> str:
 
 
 def is_valid_email(value: str) -> bool:
-    email = normalize_email(value)
-    return bool(email) and len(email) <= 120 and bool(EMAIL_PATTERN.match(email))
+    raw = str(value or '').strip().lower().replace(' ', '')
+    return bool(raw) and len(raw) <= 120 and bool(EMAIL_PATTERN.match(raw))
 
 
 def is_google_email(value: str) -> bool:

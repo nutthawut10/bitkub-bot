@@ -230,7 +230,7 @@
 
                     <a href="/profile" class="user-pill" title="โปรไฟล์ของฉัน">
                         <span class="user-avatar-dot" style="background: {{ user_avatar_color }}; overflow: hidden; padding: 0;">
-                            <img src="{{ user_avatar_url }}" alt="{{ user_display_name }}" loading="lazy" decoding="async" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
+                            <img {% if user_avatar_url %}src="{{ user_avatar_url }}"{% endif %} alt="{{ user_display_name }}" loading="lazy" decoding="async" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
                             <span data-user-avatar-initials style="display:{{ 'none' if user_avatar_url else 'inline' }};">{{ user_initials }}</span>
                         </span>
                         <span class="text-truncate">{{ user_display_name }}</span>
@@ -338,7 +338,7 @@
 
                 <!-- Circular Glass Profile Avatar (36x36) -->
                 <a href="/profile" class="ios-mob-avatar-btn" style="background: {{ user_avatar_color }}; overflow: hidden; padding: 0;" data-i18n-title="nav.my_profile" title="โปรไฟล์ของฉัน" aria-label="Profile">
-                    <img src="{{ user_avatar_url }}" alt="{{ user_display_name }}" loading="lazy" decoding="async" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
+                    <img {% if user_avatar_url %}src="{{ user_avatar_url }}"{% endif %} alt="{{ user_display_name }}" loading="lazy" decoding="async" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
                     <span data-user-avatar-initials style="display:{{ 'none' if user_avatar_url else 'inline' }};">{{ user_initials }}</span>
                 </a>
             {% elif current_user.is_authenticated %}
@@ -508,7 +508,7 @@
         </button>
 
         {% if user_is_admin %}
-        <a href="/admin" class="ios-sidebar-link {% if req_path.startswith('/admin') %}active{% endif %}">
+        <a href="/admin/" class="ios-sidebar-link {% if req_path.startswith('/admin') %}active{% endif %}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
             </svg>
@@ -523,7 +523,7 @@
         <div class="mt-auto pt-3">
             <a href="/profile" class="ios-sidebar-profile">
                 <span class="ios-sidebar-avatar" style="background: {{ user_avatar_color }}; overflow: hidden; padding: 0;">
-                    <img src="{{ user_avatar_url }}" alt="{{ user_display_name }}" loading="lazy" decoding="async" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
+                    <img {% if user_avatar_url %}src="{{ user_avatar_url }}"{% endif %} alt="{{ user_display_name }}" loading="lazy" decoding="async" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
                     <span data-user-avatar-initials style="display:{{ 'none' if user_avatar_url else 'inline' }};">{{ user_initials }}</span>
                 </span>
                 <div class="min-w-0 flex-grow-1">
@@ -657,7 +657,7 @@
         <!-- User Profile Card -->
         <a href="/profile" class="ios-sidebar-profile mb-3">
             <span class="ios-sidebar-avatar" style="background: {{ user_avatar_color }}; overflow: hidden; padding: 0;">
-                <img src="{{ user_avatar_url }}" alt="{{ user_display_name }}" loading="lazy" decoding="async" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
+                <img {% if user_avatar_url %}src="{{ user_avatar_url }}"{% endif %} alt="{{ user_display_name }}" loading="lazy" decoding="async" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:{{ 'block' if user_avatar_url else 'none' }};">
                 <span data-user-avatar-initials style="display:{{ 'none' if user_avatar_url else 'inline' }};">{{ user_initials }}</span>
             </span>
             <div class="min-w-0 flex-grow-1">
@@ -738,11 +738,11 @@
             </button>
 
             {% if user_is_admin %}
-            <a href="/admin" class="ios-more-tile {% if req_path.startswith('/admin') %}active{% endif %}">
+            <a href="/admin/" class="ios-more-tile {% if req_path.startswith('/admin') %}active{% endif %}">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                 </svg>
-                <span data-i18n="nav.admin">แอดมิน{% if admin_pending_count|default(0) %} ({{ admin_pending_count }}){% endif %}</span>
+                <span data-i18n="nav.admin">แอดมิน</span>{% if admin_pending_count|default(0) %} <span class="ios-pill ios-badge-medium" style="font-size:0.62rem;">{{ admin_pending_count }}</span>{% endif %}
             </a>
             {% endif %}
         </div>

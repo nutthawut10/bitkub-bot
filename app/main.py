@@ -2,7 +2,7 @@ import json
 import math
 import os
 import traceback
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, jsonify
 from flask_login import login_required, current_user
@@ -425,8 +425,14 @@ def parse_rebalance_basket(raw):
                 continue
             sym = str(item.get('symbol') or '').strip().upper()
             pct = safe_float(item.get('target_pct'), 0.0, min_val=0.0, max_val=100.0)
-            if sym and pct > 0:
-                cleaned.append({'symbol': sym, 'target_pct': round(pct, 2)})
+            if not sym or pct <= 0:
+                continue
+            if sym in ('THB', 'THB_THB'):
+                norm_sym = 'THB'
+            else:
+                from app.trading import to_order_symbol
+                norm_sym = to_order_symbol(sym)
+            cleaned.append({'symbol': norm_sym, 'target_pct': round(pct, 2)})
         return cleaned
     except (ValueError, TypeError):
         return []
@@ -472,6 +478,8 @@ def sync_transactions(user, force: bool = False):
                 items = resp.get('data')
             if not isinstance(items, list):
                 return
+            candidates = []
+            seen_ids = set()
             for item in items:
                 if not isinstance(item, dict):
                     continue
@@ -479,7 +487,20 @@ def sync_transactions(user, force: bool = False):
                 if not raw_id:
                     continue
                 txn_id = f"{prefix}_{raw_id}"[:64]
-                if TransactionHistory.query.filter_by(txn_id=txn_id).first():
+                if txn_id in seen_ids:
+                    continue
+                seen_ids.add(txn_id)
+                candidates.append((txn_id, raw_id, item))
+            if not candidates:
+                return
+            existing_ids = {
+                row[0]
+                for row in db.session.query(TransactionHistory.txn_id)
+                .filter(TransactionHistory.txn_id.in_([c[0] for c in candidates]))
+                .all()
+            }
+            for txn_id, raw_id, item in candidates:
+                if txn_id in existing_ids:
                     continue
                 raw_ts = item.get('time')
                 try:
@@ -508,6 +529,10 @@ def sync_transactions(user, force: bool = False):
         if added:
             db.session.commit()
         if uid is not None:
+            if len(_TX_SYNC_COOLDOWN) >= 512:
+                stale_uids = [k for k, ts in _TX_SYNC_COOLDOWN.items() if (now_m - ts) >= _TX_SYNC_TTL_SEC]
+                for k in stale_uids:
+                    _TX_SYNC_COOLDOWN.pop(k, None)
             _TX_SYNC_COOLDOWN[uid] = now_m
     except Exception as e:
         db.session.rollback()
@@ -577,7 +602,17 @@ def _apply_strategy_fields(strat, form, is_new=False):
         interval = form.get('dca_interval') or 'daily'
         strat.dca_interval = interval if interval in ('hourly', 'daily', 'weekly', 'monthly') else 'daily'
         dca_time = (form.get('dca_time') or '09:00').strip()
-        strat.dca_time = dca_time or '09:00'
+        if ':' in dca_time:
+            t_parts = dca_time.split(':', 1)
+            try:
+                hh = max(0, min(23, int(t_parts[0])))
+                mm = max(0, min(59, int(t_parts[1])))
+                dca_time = f'{hh:02d}:{mm:02d}'
+            except (TypeError, ValueError):
+                dca_time = '09:00'
+        else:
+            dca_time = '09:00'
+        strat.dca_time = dca_time
         strat.timeframe = form.get('timeframe') or '1D'
         strat.buy_threshold = safe_float(form.get('buy_threshold'), 35.0, min_val=0.0, max_val=100.0)
         strat.safety_order_count = safe_int(form.get('safety_order_count'), 0, min_val=0, max_val=20)
@@ -864,6 +899,7 @@ def download_tester_signup():
         flash('กรุณากรอก Gmail หรืออีเมลให้ถูกต้อง เช่น name@gmail.com', 'danger')
         return redirect(url_for('main.download_app') + '#tester')
 
+    from sqlalchemy.exc import IntegrityError
     row, created = upsert_tester_signup(
         email=email,
         display_name=display_name,
@@ -872,15 +908,19 @@ def download_tester_signup():
         user_agent=request.headers.get('User-Agent') or '',
         source='download',
     )
-    db.session.add(row)
-    db.session.commit()
+    try:
+        db.session.add(row)
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        created = False
+    saved = AndroidTesterSignup.query.filter_by(email=email).first() or row
     log_audit_event(
         current_user.id if current_user.is_authenticated else None,
         'ANDROID_TESTER_SIGNUP',
         f'email={email} created={int(created)} google={int(is_google_email(email))}',
         ip,
     )
-    saved = AndroidTesterSignup.query.filter_by(email=email).first() or row
     if created:
         try:
             from app.notify import notify_admins
@@ -1112,9 +1152,12 @@ def dashboard():
                     or (datetime.utcnow() - last_log.timestamp).total_seconds() > 3600
                 )
                 if should_log and should_record_portfolio_snapshot(total_balance, last_log.total_balance_thb if last_log else None):
-                    new_log = PortfolioLog(user_id=current_user.id, total_balance_thb=total_balance)
-                    db.session.add(new_log)
-                    db.session.commit()
+                    try:
+                        new_log = PortfolioLog(user_id=current_user.id, total_balance_thb=total_balance)
+                        db.session.add(new_log)
+                        db.session.commit()
+                    except Exception:
+                        db.session.rollback()
             elif isinstance(balances_resp, dict) and balances_resp.get('error'):
                 err_msg = balances_resp.get('message') or f"Error {balances_resp.get('error')}"
                 api_warning = f'Could not load wallet balance ({err_msg}). Check your API keys in Settings.'
@@ -1295,9 +1338,13 @@ def reset_paper():
         from app.trading import reset_paper_wallet
         reset_paper_wallet(current_user, 100000.0)
     except Exception:
-        current_user.paper_thb = 100000.0
-        current_user.paper_holdings_json = '{}'
-        db.session.commit()
+        db.session.rollback()
+        try:
+            current_user.paper_thb = 100000.0
+            current_user.paper_holdings_json = '{}'
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
     flash('รีเซ็ตพอร์ตจำลองเป็น ฿100,000 เรียบร้อยแล้ว', 'success')
     return redirect(url_for('main.dashboard'))
 
@@ -1305,9 +1352,14 @@ def reset_paper():
 @bp.route('/manual_trade', methods=['POST'])
 @login_required
 def manual_trade():
-    symbol = (request.form.get('symbol') or 'BTC_THB').strip().upper()
+    from app.trading import PAPER_FEE_RATE, to_order_symbol
+    raw_symbol = (request.form.get('symbol') or 'BTC_THB').strip().upper()[:20]
+    symbol = to_order_symbol(raw_symbol)
+    if not symbol or symbol == 'THB_THB':
+        flash('Invalid trading pair symbol.', 'danger')
+        return redirect(url_for('main.dashboard'))
     side = (request.form.get('side') or '').strip().upper()
-    amount = safe_float(request.form.get('amount'), 0.0)
+    amount = safe_float(request.form.get('amount'), 0.0, min_val=0.0, max_val=100000000.0)
     trade_mode = (request.form.get('trade_mode') or 'live').strip().lower()
 
     if side not in ('BUY', 'SELL'):
@@ -1356,7 +1408,10 @@ def manual_trade():
         tickers = client.get_ticker()
         price = resolve_ticker_price(tickers, symbol)
 
-        if side == 'SELL' and price > 0 and (amount * price) < 10:
+        if side == 'SELL' and price <= 0:
+            flash(f'ไม่พบราคาตลาดล่าสุดสำหรับ {symbol} ไม่สามารถส่งคำสั่งขายได้', 'danger')
+            return redirect(url_for('main.dashboard'))
+        if side == 'SELL' and (amount * price) < 10:
             flash('Estimated SELL value is below Bitkub minimum (10 THB).', 'warning')
             return redirect(url_for('main.dashboard'))
 
@@ -1366,16 +1421,37 @@ def manual_trade():
             response = client.place_ask(symbol, amount, 0, 'market')
 
         if isinstance(response, dict) and response.get('error') == 0:
-            cost = amount if side == 'BUY' else (amount * price)
-            coin_amt = (amount / price) if (side == 'BUY' and price > 0) else (amount if side == 'SELL' else 0.0)
+            res_obj = response.get('result') if isinstance(response.get('result'), dict) else {}
+            fill_fee = safe_float(res_obj.get('fee'), 0.0, min_val=0.0)
+            fill_rat = safe_float(res_obj.get('rat'), 0.0, min_val=0.0)
+            fill_rec = safe_float(res_obj.get('rec'), 0.0, min_val=0.0)
+            fill_amt = safe_float(res_obj.get('amt'), 0.0, min_val=0.0)
+            eff_price = fill_rat if fill_rat > 0 else price
+            if side == 'BUY':
+                cost = fill_amt if fill_amt > 0 else amount
+                eff_fee = fill_fee if fill_fee > 0 else round(cost * PAPER_FEE_RATE, 4)
+                coin_amt = fill_rec if fill_rec > 0 else (max(0.0, cost - eff_fee) / eff_price if eff_price > 0 else 0.0)
+                gross_val = cost
+                net_val = max(0.0, cost - eff_fee)
+            else:
+                coin_amt = fill_amt if fill_amt > 0 else amount
+                gross_val = (coin_amt * eff_price) if (coin_amt > 0 and eff_price > 0) else 0.0
+                eff_fee = fill_fee if fill_fee > 0 else round(gross_val * PAPER_FEE_RATE, 4)
+                cost = fill_rec if fill_rec > 0 else max(0.0, gross_val - eff_fee)
+                net_val = cost
 
             t = TradeHistory(
                 user_id=current_user.id,
                 symbol=symbol,
                 side=side,
-                price=price,
+                price=eff_price,
                 amount=coin_amt,
                 cost=cost,
+                fee=eff_fee,
+                gross_cost=round(gross_val, 4),
+                net_cost=round(net_val, 4),
+                fee_thb=round(eff_fee, 4),
+                is_paper=False,
                 strategy_label='Manual-Web',
                 timestamp=datetime.utcnow(),
             )
@@ -1410,6 +1486,13 @@ def test_connection():
                 api_key = submitted_key
             if submitted_secret:
                 api_secret = submitted_secret
+            elif submitted_key and submitted_key != (current_user.bitkub_api_key or ''):
+                return jsonify({
+                    'ok': False,
+                    'connected': False,
+                    'error': 'API Secret is required when testing a new API Key.',
+                    'message': 'Please provide the matching API Secret for this API Key.',
+                }), 200
 
     api_key = api_key or current_user.bitkub_api_key
     api_secret = api_secret or current_user.bitkub_api_secret
@@ -1503,30 +1586,35 @@ def settings():
             uid = current_user.id
             from flask_login import logout_user
             from app.models import (
-                AuditLog, ChatMessage, ContentReport, PostBookmark, PostComment,
-                PostReaction, PriceAlert, SmartTrade, SocialNotification, SocialPost,
-                UserBlock, UserFollow, WalletAccount, WalletDcaRule, WalletTransfer, WebhookLog,
+                AndroidTesterSignup, AuditLog, BotReview, ChatMessage, ContentReport,
+                CreditTransaction, PostBookmark, PostComment, PostReaction, PriceAlert,
+                SmartTrade, SocialNotification, SocialPost, UserBlock, UserFollow,
+                WalletAccount, WalletDcaRule, WalletTransfer, WebhookLog,
             )
-            logout_user()
-            for model_cls, col in (
-                (TradeSettings, 'user_id'), (TradeHistory, 'user_id'), (TransactionHistory, 'user_id'),
-                (PortfolioLog, 'user_id'), (WalletDcaRule, 'user_id'), (WalletTransfer, 'user_id'),
-                (WalletAccount, 'user_id'), (SmartTrade, 'user_id'), (PriceAlert, 'user_id'),
-                (ChatMessage, 'user_id'), (WebhookLog, 'user_id'), (PostBookmark, 'user_id'),
-                (PostReaction, 'user_id'), (PostComment, 'user_id'), (SocialPost, 'user_id'),
-                (SocialNotification, 'user_id'), (SocialNotification, 'actor_id'),
-                (UserFollow, 'follower_id'), (UserFollow, 'following_id'),
-                (UserBlock, 'blocker_id'), (UserBlock, 'blocked_id'),
-                (ContentReport, 'reporter_id'), (PaymentOrder, 'user_id'), (AuditLog, 'user_id'),
-            ):
-                try:
+            try:
+                AndroidTesterSignup.query.filter_by(matched_user_id=uid).update({'matched_user_id': None}, synchronize_session=False)
+                for model_cls, col in (
+                    (TradeSettings, 'user_id'), (TradeHistory, 'user_id'), (TransactionHistory, 'user_id'),
+                    (PortfolioLog, 'user_id'), (WalletDcaRule, 'user_id'), (WalletTransfer, 'user_id'),
+                    (WalletAccount, 'user_id'), (SmartTrade, 'user_id'), (PriceAlert, 'user_id'),
+                    (ChatMessage, 'user_id'), (WebhookLog, 'user_id'), (CreditTransaction, 'user_id'),
+                    (BotReview, 'user_id'), (PostBookmark, 'user_id'), (PostReaction, 'user_id'),
+                    (PostComment, 'user_id'), (SocialPost, 'user_id'),
+                    (SocialNotification, 'user_id'), (SocialNotification, 'actor_id'),
+                    (UserFollow, 'follower_id'), (UserFollow, 'following_id'),
+                    (UserBlock, 'blocker_id'), (UserBlock, 'blocked_id'),
+                    (ContentReport, 'reporter_id'), (PaymentOrder, 'user_id'), (AuditLog, 'user_id'),
+                ):
                     model_cls.query.filter(getattr(model_cls, col) == uid).delete(synchronize_session=False)
-                except Exception:
-                    pass
-            target_u = db.session.get(User, uid)
-            if target_u is not None:
-                db.session.delete(target_u)
-            db.session.commit()
+                target_u = db.session.get(User, uid)
+                if target_u is not None:
+                    db.session.delete(target_u)
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+                flash('ไม่สามารถลบบัญชีได้ในขณะนี้ กรุณาลองใหม่หรือติดต่อผู้ดูแลระบบ', 'danger')
+                return redirect(url_for('main.settings') + '#account')
+            logout_user()
             flash('ลบบัญชีและข้อมูลส่วนตัวทั้งหมดออกจากระบบเรียบร้อยแล้ว', 'info')
             return redirect(url_for('auth.login'))
 
@@ -1680,8 +1768,8 @@ def bot_control():
             pass
 
     if request.method == 'POST':
-        strat_type = (request.form.get('strategy_type') or 'DCA').strip().upper()
-        symbol = (request.form.get('symbol') or '').strip().upper()
+        strat_type = (request.form.get('strategy_type') or 'DCA').strip().upper()[:32]
+        symbol = (request.form.get('symbol') or '').strip().upper()[:20]
         rebal_scope = (request.form.get('rebalance_scope') or '').strip().lower()
 
         if not symbol and not (strat_type == 'REBALANCE' and rebal_scope == 'basket'):
@@ -1718,7 +1806,7 @@ def bot_control():
                 create_dedicated_bot_wallet(current_user.id, new_strat)
             db.session.commit()
             mode_label = ' [PAPER]' if new_strat.paper_mode else ''
-            flash(f'{strat_type}{mode_label} strategy for {symbol} created.', 'success')
+            flash(f'{strat_type}{mode_label} strategy for {new_strat.symbol} created.', 'success')
         except Exception as e:
             db.session.rollback()
             flash(f'Error saving strategy: {str(e)}', 'danger')
@@ -1892,21 +1980,37 @@ def wallets_toggle_lock(wallet_id):
 @bp.route('/wallets/<int:wallet_id>/delete', methods=['POST'])
 @login_required
 def wallets_delete(wallet_id):
-    from app.models import WalletAccount
-    w = WalletAccount.query.filter_by(id=wallet_id, user_id=current_user.id).first()
+    from app.models import WalletAccount, WalletDcaRule, WalletTransfer
+    w = WalletAccount.query.filter_by(id=wallet_id, user_id=current_user.id).with_for_update().first()
     if not w:
         flash('ไม่พบกระเป๋าที่เลือก', 'danger')
         return redirect(url_for('main.wallets_page'))
     if w.wallet_type != 'CUSTOM':
         flash('ไม่สามารถลบกระเป๋าหลักของระบบได้', 'warning')
         return redirect(url_for('main.wallets_page'))
-    # Return any remaining balance to MAIN wallet & detach strategies
-    main_w = WalletAccount.query.filter_by(user_id=current_user.id, code='MAIN').first()
-    if main_w and float(w.balance_thb or 0.0) > 0:
-        main_w.balance_thb = round(float(main_w.balance_thb or 0.0) + float(w.balance_thb or 0.0), 2)
-    TradeSettings.query.filter_by(user_id=current_user.id, wallet_id=w.id).update({'wallet_id': main_w.id if main_w else None})
-    db.session.delete(w)
-    db.session.commit()
+    # Return any remaining balance to MAIN wallet & detach strategies / DCA rules
+    main_w = WalletAccount.query.filter_by(user_id=current_user.id, code='MAIN').with_for_update().first()
+    ret_bal = round(max(0.0, float(w.balance_thb or 0.0)), 2)
+    try:
+        if main_w and ret_bal > 0:
+            main_w.balance_thb = round(float(main_w.balance_thb or 0.0) + ret_bal, 2)
+            db.session.add(WalletTransfer(
+                user_id=current_user.id,
+                from_wallet_id=None,
+                to_wallet_id=main_w.id,
+                amount_thb=ret_bal,
+                transfer_type='TRANSFER',
+                note=f'คืนยอดจากการลบกระเป๋า "{w.name}"'[:200],
+                timestamp=datetime.utcnow(),
+            ))
+        TradeSettings.query.filter_by(user_id=current_user.id, wallet_id=w.id).update({'wallet_id': main_w.id if main_w else None})
+        WalletDcaRule.query.filter_by(user_id=current_user.id, source_wallet_id=w.id).update({'source_wallet_id': main_w.id if main_w else None})
+        db.session.delete(w)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        flash('ไม่สามารถลบกระเป๋าได้ กรุณาลองใหม่', 'danger')
+        return redirect(url_for('main.wallets_page'))
     flash(f'ลบกระเป๋า "{w.name}" และโอนเงินคงเหลือกลับกระเป๋าหลักเรียบร้อยแล้ว', 'success')
     return redirect(url_for('main.wallets_page'))
 
@@ -1984,8 +2088,13 @@ def wallets_assign_bot():
 
     raw_wid = (request.form.get('wallet_id') or '').strip().upper()
     if raw_wid == 'AUTO_NEW':
-        w = create_dedicated_bot_wallet(current_user.id, strat)
-        db.session.commit()
+        try:
+            w = create_dedicated_bot_wallet(current_user.id, strat)
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            flash(str(exc), 'warning')
+            return redirect(url_for('main.wallets_page'))
         flash(f'สร้างและผูกกระเป๋าแยก "{w.name}" ให้บอท {strat.symbol} ({strat.strategy_type}) เรียบร้อยแล้ว', 'success')
         return redirect(url_for('main.wallets_page'))
 
@@ -2244,16 +2353,21 @@ def api_market_ohlc():
     # Map user's own trades on this symbol onto the chart
     buy_pts = [None] * len(sample)
     sell_pts = [None] * len(sample)
+    from app.trading import calculate_ema, to_order_symbol, to_ticker_symbol
     first_ts = win_candles[0]['t']
+    sym_variants = list({symbol, to_ticker_symbol(symbol)})
     user_trades = (
         TradeHistory.query
-        .filter_by(user_id=current_user.id, symbol=symbol)
-        .filter(TradeHistory.timestamp >= datetime.utcfromtimestamp(first_ts))
+        .filter(
+            TradeHistory.user_id == current_user.id,
+            TradeHistory.symbol.in_(sym_variants),
+            TradeHistory.timestamp >= datetime.utcfromtimestamp(first_ts),
+        )
         .order_by(TradeHistory.timestamp.asc())
         .all()
     )
     for tr in user_trades:
-        tr_ts = int(tr.timestamp.timestamp()) if tr.timestamp else first_ts
+        tr_ts = int(tr.timestamp.replace(tzinfo=timezone.utc).timestamp()) if tr.timestamp else first_ts
         nearest_win = min(range(len(win_candles)), key=lambda k: abs(win_candles[k]['t'] - tr_ts))
         nearest_s = min(sample, key=lambda s: abs(s - nearest_win))
         pos = idx_map[nearest_s]
@@ -2349,8 +2463,13 @@ def contact():
             message=message,
             status='NEW',
         )
-        db.session.add(msg)
-        db.session.commit()
+        try:
+            db.session.add(msg)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            flash('ไม่สามารถส่งข้อความได้ในขณะนี้ กรุณาลองใหม่', 'danger')
+            return redirect(url_for('main.contact'))
         try:
             from app.notify import notify_admins
             notify_admins(
@@ -2377,12 +2496,13 @@ def edit_strategy(id):
         return redirect(url_for('main.bot_control'))
 
     try:
-        symbol = (request.form.get('symbol') or strat.symbol).strip().upper()
+        symbol = (request.form.get('symbol') or strat.symbol).strip().upper()[:20]
         if symbol:
             strat.symbol = symbol
 
         ok, err_msg = _apply_strategy_fields(strat, request.form, is_new=False)
         if not ok:
+            db.session.rollback()
             flash(err_msg, 'warning')
             return redirect(url_for('main.bot_control'))
 
@@ -2425,8 +2545,15 @@ def delete_strategy(id):
         flash('Unauthorized access.', 'danger')
         return redirect(url_for('main.bot_control'))
 
-    db.session.delete(strat)
-    db.session.commit()
+    try:
+        from app.models import WalletAccount
+        WalletAccount.query.filter_by(user_id=current_user.id, strategy_id=strat.id).update({'strategy_id': None})
+        db.session.delete(strat)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        flash('ไม่สามารถลบกลยุทธ์ได้ กรุณาลองใหม่', 'danger')
+        return redirect(url_for('main.bot_control'))
     flash('Strategy deleted.', 'success')
     return redirect(url_for('main.bot_control'))
 
@@ -2463,13 +2590,16 @@ def api_clone_shared_bot():
     if strat_type not in STRATEGY_META:
         return jsonify({'ok': False, 'error': 'กลยุทธ์นี้ยังใช้กับบอทไม่ได้'}), 400
 
+    tf_val = str(shared.get('timeframe') or '60').strip()
+    if tf_val not in ('5', '15', '60', '240', '1D'):
+        tf_val = '60'
     amount = safe_float(shared.get('dca_amount'), 500.0, min_val=10.0, max_val=1000000.0)
     new_strat = TradeSettings(
         user_id=current_user.id,
-        symbol=str(shared.get('symbol')).strip().upper(),
+        symbol=str(shared.get('symbol')).strip().upper()[:20],
         strategy_type=strat_type,
         dca_amount=amount,
-        timeframe=str(shared.get('timeframe') or '60')[:10],
+        timeframe=tf_val,
         stop_loss_pct=safe_float(shared.get('stop_loss_pct'), 0.0, min_val=0.0, max_val=95.0),
         take_profit_pct=safe_float(shared.get('take_profit_pct'), 0.0, min_val=0.0, max_val=1000.0),
         paper_mode=True,
@@ -2481,8 +2611,12 @@ def api_clone_shared_bot():
         if not ruleset_is_valid(rules):
             return jsonify({'ok': False, 'error': 'กฎบอทที่แชร์มาไม่ครบ'}), 400
         new_strat.custom_rules_json = dumps_ruleset(rules)
-    db.session.add(new_strat)
-    db.session.commit()
+    try:
+        db.session.add(new_strat)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': 'ไม่สามารถคัดลอกบอทได้ กรุณาลองใหม่'}), 500
     try:
         from app.notify import notify_user
         notify_user(
@@ -2550,7 +2684,7 @@ def _build_paginated_trades(
     if mode == 'paper':
         query = query.filter(TradeHistory.is_paper.is_(True))
     elif mode == 'live':
-        query = query.filter(TradeHistory.is_paper.is_(False))
+        query = query.filter(or_(TradeHistory.is_paper.is_(False), TradeHistory.is_paper.is_(None)))
     if side in ('BUY', 'SELL'):
         query = query.filter(TradeHistory.side == side)
     if raw_q:
@@ -2642,12 +2776,13 @@ def export_trades_csv():
     import io
     from flask import Response
 
+    from sqlalchemy import or_
     mode = (request.args.get('mode') or '').strip().lower()
     q = TradeHistory.query.filter_by(user_id=current_user.id)
     if mode == 'paper':
         q = q.filter(TradeHistory.is_paper.is_(True))
     elif mode == 'live':
-        q = q.filter(TradeHistory.is_paper.is_(False))
+        q = q.filter(or_(TradeHistory.is_paper.is_(False), TradeHistory.is_paper.is_(None)))
     rows = q.order_by(TradeHistory.timestamp.desc()).limit(5000).all()
 
     buf = io.StringIO()

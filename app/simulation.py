@@ -11,7 +11,9 @@ Provides:
 
 from datetime import datetime, timedelta
 import json
+import math
 import secrets
+import time
 from flask import Blueprint, jsonify, render_template, request
 from flask_login import current_user, login_required
 
@@ -42,15 +44,44 @@ def _load_holdings(user: User) -> dict:
     try:
         raw = json.loads(user.paper_holdings_json or '{}')
         if isinstance(raw, dict):
-            return {str(k).upper(): float(v) for k, v in raw.items() if float(v or 0) > 1e-12}
+            out = {}
+            for k, v in raw.items():
+                try:
+                    fv = float(v or 0)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(fv) and fv > 1e-12:
+                    out[str(k).upper()] = fv
+            return out
     except Exception:
         pass
     return {}
 
 
 def _save_holdings(user: User, holdings: dict):
-    clean = {str(k).upper(): round(float(v), 8) for k, v in holdings.items() if float(v or 0) > 1e-10}
+    clean = {}
+    for k, v in (holdings or {}).items():
+        try:
+            fv = float(v or 0)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(fv) and fv > 1e-10:
+            clean[str(k).upper()] = round(fv, 8)
     user.paper_holdings_json = json.dumps(clean)
+
+
+def _reserved_sell_qty_map(open_orders) -> dict:
+    res = {}
+    for o in (open_orders or []):
+        if isinstance(o, dict) and o.get('side') == 'SELL':
+            b = str(o.get('symbol') or '').split('_')[0].upper()
+            try:
+                rq = float(o.get('reserved_qty', 0) or 0)
+            except (TypeError, ValueError):
+                rq = 0.0
+            if b and math.isfinite(rq) and rq > 0:
+                res[b] = res.get(b, 0.0) + rq
+    return res
 
 
 def _load_sim_state(user: User) -> dict:
@@ -79,8 +110,8 @@ def _load_sim_state(user: User) -> dict:
             priority_ids = ['TRADING', 'MAIN', 'SAVINGS']
             ordered = [v for pid in priority_ids for v in vaults if v.get('id') == pid and not v.get('locked')]
             ordered += [v for v in vaults if v not in ordered and not v.get('locked')]
-            if not ordered:
-                ordered = list(vaults)
+            # Continue into locked vaults if unlocked vaults cannot cover external paper spend
+            ordered += [v for v in vaults if v not in ordered]
             for v in ordered:
                 if remaining_deduct <= 1e-6:
                     break
@@ -160,11 +191,12 @@ def process_open_sim_orders(user: User, state: dict, holdings: dict, tickers: di
             reserved_thb = float(order.get('reserved_thb', 0) or 0)
             fee = reserved_thb * SIM_FEE_RATE
             coin_qty = (reserved_thb - fee) / fill_price if fill_price > 0 else 0.0
-            old_qty = holdings.get(base, 0.0)
+            res_map = _reserved_sell_qty_map(remaining + [o for o in state['open_orders'] if o is not order])
+            old_total = holdings.get(base, 0.0) + res_map.get(base, 0.0)
             old_avg = float(state['avg_costs'].get(base, 0.0) or 0.0)
-            if old_qty + coin_qty > 0:
-                state['avg_costs'][base] = round((old_qty * old_avg + coin_qty * fill_price) / (old_qty + coin_qty), 6)
-            holdings[base] = old_qty + coin_qty
+            if old_total + coin_qty > 0:
+                state['avg_costs'][base] = round((old_total * old_avg + reserved_thb) / (old_total + coin_qty), 8)
+            holdings[base] = holdings.get(base, 0.0) + coin_qty
             db.session.add(TradeHistory(
                 user_id=user.id,
                 symbol=sym,
@@ -185,6 +217,10 @@ def process_open_sim_orders(user: User, state: dict, holdings: dict, tickers: di
             fee = gross_thb * SIM_FEE_RATE
             net_thb = gross_thb - fee
             vault['balance_thb'] = round(float(vault.get('balance_thb', 0)) + net_thb, 2)
+            # Clear avg_cost only when both available and other open sell orders reach zero
+            other_res = _reserved_sell_qty_map(remaining)
+            if holdings.get(base, 0.0) + other_res.get(base, 0.0) <= 1e-10:
+                state['avg_costs'].pop(base, None)
             db.session.add(TradeHistory(
                 user_id=user.id,
                 symbol=sym,
@@ -204,7 +240,11 @@ def process_open_sim_orders(user: User, state: dict, holdings: dict, tickers: di
         state['open_orders'] = remaining
         _save_holdings(user, holdings)
         _save_sim_state(user, state)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            return []
 
     return filled_msgs
 
@@ -237,9 +277,12 @@ def process_all_open_sim_orders(app):
 
             for u in users_with_orders:
                 try:
-                    state = _load_sim_state(u)
-                    holdings = _load_holdings(u)
-                    msgs = process_open_sim_orders(u, state, holdings, tickers)
+                    locked_u = User.query.filter_by(id=u.id).with_for_update().first()
+                    if not locked_u:
+                        continue
+                    state = _load_sim_state(locked_u)
+                    holdings = _load_holdings(locked_u)
+                    msgs = process_open_sim_orders(locked_u, state, holdings, tickers)
                     filled_total += len(msgs)
                 except Exception:
                     db.session.rollback()
@@ -273,6 +316,7 @@ def build_sim_state(user: User, tickers=None, record_equity=True):
     # Compute live holdings breakdown with Unrealized PnL
     holding_items = []
     coins_value_thb = 0.0
+    missing_price_any = False
     all_bases = sorted(set(list(holdings.keys()) + list(reserved_sell_coins.keys())))
     for base in all_bases:
         avail_qty = holdings.get(base, 0.0)
@@ -282,11 +326,13 @@ def build_sim_state(user: User, tickers=None, record_equity=True):
             continue
         sym = f'{base}_THB'
         live_p = _resolve_price(tickers, sym)
+        if live_p <= 0:
+            missing_price_any = True
         val_thb = total_qty * live_p
         avg_cost = float(state['avg_costs'].get(base, 0.0) or 0.0)
         cost_basis = total_qty * avg_cost if avg_cost > 0 else val_thb
-        unrealized_thb = val_thb - cost_basis if avg_cost > 0 else 0.0
-        unrealized_pct = (unrealized_thb / cost_basis * 100.0) if (avg_cost > 0 and cost_basis > 0) else 0.0
+        unrealized_thb = (val_thb - cost_basis) if (avg_cost > 0 and live_p > 0) else 0.0
+        unrealized_pct = (unrealized_thb / cost_basis * 100.0) if (avg_cost > 0 and cost_basis > 0 and live_p > 0) else 0.0
         coins_value_thb += val_thb
         holding_items.append({
             'base': base,
@@ -299,6 +345,7 @@ def build_sim_state(user: User, tickers=None, record_equity=True):
             'value_thb': round(val_thb, 2),
             'pnl_thb': round(unrealized_thb, 2),
             'pnl_pct': round(unrealized_pct, 2),
+            'price_stale': live_p <= 0,
         })
 
     holding_items.sort(key=lambda x: x['value_thb'], reverse=True)
@@ -309,15 +356,19 @@ def build_sim_state(user: User, tickers=None, record_equity=True):
     total_pnl_thb = round(total_equity - initial_cap, 2)
     total_pnl_pct = round((total_pnl_thb / initial_cap * 100.0) if initial_cap > 0 else 0.0, 2)
 
-    # Record equity snapshot every >= 60s (or if empty)
-    if record_equity:
-        now_str = datetime.now().strftime('%H:%M')
-        now_ts = int(datetime.utcnow().timestamp())
+    bkk_now = datetime.utcnow() + timedelta(hours=7)
+    # Record equity snapshot every >= 60s (skip if any held coin is missing a live ticker price)
+    if record_equity and not missing_price_any:
+        now_str = bkk_now.strftime('%H:%M')
+        now_ts = int(time.time())
         hist = state['equity_history']
         if not hist or (now_ts - int(hist[-1].get('ts', 0))) >= 60 or abs(total_equity - float(hist[-1].get('val', 0))) >= 1.0:
             hist.append({'ts': now_ts, 'label': now_str, 'val': total_equity})
             _save_sim_state(user, state)
-            db.session.commit()
+            try:
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
 
     # Recent paper trades
     trades = (
@@ -375,7 +426,7 @@ def build_sim_state(user: User, tickers=None, record_equity=True):
 
     return {
         'ok': True,
-        'updated_at': datetime.now().strftime('%H:%M:%S'),
+        'updated_at': bkk_now.strftime('%H:%M:%S'),
         'filled_alerts': filled_alerts,
         'summary': {
             'total_equity': total_equity,
@@ -433,19 +484,23 @@ def api_sim_state():
 @bp.route('/api/sim/trade', methods=['POST'])
 @login_required
 def api_sim_trade():
-    payload = request.get_json(silent=True) or request.form or {}
-    symbol = to_order_symbol((payload.get('symbol') or 'BTC_THB').strip().upper())
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = request.form or {}
+    symbol = to_order_symbol(str(payload.get('symbol') or 'BTC_THB').strip().upper())
     base = symbol.split('_')[0]
-    side = (payload.get('side') or 'BUY').strip().upper()
-    order_type = (payload.get('order_type') or 'market').strip().lower()
-    vault_id = (payload.get('vault_id') or 'TRADING').strip()
+    side = str(payload.get('side') or 'BUY').strip().upper()
+    order_type = str(payload.get('order_type') or 'market').strip().lower()
+    vault_id = str(payload.get('vault_id') or 'TRADING').strip()
     try:
         amount = float(payload.get('amount') or 0)
         limit_price = float(payload.get('limit_price') or 0)
     except (TypeError, ValueError):
         return jsonify({'ok': False, 'error': 'จำนวนหรือราคาไม่ถูกต้อง'}), 200
 
-    if side not in ('BUY', 'SELL') or amount <= 0:
+    if not math.isfinite(amount) or not math.isfinite(limit_price):
+        return jsonify({'ok': False, 'error': 'จำนวนหรือราคาไม่ถูกต้อง'}), 200
+    if side not in ('BUY', 'SELL') or amount <= 0 or amount > 100000000.0 or limit_price < 0:
         return jsonify({'ok': False, 'error': 'กรุณาระบุฝั่งและจำนวนที่ถูกต้อง'}), 200
 
     tickers = BitkubClient('', '').get_ticker() or {}
@@ -453,13 +508,17 @@ def api_sim_trade():
     if live_price <= 0:
         return jsonify({'ok': False, 'error': f'ไม่สามารถดึงราคาสดของ {symbol} ได้'}), 200
 
-    state = _load_sim_state(current_user)
-    holdings = _load_holdings(current_user)
-    vault = next((v for v in state['vaults'] if v['id'] == vault_id), state['vaults'][0])
+    locked_user = User.query.filter_by(id=current_user.id).with_for_update().first() or current_user
+    state = _load_sim_state(locked_user)
+    holdings = _load_holdings(locked_user)
+    vault = next((v for v in state['vaults'] if v['id'] == vault_id), None)
+    if vault is None:
+        return jsonify({'ok': False, 'error': 'ไม่พบพอร์ตจำลองที่เลือก'}), 200
 
     if side == 'BUY' and vault.get('locked'):
         return jsonify({'ok': False, 'error': f'พอร์ต "{vault["name"]}" ถูกล็อกอยู่ กรุณาปลดล็อกหรือเลือกพอร์ตอื่น'}), 200
 
+    bkk_stamp = (datetime.utcnow() + timedelta(hours=7)).strftime('%d/%m %H:%M')
     # LIMIT ORDER
     if order_type == 'limit':
         if limit_price <= 0:
@@ -477,17 +536,17 @@ def api_sim_trade():
                     'id': secrets.token_hex(6),
                     'symbol': symbol,
                     'side': 'BUY',
-                    'limit_price': round(limit_price, 4),
+                    'limit_price': round(limit_price, 8),
                     'reserved_thb': round(amount, 2),
                     'reserved_qty': round(amount / limit_price, 8),
                     'vault_id': vault['id'],
-                    'created_at': datetime.now().strftime('%d/%m %H:%M'),
+                    'created_at': bkk_stamp,
                 }
                 state['open_orders'].insert(0, order_obj)
-                _save_sim_state(current_user, state)
+                _save_sim_state(locked_user, state)
                 db.session.commit()
-                res = build_sim_state(current_user, tickers=tickers)
-                res['message'] = f'ตั้ง Limit BUY {base} @ ฿{limit_price:,.2f} (฿{amount:,.2f}) สำเร็จ'
+                res = build_sim_state(locked_user, tickers=tickers)
+                res['message'] = f'ตั้ง Limit BUY {base} @ ฿{limit_price:,.4f} (฿{amount:,.2f}) สำเร็จ'
                 return jsonify(res), 200
             else:
                 avail = holdings.get(base, 0.0)
@@ -500,18 +559,18 @@ def api_sim_trade():
                     'id': secrets.token_hex(6),
                     'symbol': symbol,
                     'side': 'SELL',
-                    'limit_price': round(limit_price, 4),
+                    'limit_price': round(limit_price, 8),
                     'reserved_thb': round(amount * limit_price, 2),
                     'reserved_qty': round(amount, 8),
                     'vault_id': vault['id'],
-                    'created_at': datetime.now().strftime('%d/%m %H:%M'),
+                    'created_at': bkk_stamp,
                 }
                 state['open_orders'].insert(0, order_obj)
-                _save_holdings(current_user, holdings)
-                _save_sim_state(current_user, state)
+                _save_holdings(locked_user, holdings)
+                _save_sim_state(locked_user, state)
                 db.session.commit()
-                res = build_sim_state(current_user, tickers=tickers)
-                res['message'] = f'ตั้ง Limit SELL {amount:.6f} {base} @ ฿{limit_price:,.2f} สำเร็จ'
+                res = build_sim_state(locked_user, tickers=tickers)
+                res['message'] = f'ตั้ง Limit SELL {amount:.6f} {base} @ ฿{limit_price:,.4f} สำเร็จ'
                 return jsonify(res), 200
 
     # MARKET ORDER (Instant Fill at Live Bitkub Price)
@@ -522,14 +581,15 @@ def api_sim_trade():
             return jsonify({'ok': False, 'error': f'เงินใน {vault["name"]} ไม่เพียงพอ (คงเหลือ ฿{float(vault.get("balance_thb", 0)):,.2f})'}), 200
         fee = amount * SIM_FEE_RATE
         coin_qty = (amount - fee) / live_price
-        old_qty = holdings.get(base, 0.0)
+        res_map = _reserved_sell_qty_map(state['open_orders'])
+        old_total = holdings.get(base, 0.0) + res_map.get(base, 0.0)
         old_avg = float(state['avg_costs'].get(base, 0.0) or 0.0)
-        if old_qty + coin_qty > 0:
-            state['avg_costs'][base] = round((old_qty * old_avg + coin_qty * live_price) / (old_qty + coin_qty), 6)
-        holdings[base] = old_qty + coin_qty
+        if old_total + coin_qty > 0:
+            state['avg_costs'][base] = round((old_total * old_avg + amount) / (old_total + coin_qty), 8)
+        holdings[base] = holdings.get(base, 0.0) + coin_qty
         vault['balance_thb'] = round(float(vault['balance_thb']) - amount, 2)
         db.session.add(TradeHistory(
-            user_id=current_user.id,
+            user_id=locked_user.id,
             symbol=symbol,
             side='BUY',
             price=live_price,
@@ -541,10 +601,10 @@ def api_sim_trade():
             ai_reason=f'ซื้อจาก {vault["name"]}',
             timestamp=datetime.utcnow(),
         ))
-        _save_holdings(current_user, holdings)
-        _save_sim_state(current_user, state)
+        _save_holdings(locked_user, holdings)
+        _save_sim_state(locked_user, state)
         db.session.commit()
-        res = build_sim_state(current_user, tickers=tickers)
+        res = build_sim_state(locked_user, tickers=tickers)
         res['message'] = f'ซื้อ {coin_qty:.6f} {base} ที่ราคาสด ฿{live_price:,.2f} สำเร็จ!'
         return jsonify(res), 200
 
@@ -558,12 +618,14 @@ def api_sim_trade():
     fee = gross * SIM_FEE_RATE
     net = gross - fee
     holdings[base] = max(0.0, avail - amount)
+    res_map = _reserved_sell_qty_map(state['open_orders'])
     if holdings[base] <= 1e-10:
         holdings.pop(base, None)
-        state['avg_costs'].pop(base, None)
+        if res_map.get(base, 0.0) <= 1e-10:
+            state['avg_costs'].pop(base, None)
     vault['balance_thb'] = round(float(vault.get('balance_thb', 0)) + net, 2)
     db.session.add(TradeHistory(
-        user_id=current_user.id,
+        user_id=locked_user.id,
         symbol=symbol,
         side='SELL',
         price=live_price,
@@ -575,10 +637,10 @@ def api_sim_trade():
         ai_reason=f'ขายเข้า {vault["name"]}',
         timestamp=datetime.utcnow(),
     ))
-    _save_holdings(current_user, holdings)
-    _save_sim_state(current_user, state)
+    _save_holdings(locked_user, holdings)
+    _save_sim_state(locked_user, state)
     db.session.commit()
-    res = build_sim_state(current_user, tickers=tickers)
+    res = build_sim_state(locked_user, tickers=tickers)
     res['message'] = f'ขาย {amount:.6f} {base} รับ ฿{net:,.2f} เข้า {vault["name"]} สำเร็จ!'
     return jsonify(res), 200
 
@@ -586,8 +648,9 @@ def api_sim_trade():
 @bp.route('/api/sim/order/<order_id>/cancel', methods=['POST'])
 @login_required
 def api_sim_cancel_order(order_id):
-    state = _load_sim_state(current_user)
-    holdings = _load_holdings(current_user)
+    locked_user = User.query.filter_by(id=current_user.id).with_for_update().first() or current_user
+    state = _load_sim_state(locked_user)
+    holdings = _load_holdings(locked_user)
     target = next((o for o in state['open_orders'] if o.get('id') == order_id), None)
     if not target:
         return jsonify({'ok': False, 'error': 'ไม่พบออเดอร์ที่ต้องการยกเลิก'}), 200
@@ -599,11 +662,11 @@ def api_sim_cancel_order(order_id):
     else:
         base = target.get('symbol', '').split('_')[0]
         holdings[base] = holdings.get(base, 0.0) + float(target.get('reserved_qty', 0))
-        _save_holdings(current_user, holdings)
+        _save_holdings(locked_user, holdings)
 
-    _save_sim_state(current_user, state)
+    _save_sim_state(locked_user, state)
     db.session.commit()
-    res = build_sim_state(current_user)
+    res = build_sim_state(locked_user)
     res['message'] = 'ยกเลิกออเดอร์ Limit และคืนเงินเรียบร้อยแล้ว'
     return jsonify(res), 200
 
@@ -611,38 +674,44 @@ def api_sim_cancel_order(order_id):
 @bp.route('/api/sim/vault/transfer', methods=['POST'])
 @login_required
 def api_sim_vault_transfer():
-    payload = request.get_json(silent=True) or {}
-    from_id = (payload.get('from_id') or '').strip()
-    to_id = (payload.get('to_id') or '').strip()
-    note = (payload.get('note') or '').strip()[:120]
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
+    from_id = str(payload.get('from_id') or '').strip()
+    to_id = str(payload.get('to_id') or '').strip()
+    note = str(payload.get('note') or '').strip()[:120]
     try:
         amount = float(payload.get('amount') or 0)
     except (TypeError, ValueError):
         return jsonify({'ok': False, 'error': 'จำนวนเงินไม่ถูกต้อง'}), 200
 
-    if amount <= 0 or from_id == to_id:
+    if not math.isfinite(amount) or amount <= 0 or amount > 100000000.0 or from_id == to_id:
         return jsonify({'ok': False, 'error': 'กรุณาเลือกพอร์ตต้นทาง-ปลายทางและจำนวนเงินให้ถูกต้อง'}), 200
 
-    state = _load_sim_state(current_user)
+    locked_user = User.query.filter_by(id=current_user.id).with_for_update().first() or current_user
+    state = _load_sim_state(locked_user)
     src = next((v for v in state['vaults'] if v['id'] == from_id), None)
     dst = next((v for v in state['vaults'] if v['id'] == to_id), None)
     if not src or not dst:
         return jsonify({'ok': False, 'error': 'ไม่พบพอร์ตที่เลือก'}), 200
+    if src.get('locked'):
+        return jsonify({'ok': False, 'error': f'พอร์ต "{src["name"]}" ถูกล็อกอยู่ กรุณาปลดล็อกก่อนโอนออก'}), 200
     if float(src.get('balance_thb', 0)) < amount:
         return jsonify({'ok': False, 'error': f'ยอดเงินใน {src["name"]} ไม่เพียงพอ'}), 200
 
+    amount = round(amount, 2)
     src['balance_thb'] = round(float(src['balance_thb']) - amount, 2)
     dst['balance_thb'] = round(float(dst['balance_thb']) + amount, 2)
     state['transfers'].insert(0, {
-        'time': datetime.now().strftime('%d/%m %H:%M'),
+        'time': (datetime.utcnow() + timedelta(hours=7)).strftime('%d/%m %H:%M'),
         'from': src['name'],
         'to': dst['name'],
-        'amount': round(amount, 2),
+        'amount': amount,
         'note': note or f'{src["name"]} → {dst["name"]}',
     })
-    _save_sim_state(current_user, state)
+    _save_sim_state(locked_user, state)
     db.session.commit()
-    res = build_sim_state(current_user)
+    res = build_sim_state(locked_user)
     res['message'] = f'โอน ฿{amount:,.2f} จาก {src["name"]} → {dst["name"]} สำเร็จ'
     return jsonify(res), 200
 
@@ -650,33 +719,42 @@ def api_sim_vault_transfer():
 @bp.route('/api/sim/vault/create', methods=['POST'])
 @login_required
 def api_sim_vault_create():
-    payload = request.get_json(silent=True) or {}
-    name = (payload.get('name') or '').strip()[:60]
-    color = (payload.get('color') or '#AF52DE').strip()[:20]
-    locked = bool(payload.get('locked', False))
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
+    name = str(payload.get('name') or '').strip()[:60]
+    color = str(payload.get('color') or '#AF52DE').strip()[:20]
+    raw_locked = payload.get('locked', False)
+    locked = raw_locked if isinstance(raw_locked, bool) else str(raw_locked).strip().lower() in ('1', 'true', 'yes', 'on')
     try:
-        initial = max(0.0, float(payload.get('initial_thb') or 0))
+        initial = float(payload.get('initial_thb') or 0)
     except (TypeError, ValueError):
         initial = 0.0
+    if not math.isfinite(initial) or initial < 0:
+        return jsonify({'ok': False, 'error': 'จำนวนเงินเริ่มต้นไม่ถูกต้อง'}), 200
+    initial = min(round(initial, 2), 100000000.0)
 
     if not name:
         return jsonify({'ok': False, 'error': 'กรุณาระบุชื่อพอร์ตจำลอง'}), 200
 
-    state = _load_sim_state(current_user)
+    locked_user = User.query.filter_by(id=current_user.id).with_for_update().first() or current_user
+    state = _load_sim_state(locked_user)
+    if len(state['vaults']) >= 20:
+        return jsonify({'ok': False, 'error': 'สร้างพอร์ตจำลองได้สูงสุด 20 พอร์ต'}), 200
     state['vaults'].append({
         'id': 'CUSTOM_' + secrets.token_hex(4).upper(),
         'name': name,
         'type': 'CUSTOM',
-        'balance_thb': round(initial, 2),
+        'balance_thb': initial,
         'color': color,
         'icon': 'fa-folder-open',
         'locked': locked,
     })
     if initial > 0:
         state['initial_capital'] = round(float(state.get('initial_capital', 100000.0)) + initial, 2)
-    _save_sim_state(current_user, state)
+    _save_sim_state(locked_user, state)
     db.session.commit()
-    res = build_sim_state(current_user)
+    res = build_sim_state(locked_user)
     res['message'] = f'สร้างพอร์ตจำลอง "{name}" เรียบร้อยแล้ว'
     return jsonify(res), 200
 
@@ -684,16 +762,19 @@ def api_sim_vault_create():
 @bp.route('/api/sim/vault/toggle-lock', methods=['POST'])
 @login_required
 def api_sim_vault_toggle_lock():
-    payload = request.get_json(silent=True) or {}
-    vid = (payload.get('vault_id') or '').strip()
-    state = _load_sim_state(current_user)
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
+    vid = str(payload.get('vault_id') or '').strip()
+    locked_user = User.query.filter_by(id=current_user.id).with_for_update().first() or current_user
+    state = _load_sim_state(locked_user)
     v = next((x for x in state['vaults'] if x['id'] == vid), None)
     if not v:
         return jsonify({'ok': False, 'error': 'ไม่พบพอร์ตที่เลือก'}), 200
     v['locked'] = not bool(v.get('locked'))
-    _save_sim_state(current_user, state)
+    _save_sim_state(locked_user, state)
     db.session.commit()
-    res = build_sim_state(current_user)
+    res = build_sim_state(locked_user)
     res['message'] = f'{v["name"]}: {"ล็อกแล้ว" if v["locked"] else "ปลดล็อกแล้ว"}'
     return jsonify(res), 200
 
@@ -701,29 +782,33 @@ def api_sim_vault_toggle_lock():
 @bp.route('/api/sim/deposit', methods=['POST'])
 @login_required
 def api_sim_deposit():
-    payload = request.get_json(silent=True) or {}
-    vid = (payload.get('vault_id') or 'MAIN').strip()
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
+    vid = str(payload.get('vault_id') or 'MAIN').strip()
     try:
         amount = float(payload.get('amount') or 0)
     except (TypeError, ValueError):
         return jsonify({'ok': False, 'error': 'จำนวนเงินไม่ถูกต้อง'}), 200
-    if amount <= 0 or amount > 100000000:
+    if not math.isfinite(amount) or amount <= 0 or amount > 100000000.0:
         return jsonify({'ok': False, 'error': 'ระบุจำนวนเงินระหว่าง 1 - 100,000,000 บาท'}), 200
 
-    state = _load_sim_state(current_user)
+    amount = round(amount, 2)
+    locked_user = User.query.filter_by(id=current_user.id).with_for_update().first() or current_user
+    state = _load_sim_state(locked_user)
     v = next((x for x in state['vaults'] if x['id'] == vid), state['vaults'][0])
     v['balance_thb'] = round(float(v.get('balance_thb', 0)) + amount, 2)
     state['initial_capital'] = round(float(state.get('initial_capital', 100000.0)) + amount, 2)
     state['transfers'].insert(0, {
-        'time': datetime.now().strftime('%d/%m %H:%M'),
+        'time': (datetime.utcnow() + timedelta(hours=7)).strftime('%d/%m %H:%M'),
         'from': 'เติมเงินจำลอง',
         'to': v['name'],
-        'amount': round(amount, 2),
+        'amount': amount,
         'note': f'เติมเงินจำลอง +฿{amount:,.0f}',
     })
-    _save_sim_state(current_user, state)
+    _save_sim_state(locked_user, state)
     db.session.commit()
-    res = build_sim_state(current_user)
+    res = build_sim_state(locked_user)
     res['message'] = f'เติมเงินจำลอง +฿{amount:,.2f} เข้า {v["name"]} สำเร็จ!'
     return jsonify(res), 200
 
@@ -731,34 +816,40 @@ def api_sim_deposit():
 @bp.route('/api/sim/reset', methods=['POST'])
 @login_required
 def api_sim_reset():
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
     try:
         initial = float(payload.get('initial_capital') or 100000.0)
     except (TypeError, ValueError):
         initial = 100000.0
+    if not math.isfinite(initial):
+        initial = 100000.0
     initial = max(1000.0, min(initial, 100000000.0))
 
+    bkk_now = datetime.utcnow() + timedelta(hours=7)
     state = {
         'initial_capital': round(initial, 2),
         'vaults': _default_sim_vaults(initial),
         'avg_costs': {},
         'open_orders': [],
         'transfers': [{
-            'time': datetime.now().strftime('%d/%m %H:%M'),
+            'time': bkk_now.strftime('%d/%m %H:%M'),
             'from': 'System',
             'to': 'พอร์ตจำลองทั้งหมด',
             'amount': round(initial, 2),
             'note': f'รีเซ็ตพอร์ตจำลองใหม่ ฿{initial:,.0f}',
         }],
         'equity_history': [{
-            'ts': int(datetime.utcnow().timestamp()),
-            'label': datetime.now().strftime('%H:%M'),
+            'ts': int(time.time()),
+            'label': bkk_now.strftime('%H:%M'),
             'val': round(initial, 2),
         }],
     }
-    _save_holdings(current_user, {})
-    _save_sim_state(current_user, state)
+    locked_user = User.query.filter_by(id=current_user.id).with_for_update().first() or current_user
+    _save_holdings(locked_user, {})
+    _save_sim_state(locked_user, state)
     db.session.commit()
-    res = build_sim_state(current_user)
+    res = build_sim_state(locked_user)
     res['message'] = f'รีเซ็ตพอร์ตจำลองเป็น ฿{initial:,.0f} เรียบร้อยแล้ว!'
     return jsonify(res), 200

@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import re
+import secrets
 
 from app import db
 from app.models import TradeHistory, TradeSettings, WalletAccount, WalletDcaRule, WalletTransfer
@@ -88,6 +89,16 @@ def _norm_hold_symbol(symbol: str) -> str:
     return f'{base}_THB' if base else ''
 
 
+def _safe_nonneg_float(value, default=0.0) -> float:
+    try:
+        num = float(value if value is not None else default)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(num) or num < 0.0:
+        return default
+    return num
+
+
 def load_wallet_holdings(wallet) -> dict:
     """Return {SYMBOL_THB: {qty, cost_basis}} for a vault, with legacy single-coin fallback."""
     holdings = {}
@@ -104,10 +115,10 @@ def load_wallet_holdings(wallet) -> dict:
             if not key:
                 continue
             if isinstance(item, dict):
-                qty = max(0.0, float(item.get('qty') or 0.0))
-                basis = max(0.0, float(item.get('cost_basis') or 0.0))
+                qty = _safe_nonneg_float(item.get('qty'), 0.0)
+                basis = _safe_nonneg_float(item.get('cost_basis'), 0.0)
             else:
-                qty = max(0.0, float(item or 0.0))
+                qty = _safe_nonneg_float(item, 0.0)
                 basis = 0.0
             if qty > 1e-12:
                 holdings[key] = {'qty': round(qty, 8), 'cost_basis': round(basis, 4)}
@@ -115,11 +126,11 @@ def load_wallet_holdings(wallet) -> dict:
             return holdings
 
     held_sym = _norm_hold_symbol(getattr(wallet, 'held_symbol', ''))
-    held_qty = max(0.0, float(getattr(wallet, 'held_qty', 0.0) or 0.0))
+    held_qty = _safe_nonneg_float(getattr(wallet, 'held_qty', 0.0), 0.0)
     if held_sym and held_qty > 1e-12:
         holdings[held_sym] = {
             'qty': round(held_qty, 8),
-            'cost_basis': round(max(0.0, float(getattr(wallet, 'cost_basis_thb', 0.0) or 0.0)), 4),
+            'cost_basis': round(_safe_nonneg_float(getattr(wallet, 'cost_basis_thb', 0.0), 0.0), 4),
         }
     return holdings
 
@@ -323,9 +334,9 @@ def record_vault_buy_fill(wallet: WalletAccount, symbol: str, gross_spent_thb: f
     """
     if wallet is None:
         return
-    gross = max(0.0, float(gross_spent_thb or 0.0))
-    qty = max(0.0, float(net_qty or 0.0))
-    fee = max(0.0, float(fee_thb or 0.0))
+    gross = _safe_nonneg_float(gross_spent_thb, 0.0)
+    qty = _safe_nonneg_float(net_qty, 0.0)
+    fee = _safe_nonneg_float(fee_thb, 0.0)
     if gross <= 0 or qty <= 0:
         return
 
@@ -371,8 +382,8 @@ def record_vault_sell_fill(wallet: WalletAccount, symbol: str, sell_qty: float, 
     if held_before <= 1e-12 or req_qty <= 0:
         return 0.0
     actual_qty = min(req_qty, held_before)
-    gross = max(0.0, float(gross_proceeds or 0.0))
-    fee = max(0.0, float(fee_thb or 0.0))
+    gross = _safe_nonneg_float(gross_proceeds, 0.0)
+    fee = _safe_nonneg_float(fee_thb, 0.0)
     net_proceeds = max(0.0, gross - fee)
 
     basis_before = max(0.0, float(slot.get('cost_basis') or 0.0))
@@ -553,7 +564,7 @@ def get_user_wallets_summary(user_id, bitkub_thb=None, tickers=None):
     transfers = (
         WalletTransfer.query
         .filter_by(user_id=user_id)
-        .order_by(WalletTransfer.timestamp.desc())
+        .order_by(WalletTransfer.timestamp.desc(), WalletTransfer.id.desc())
         .limit(30)
         .all()
     )
@@ -703,18 +714,26 @@ def build_fund_snapshots(strategies, basket_map, tickers=None, wallet_map=None):
     return snapshots
 
 
-def transfer_between_wallets(user_id, from_wallet_id, to_wallet_id, amount_thb, note='', transfer_type='TRANSFER'):
+def transfer_between_wallets(user_id, from_wallet_id, to_wallet_id, amount_thb, note='', transfer_type='TRANSFER', commit=True):
     """Atomically transfer THB between two logical wallets owned by the same user."""
     try:
-        amt = float(amount_thb or 0.0)
+        amt = float(amount_thb if amount_thb is not None else 0.0)
     except (TypeError, ValueError):
         return False, 'จำนวนเงินโอนไม่ถูกต้อง'
     if not math.isfinite(amt) or amt <= 0:
         return False, 'จำนวนเงินโอนต้องมากกว่า 0 บาท'
-    if from_wallet_id == to_wallet_id:
+    amt = round(amt, 2)
+    if amt <= 0:
+        return False, 'จำนวนเงินโอนต้องมากกว่า 0 บาท'
+    try:
+        from_id = int(from_wallet_id)
+        to_id = int(to_wallet_id)
+    except (TypeError, ValueError):
+        return False, 'ไม่พบกระเป๋าที่เลือก'
+    if from_id == to_id:
         return False, 'กรุณาเลือกกระเป๋าต้นทางและปลายทางที่ต่างกัน'
 
-    pair_ids = sorted({int(from_wallet_id), int(to_wallet_id)})
+    pair_ids = sorted({from_id, to_id})
     locked_rows = (
         WalletAccount.query.filter(WalletAccount.id.in_(pair_ids), WalletAccount.user_id == user_id)
         .order_by(WalletAccount.id.asc())
@@ -722,8 +741,8 @@ def transfer_between_wallets(user_id, from_wallet_id, to_wallet_id, amount_thb, 
         .all()
     )
     row_map = {w.id: w for w in locked_rows}
-    src = row_map.get(int(from_wallet_id))
-    dst = row_map.get(int(to_wallet_id))
+    src = row_map.get(from_id)
+    dst = row_map.get(to_id)
     if not src or not dst:
         return False, 'ไม่พบกระเป๋าที่เลือก'
     if float(src.balance_thb or 0.0) < amt:
@@ -742,13 +761,19 @@ def transfer_between_wallets(user_id, from_wallet_id, to_wallet_id, amount_thb, 
         user_id=user_id,
         from_wallet_id=src.id,
         to_wallet_id=dst.id,
-        amount_thb=round(amt, 2),
+        amount_thb=amt,
         transfer_type=transfer_type,
         note=(note or f'โอนจาก {src.name} ไป {dst.name}')[:200],
         timestamp=_utcnow(),
     )
     db.session.add(tx)
-    db.session.commit()
+    if commit:
+        try:
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            logger.error('transfer_between_wallets commit error: %s', exc)
+            return False, 'ไม่สามารถบันทึกการโอนได้ กรุณาลองใหม่'
     return True, f'โอน ฿{amt:,.2f} จาก {src.name} → {dst.name} สำเร็จ'
 
 
@@ -778,13 +803,14 @@ def deposit_or_adjust_wallet(user_id, wallet_id, amount_thb, mode='add', note=''
         return False, 'จำนวนเงินไม่ถูกต้อง'
     if not math.isfinite(amt) or amt < 0:
         return False, 'จำนวนเงินต้องไม่ติดลบ'
+    amt = round(amt, 2)
     w = WalletAccount.query.filter_by(id=wallet_id, user_id=user_id).with_for_update().first()
     if not w:
         return False, 'ไม่พบกระเป๋าที่เลือก'
 
     if mode == 'set':
-        delta = amt - float(w.balance_thb or 0.0)
-        w.balance_thb = round(amt, 2)
+        delta = round(amt - float(w.balance_thb or 0.0), 2)
+        w.balance_thb = amt
         if delta > 0:
             w.total_deposited_thb = round(float(w.total_deposited_thb or 0.0) + delta, 2)
         tx_amt = abs(delta)
@@ -807,29 +833,46 @@ def deposit_or_adjust_wallet(user_id, wallet_id, amount_thb, mode='add', note=''
             note=(note or f'เติม/ปรับยอด {w.name}')[:200],
             timestamp=_utcnow(),
         ))
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('deposit_or_adjust_wallet commit error: %s', exc)
+        return False, 'ไม่สามารถอัปเดตยอดกระเป๋าได้ กรุณาลองใหม่'
     return True, f'อัปเดตยอด {w.name} เป็น ฿{w.balance_thb:,.2f} เรียบร้อยแล้ว'
 
 
 def sync_main_wallet_with_bitkub(user_id, bitkub_thb):
     """Sync total real Bitkub THB into Main Wallet without disturbing allocated sub-wallets."""
+    try:
+        real_thb = float(bitkub_thb if bitkub_thb is not None else 0.0)
+    except (TypeError, ValueError):
+        return False, 'ยอดเงินบาทจาก Bitkub ไม่ถูกต้อง'
+    if not math.isfinite(real_thb) or real_thb < 0:
+        return False, 'ยอดเงินบาทจาก Bitkub ไม่ถูกต้อง'
+    real_thb = round(real_thb, 2)
     wallets = ensure_default_wallets(user_id)
     main_w = next((w for w in wallets if w.code == 'MAIN'), None)
     if not main_w:
         return False, 'ไม่พบกระเป๋าหลัก'
     sub_total = sum(float(w.balance_thb or 0.0) for w in wallets if w.id != main_w.id)
-    target_main = max(0.0, round(float(bitkub_thb or 0.0) - sub_total, 2))
+    target_main = max(0.0, round(real_thb - sub_total, 2))
     main_w.balance_thb = target_main
     db.session.add(WalletTransfer(
         user_id=user_id,
         from_wallet_id=None,
         to_wallet_id=main_w.id,
-        amount_thb=round(float(bitkub_thb or 0.0), 2),
+        amount_thb=real_thb,
         transfer_type='ADJUST',
-        note=f'ซิงก์ยอดเงินบาทจาก Bitkub (฿{float(bitkub_thb or 0.0):,.2f})',
+        note=f'ซิงก์ยอดเงินบาทจาก Bitkub (฿{real_thb:,.2f})',
         timestamp=_utcnow(),
     ))
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('sync_main_wallet_with_bitkub commit error: %s', exc)
+        return False, 'ไม่สามารถซิงก์ยอดกระเป๋าได้ กรุณาลองใหม่'
     return True, f'ซิงก์ยอดจาก Bitkub เรียบร้อย (กระเป๋าหลักคงเหลือ ฿{target_main:,.2f})'
 
 
@@ -838,9 +881,15 @@ def create_custom_wallet(user_id, name, initial_thb=0.0, color='#1F5FA8', icon='
     clean_name = (name or '').strip()[:80]
     if not clean_name:
         return False, 'กรุณาระบุชื่อกระเป๋า'
-    slug = re.sub(r'[^A-Z0-9]+', '_', clean_name.upper()).strip('_')[:20] or 'VAULT'
-    code = f'CUSTOM_{slug}_{int(_utcnow().timestamp()) % 10000}'
-    init_bal = max(0.0, round(float(initial_thb or 0.0), 2))
+    try:
+        init_raw = float(initial_thb if initial_thb is not None else 0.0)
+    except (TypeError, ValueError):
+        return False, 'จำนวนเงินเริ่มต้นไม่ถูกต้อง'
+    if not math.isfinite(init_raw) or init_raw < 0:
+        return False, 'จำนวนเงินเริ่มต้นต้องไม่ติดลบ'
+    slug = re.sub(r'[^A-Z0-9]+', '_', clean_name.upper()).strip('_')[:16] or 'VAULT'
+    code = f'CUSTOM_{slug}_{secrets.token_hex(2).upper()}'[:32]
+    init_bal = round(init_raw, 2)
     w = WalletAccount(
         user_id=user_id,
         code=code,
@@ -853,8 +902,13 @@ def create_custom_wallet(user_id, name, initial_thb=0.0, color='#1F5FA8', icon='
         icon=(icon or 'fa-wallet')[:40],
         description=(description or '')[:200],
     )
-    db.session.add(w)
-    db.session.commit()
+    try:
+        db.session.add(w)
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('create_custom_wallet commit error: %s', exc)
+        return False, 'ไม่สามารถสร้างกระเป๋าได้ กรุณาลองใหม่'
     return True, f'สร้างกระเป๋า "{clean_name}" เรียบร้อยแล้ว'
 
 
@@ -864,17 +918,27 @@ def create_custom_wallet(user_id, name, initial_thb=0.0, color='#1F5FA8', icon='
 
 def upsert_wallet_dca_rule(user_id, wallet_id, amount_thb, interval='daily', schedule_time='09:00', day_of_week=0, day_of_month=1, source_wallet_id=None, rule_id=None):
     """Create or update a scheduled Auto-Save Wallet DCA transfer rule (owner-only)."""
-    amt = float(amount_thb or 0.0)
-    if amt < MIN_WALLET_ORDER_THB:
+    try:
+        amt = float(amount_thb if amount_thb is not None else 0.0)
+    except (TypeError, ValueError):
+        return False, 'จำนวนเงินออมอัตโนมัติไม่ถูกต้อง', None
+    if not math.isfinite(amt) or amt < MIN_WALLET_ORDER_THB:
         return False, f'จำนวนเงินออมอัตโนมัติต้องอย่างน้อย {MIN_WALLET_ORDER_THB:.0f} บาท', None
 
-    dst = WalletAccount.query.filter_by(id=int(wallet_id or 0), user_id=user_id).first()
+    try:
+        dst_id = int(wallet_id or 0)
+    except (TypeError, ValueError):
+        return False, 'ไม่พบกระเป๋าปลายทาง', None
+    dst = WalletAccount.query.filter_by(id=dst_id, user_id=user_id).first()
     if not dst:
         return False, 'ไม่พบกระเป๋าปลายทาง', None
 
     wallets = ensure_default_wallets(user_id)
     main_w = next((w for w in wallets if w.code == 'MAIN'), None)
-    src_id = int(source_wallet_id) if source_wallet_id else (main_w.id if main_w else None)
+    try:
+        src_id = int(source_wallet_id) if source_wallet_id else (main_w.id if main_w else None)
+    except (TypeError, ValueError):
+        return False, 'ไม่พบกระเป๋าต้นทาง', None
     if src_id:
         src = WalletAccount.query.filter_by(id=src_id, user_id=user_id).first()
         if not src:
@@ -888,12 +952,24 @@ def upsert_wallet_dca_rule(user_id, wallet_id, amount_thb, interval='daily', sch
     stime = str(schedule_time or '09:00').strip()
     if not _HHMM_RE.match(stime):
         stime = '09:00'
-    dow = max(0, min(6, int(day_of_week or 0)))
-    dom = max(1, min(28, int(day_of_month or 1)))
+    try:
+        dow = max(0, min(6, int(day_of_week or 0)))
+    except (TypeError, ValueError):
+        dow = 0
+    try:
+        dom = max(1, min(28, int(day_of_month or 1)))
+    except (TypeError, ValueError):
+        dom = 1
 
     rule = None
     if rule_id:
-        rule = WalletDcaRule.query.filter_by(id=int(rule_id), user_id=user_id).first()
+        try:
+            rid = int(rule_id)
+        except (TypeError, ValueError):
+            return False, 'ไม่พบกฎออมอัตโนมัติ', None
+        rule = WalletDcaRule.query.filter_by(id=rid, user_id=user_id).first()
+        if rule is None:
+            return False, 'ไม่พบกฎออมอัตโนมัติ', None
     if rule is None:
         rule = WalletDcaRule(user_id=user_id, wallet_id=dst.id, created_at=_utcnow())
         db.session.add(rule)
@@ -906,25 +982,48 @@ def upsert_wallet_dca_rule(user_id, wallet_id, amount_thb, interval='daily', sch
     rule.day_of_week = dow
     rule.day_of_month = dom
     rule.is_active = True
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('upsert_wallet_dca_rule commit error: %s', exc)
+        return False, 'ไม่สามารถบันทึกกฎออมอัตโนมัติได้ กรุณาลองใหม่', None
     return True, f'บันทึกกฎออมอัตโนมัติ ฿{amt:,.0f} ({iv} {stime}) → {dst.name} แล้ว', rule
 
 
 def toggle_wallet_dca_rule(user_id, rule_id):
-    rule = WalletDcaRule.query.filter_by(id=int(rule_id or 0), user_id=user_id).first()
+    try:
+        rid = int(rule_id or 0)
+    except (TypeError, ValueError):
+        return False, 'ไม่พบกฎออมอัตโนมัติ'
+    rule = WalletDcaRule.query.filter_by(id=rid, user_id=user_id).first()
     if not rule:
         return False, 'ไม่พบกฎออมอัตโนมัติ'
     rule.is_active = not bool(rule.is_active)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('toggle_wallet_dca_rule commit error: %s', exc)
+        return False, 'ไม่สามารถอัปเดตกฎออมอัตโนมัติได้'
     return True, ('เปิดใช้งานกฎออมอัตโนมัติแล้ว' if rule.is_active else 'หยุดกฎออมอัตโนมัติชั่วคราวแล้ว')
 
 
 def delete_wallet_dca_rule(user_id, rule_id):
-    rule = WalletDcaRule.query.filter_by(id=int(rule_id or 0), user_id=user_id).first()
+    try:
+        rid = int(rule_id or 0)
+    except (TypeError, ValueError):
+        return False, 'ไม่พบกฎออมอัตโนมัติ'
+    rule = WalletDcaRule.query.filter_by(id=rid, user_id=user_id).first()
     if not rule:
         return False, 'ไม่พบกฎออมอัตโนมัติ'
-    db.session.delete(rule)
-    db.session.commit()
+    try:
+        db.session.delete(rule)
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        logger.error('delete_wallet_dca_rule commit error: %s', exc)
+        return False, 'ไม่สามารถลบกฎออมอัตโนมัติได้'
     return True, 'ลบกฎออมอัตโนมัติเรียบร้อยแล้ว'
 
 
@@ -977,12 +1076,14 @@ def run_wallet_dca_rules_cycle(app, now_bkk: datetime = None) -> int:
                         rule.amount_thb,
                         note=f'ออมอัตโนมัติ ({rule.interval} {rule.schedule_time})',
                         transfer_type='AUTO_DCA',
+                        commit=False,
                     )
                     if ok:
                         rule.last_run_at = _utcnow()
                         db.session.commit()
                         executed += 1
                     else:
+                        db.session.rollback()
                         logger.info('WalletDcaRule #%s skipped: %s', rule.id, msg)
                 except Exception as exc:
                     logger.warning('WalletDcaRule #%s error: %s', getattr(rule, 'id', None), exc)
@@ -1010,13 +1111,13 @@ def check_and_cap_bot_buy(strategy: TradeSettings, requested_thb: float):
       2) Per-Strategy Hard Budget Cap (max_allocation_thb - used_allocation_thb)
     Returns (allowed: bool, capped_thb: float, reason: str).
     """
-    allowed_thb = float(requested_thb or 0.0)
-    if allowed_thb < MIN_WALLET_ORDER_THB:
+    allowed_thb = _safe_nonneg_float(requested_thb, 0.0)
+    if not math.isfinite(allowed_thb) or allowed_thb < MIN_WALLET_ORDER_THB:
         return False, 0.0, 'Order below minimum 10 THB'
 
     # 1. Check Per-Strategy Hard Budget Cap
-    max_cap = float(getattr(strategy, 'max_allocation_thb', 0.0) or 0.0)
-    used_cap = float(getattr(strategy, 'used_allocation_thb', 0.0) or 0.0)
+    max_cap = _safe_nonneg_float(getattr(strategy, 'max_allocation_thb', 0.0), 0.0)
+    used_cap = _safe_nonneg_float(getattr(strategy, 'used_allocation_thb', 0.0), 0.0)
     if max_cap > 0:
         remaining_cap = max(0.0, max_cap - used_cap)
         if remaining_cap < MIN_WALLET_ORDER_THB:
@@ -1027,15 +1128,17 @@ def check_and_cap_bot_buy(strategy: TradeSettings, requested_thb: float):
     wallet_id = getattr(strategy, 'wallet_id', None)
     if wallet_id:
         wallet = db.session.get(WalletAccount, wallet_id)
-        if wallet and wallet.user_id == strategy.user_id:
+        if wallet is not None:
+            if wallet.user_id != strategy.user_id:
+                return False, 0.0, 'Assigned wallet does not belong to user'
             if wallet.is_locked:
                 return False, 0.0, f'Source wallet "{wallet.name}" is locked'
-            w_bal = float(wallet.balance_thb or 0.0)
+            w_bal = _safe_nonneg_float(wallet.balance_thb, 0.0)
             if w_bal < MIN_WALLET_ORDER_THB:
                 return False, 0.0, f'Insufficient balance in "{wallet.name}" (฿{w_bal:,.2f})'
             allowed_thb = min(allowed_thb, w_bal)
 
-    if allowed_thb < MIN_WALLET_ORDER_THB:
+    if not math.isfinite(allowed_thb) or allowed_thb < MIN_WALLET_ORDER_THB:
         return False, 0.0, 'Remaining budget below 10 THB minimum'
     return True, round(allowed_thb, 2), ''
 

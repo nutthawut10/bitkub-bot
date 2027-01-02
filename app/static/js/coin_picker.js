@@ -129,17 +129,30 @@
         }
     }
 
+    function escHtml(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    let lastMobileMode = isMobilePicker();
+
     function closeAllPickers(exceptWrapper) {
         document.querySelectorAll('.coin-picker.open').forEach((el) => {
             if (el !== exceptWrapper) {
                 el.classList.remove('open');
+                const trig = el.querySelector('.coin-picker-trigger');
+                if (trig) trig.setAttribute('aria-expanded', 'false');
                 if (typeof el._coinUnmount === 'function') el._coinUnmount();
             }
         });
     }
 
     function init(selectEl) {
-        if (!selectEl || selectEl.dataset.coinPickerInit === '1') return;
+        if (!selectEl || selectEl.dataset.coinPickerInit === '1' || !selectEl.parentNode) return;
 
         // Destroy Select2 if previously attached
         if (window.jQuery && window.jQuery(selectEl).data('select2')) {
@@ -201,19 +214,19 @@
             if (!val) {
                 const ph = window.I18N ? window.I18N.t('picker.select_coin', 'เลือกเหรียญ...') : 'เลือกเหรียญ...';
                 trigger.innerHTML =
-                    '<span class="coin-picker-placeholder">' + ph + '</span>' +
+                    '<span class="coin-picker-placeholder">' + escHtml(ph) + '</span>' +
                     '<svg class="coin-picker-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>';
                 return;
             }
             const meta = getCoinMeta(val);
             const price = lookupPrice(opt, val);
-            const priceHtml = price ? '<span class="coin-picker-price tabular-nums">' + formatPrice(price) + '</span>' : '';
+            const priceHtml = price ? '<span class="coin-picker-price tabular-nums">' + escHtml(formatPrice(price)) + '</span>' : '';
             trigger.innerHTML =
                 '<span class="coin-picker-selected">' +
-                    '<span class="coin-badge" style="background:' + meta.grad + ';">' + meta.mono + '</span>' +
+                    '<span class="coin-badge" style="background:' + escHtml(meta.grad) + ';">' + escHtml(meta.mono) + '</span>' +
                     '<span class="coin-picker-text">' +
-                        '<span class="coin-symbol">' + meta.display + '</span>' +
-                        '<span class="coin-name">' + meta.name + '</span>' +
+                        '<span class="coin-symbol">' + escHtml(meta.display) + '</span>' +
+                        '<span class="coin-name">' + escHtml(meta.name) + '</span>' +
                     '</span>' +
                 '</span>' +
                 '<span class="d-flex align-items-center gap-2">' +
@@ -253,15 +266,15 @@
                 row.dataset.value = it.value;
 
                 const priceHtml = it.price
-                    ? '<span class="coin-picker-price tabular-nums">' + formatPrice(it.price) + '</span>'
+                    ? '<span class="coin-picker-price tabular-nums">' + escHtml(formatPrice(it.price)) + '</span>'
                     : '';
 
                 row.innerHTML =
                     '<span class="coin-picker-selected">' +
-                        '<span class="coin-badge" style="background:' + it.meta.grad + ';">' + it.meta.mono + '</span>' +
+                        '<span class="coin-badge" style="background:' + escHtml(it.meta.grad) + ';">' + escHtml(it.meta.mono) + '</span>' +
                         '<span class="coin-picker-text">' +
-                            '<span class="coin-symbol">' + it.meta.display + '</span>' +
-                            '<span class="coin-name">' + it.meta.name + '</span>' +
+                            '<span class="coin-symbol">' + escHtml(it.meta.display) + '</span>' +
+                            '<span class="coin-name">' + escHtml(it.meta.name) + '</span>' +
                         '</span>' +
                     '</span>' +
                     priceHtml;
@@ -366,6 +379,14 @@
             closeAllPickers(null);
         }
     });
+
+    window.addEventListener('resize', function () {
+        const nowMobile = isMobilePicker();
+        if (nowMobile !== lastMobileMode) {
+            lastMobileMode = nowMobile;
+            closeAllPickers(null);
+        }
+    }, { passive: true });
 
     window.CoinPicker = {
         init,

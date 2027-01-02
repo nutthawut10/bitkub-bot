@@ -268,11 +268,13 @@
                     </div>
                     <div class="d-flex gap-1 pt-2 border-top border-secondary-subtle">
                         <button type="button" class="ios-btn-secondary ios-btn-sm flex-grow-1 py-1 px-2" style="font-size:0.7rem;"
-                                onclick="window.BacktestModal && window.BacktestModal.openForBot({{ s.id }}, '{{ s.symbol }}', '{{ s.strategy_type }}', 'backtest')">
+                                data-bot-id="{{ s.id }}" data-bot-symbol="{{ s.symbol }}" data-bot-type="{{ s.strategy_type }}"
+                                onclick="window.BacktestModal && window.BacktestModal.openForBot(Number(this.dataset.botId), this.dataset.botSymbol, this.dataset.botType, 'backtest')">
                             <i class="fas fa-chart-area text-primary me-1"></i>Backtest
                         </button>
                         <button type="button" class="ios-btn-secondary ios-btn-sm flex-grow-1 py-1 px-2" style="font-size:0.7rem;"
-                                onclick="window.BacktestModal && window.BacktestModal.openForBot({{ s.id }}, '{{ s.symbol }}', '{{ s.strategy_type }}', 'forward')">
+                                data-bot-id="{{ s.id }}" data-bot-symbol="{{ s.symbol }}" data-bot-type="{{ s.strategy_type }}"
+                                onclick="window.BacktestModal && window.BacktestModal.openForBot(Number(this.dataset.botId), this.dataset.botSymbol, this.dataset.botType, 'forward')">
                             <i class="fas fa-wave-square text-success me-1"></i>Forward สด
                         </button>
                     </div>
@@ -299,7 +301,7 @@
                 <div class="small fw-semibold text-success mb-2"><i class="fas fa-arrow-trend-up me-1"></i><span data-i18n="radar.gainers">เหรียญขาขึ้น (Top Gainers)</span></div>
                 <div class="d-flex flex-wrap gap-2">
                     {% for item in opportunities.top_gainers %}
-                    <button type="button" class="radar-chip" onclick="selectRadarCoin('{{ item.symbol }}')">
+                    <button type="button" class="radar-chip" data-symbol="{{ item.symbol }}" onclick="selectRadarCoin(this.dataset.symbol)">
                         <span class="fw-bold">{{ item.base }}</span>
                         <span class="text-secondary tabular-nums">฿{{ "{:,.2f}".format(item.price) }}</span>
                         <span class="text-success fw-bold tabular-nums">+{{ "{:,.1f}".format(item.pct_change) }}%</span>
@@ -311,7 +313,7 @@
                 <div class="small fw-semibold text-danger mb-2"><i class="fas fa-arrow-trend-down me-1"></i><span data-i18n="radar.dips">จังหวะย่อตัว (Dip Watch)</span></div>
                 <div class="d-flex flex-wrap gap-2">
                     {% for item in opportunities.dip_watch %}
-                    <button type="button" class="radar-chip" onclick="selectRadarCoin('{{ item.symbol }}')">
+                    <button type="button" class="radar-chip" data-symbol="{{ item.symbol }}" onclick="selectRadarCoin(this.dataset.symbol)">
                         <span class="fw-bold">{{ item.base }}</span>
                         <span class="text-secondary tabular-nums">฿{{ "{:,.2f}".format(item.price) }}</span>
                         <span class="text-danger fw-bold tabular-nums">{{ "{:,.1f}".format(item.pct_change) }}%</span>
@@ -677,7 +679,7 @@
     const PAPER_WALLET = {{ paper_wallet | tojson }};
     const ALLOC_LABELS = {{ chart_labels | tojson }};
     const ALLOC_DATA = {{ chart_data | tojson }};
-    const TOTAL_BALANCE = {{ total_balance | default(0) }};
+    const TOTAL_BALANCE = {{ (total_balance or 0) | tojson }};
     const PERF_LABELS = {{ perf_labels | tojson }};
     const PERF_DATA = {{ perf_data | tojson }};
     const IOS_PALETTE = ['#2563EB', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#F97316', '#14B8A6'];
@@ -745,7 +747,7 @@
             unit.textContent = '฿';
             amtInput.placeholder = '100.00';
             submitBtn.className = 'ios-btn-primary w-100 py-3 fw-bold mt-1';
-            submitBtn.innerHTML = `<i class="fas fa-arrow-up-right-from-square me-2"></i><span>${tr('dash.submit_buy', 'ยืนยันคำสั่งซื้อ')}</span>`;
+            submitBtn.innerHTML = `<i class="fas fa-arrow-up-right-from-square me-2"></i><span>${escDash(tr('dash.submit_buy', 'ยืนยันคำสั่งซื้อ'))}</span>`;
             pillsWrap.innerHTML = `
                 <button type="button" class="ios-pill preset-pill" onclick="applyBuyPreset(100)">฿100</button>
                 <button type="button" class="ios-pill preset-pill" onclick="applyBuyPreset(500)">฿500</button>
@@ -760,7 +762,7 @@
             unit.textContent = coin;
             amtInput.placeholder = '0.001';
             submitBtn.className = 'ios-btn-danger w-100 py-3 fw-bold mt-1';
-            submitBtn.innerHTML = `<i class="fas fa-arrow-down-left me-2"></i><span>${tr('dash.submit_sell', 'ยืนยันคำสั่งขาย')}</span>`;
+            submitBtn.innerHTML = `<i class="fas fa-arrow-down-left me-2"></i><span>${escDash(tr('dash.submit_sell', 'ยืนยันคำสั่งขาย'))}</span>`;
             pillsWrap.innerHTML = `
                 <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(0.25)">25%</button>
                 <button type="button" class="ios-pill preset-pill" onclick="applyPercentPreset(0.50)">50%</button>
@@ -1081,7 +1083,7 @@
                 () => form.submit(),
                 { danger: true, confirmText: 'รีเซ็ตเลย', cancelText: 'ยกเลิก' }
             );
-        } else {
+        } else if (window.confirm('ต้องการรีเซ็ตพอร์ตจำลองกลับเป็น ฿100,000 ใช่หรือไม่?')) {
             form.submit();
         }
     }
@@ -1114,13 +1116,13 @@
         const btns = dashPageList(page, totalPages).map((p) =>
             p === '…'
                 ? '<span class="ios26-page-ellipsis">…</span>'
-                : `<button type="button" class="ios26-page-btn${p === page ? ' active' : ''}" onclick="loadDashHistory(${p})">${p}</button>`
+                : `<button type="button" class="ios26-page-btn${p === page ? ' active' : ''}" onclick="loadDashHistory(${p})" aria-label="หน้า ${p}">${p}</button>`
         ).join('');
         el.innerHTML = summary +
             `<div class="ios26-page-controls">
-                <button type="button" class="ios26-page-btn" ${page <= 1 ? 'disabled' : ''} onclick="loadDashHistory(${page - 1})"><i class="fas fa-chevron-left"></i></button>
+                <button type="button" class="ios26-page-btn" ${page <= 1 ? 'disabled' : ''} onclick="loadDashHistory(${page - 1})" aria-label="หน้าก่อนหน้า"><i class="fas fa-chevron-left"></i></button>
                 ${btns}
-                <button type="button" class="ios26-page-btn" ${page >= totalPages ? 'disabled' : ''} onclick="loadDashHistory(${page + 1})"><i class="fas fa-chevron-right"></i></button>
+                <button type="button" class="ios26-page-btn" ${page >= totalPages ? 'disabled' : ''} onclick="loadDashHistory(${page + 1})" aria-label="หน้าถัดไป"><i class="fas fa-chevron-right"></i></button>
             </div>`;
     }
 
@@ -1193,7 +1195,13 @@
         }, 60000);
     });
     window.addEventListener('themechange', () => { renderCharts(); loadLiveTradeChart(liveTradeSymbol); });
-    window.addEventListener('langchange', () => { renderCharts(); switchTradeSide(currentTradeSide); });
+    window.addEventListener('langchange', () => {
+        renderCharts();
+        const amtEl = document.getElementById('quickTradeAmount');
+        const prevAmt = amtEl ? amtEl.value : '';
+        switchTradeSide(currentTradeSide);
+        if (amtEl && prevAmt) amtEl.value = prevAmt;
+    });
     if (window.IOSUI && window.IOSUI.chart && window.IOSUI.chart.onResize) {
         window.IOSUI.chart.onResize(() => {
             if (allocationChartInstance) allocationChartInstance.resize();

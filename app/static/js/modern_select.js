@@ -225,6 +225,7 @@
         record.text.textContent = text || 'เลือก';
         const empty = !select.value;
         record.trigger.classList.toggle('is-placeholder', empty);
+        if (!empty) record.trigger.classList.remove('is-invalid');
         record.trigger.disabled = !!select.disabled;
         record.trigger.setAttribute('aria-disabled', select.disabled ? 'true' : 'false');
     }
@@ -266,7 +267,7 @@
     }
 
     function enhance(select) {
-        if (shouldSkip(select)) return;
+        if (shouldSkip(select) || !select.parentNode) return;
         select.dataset.msReady = '1';
         select.classList.add('ms-native');
         select.tabIndex = -1;
@@ -343,7 +344,13 @@
     });
 
     window.addEventListener('resize', function () {
-        if (active && sheet && !sheet.hidden && !isSheetMode()) positionPopover(active.trigger);
+        if (!active || !sheet || sheet.hidden) return;
+        const sheetMode = isSheetMode();
+        if (sheetMode !== sheet.classList.contains('is-sheet')) {
+            closeMenu();
+            return;
+        }
+        if (!sheetMode) positionPopover(active.trigger);
     });
 
     document.addEventListener('invalid', function (e) {

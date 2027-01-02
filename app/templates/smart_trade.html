@@ -340,7 +340,18 @@
 
     function fmtThb(n) {
         const v = Number(n || 0);
-        return '฿' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const clean = Math.abs(v) < 0.005 ? 0 : v;
+        return (clean < 0 ? '-฿' : '฿') + Math.abs(clean).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function fmtSignedThb(n) {
+        const v = Number(n || 0);
+        if (Math.abs(v) < 0.005) return '฿0.00';
+        return (v > 0 ? '+฿' : '-฿') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function fmtSignedPct(n) {
+        const v = Number(n || 0);
+        if (Math.abs(v) < 0.005) return '0.00%';
+        return (v > 0 ? '+' : '') + v.toFixed(2) + '%';
     }
 
     function fmtPrice(n) {
@@ -411,8 +422,8 @@
         const estProfit = amt * (weightedTpPct / 100.0);
         const estLoss = amt * (slPct / 100.0);
 
-        document.getElementById('stRrLossTxt').textContent = `เสี่ยง: -฿${Math.round(estLoss).toLocaleString()}`;
-        document.getElementById('stRrProfitTxt').textContent = `เป้า: +฿${Math.round(estProfit).toLocaleString()}`;
+        document.getElementById('stRrLossTxt').textContent = estLoss >= 0.5 ? `เสี่ยง: -฿${Math.round(estLoss).toLocaleString()}` : 'เสี่ยง: ฿0';
+        document.getElementById('stRrProfitTxt').textContent = estProfit >= 0.5 ? `เป้า: +฿${Math.round(estProfit).toLocaleString()}` : 'เป้า: ฿0';
         const ratio = estLoss > 0 ? (estProfit / estLoss) : 0;
         document.getElementById('stRrRatioTxt').textContent = estLoss > 0 ? `R:R 1 : ${ratio.toFixed(1)}` : 'R:R (ไม่ตั้ง SL)';
 
@@ -604,8 +615,12 @@
             const data = await apiCall('/api/ai-analyze', { method: 'POST', body: { symbol: sym, risk_level: 'MEDIUM' } });
             if (data && data.ok && data.analysis) {
                 const a = data.analysis;
-                const sl = Number(a.suggested_sl_pct || 3.0);
-                const tp = Number(a.suggested_tp_pct || 6.0);
+                const sl = Number(a.stop_loss_pct ?? a.suggested_sl_pct ?? 3.0);
+                const tp = Number(a.take_profit_pct ?? a.suggested_tp_pct ?? 6.0);
+                const isEn = window.I18N && window.I18N.getLang && window.I18N.getLang() === 'en';
+                const reasonText = isEn
+                    ? (a.reason_en || a.reason_th || a.reasoning || a.reasoning_th || '')
+                    : (a.reason_th || a.reasoning_th || a.reason_en || a.reasoning || '');
                 document.getElementById('stSlPct').value = sl.toFixed(1);
                 document.getElementById('stTp1Pct').value = Math.max(1.5, Number((tp * 0.5).toFixed(1)));
                 document.getElementById('stTp2Pct').value = Math.max(3.0, Number(tp.toFixed(1)));
@@ -616,7 +631,7 @@
                         <strong><i class="fas fa-brain text-primary me-1"></i>Groq AI: ${esc(a.action || 'HOLD')} (${esc(a.confidence || 0)}%)</strong>
                         <span class="ios-pill ios-badge-low" style="font-size:0.68rem;">ตั้ง SL ${sl.toFixed(1)}% / TP ${tp.toFixed(1)}% อัตโนมัติแล้ว</span>
                     </div>
-                    <div class="text-secondary">${esc(a.reasoning_th || a.reasoning || '')}</div>
+                    <div class="text-secondary">${esc(reasonText)}</div>
                 `;
                 toast('นำค่าแนะนำ TP/SL จาก Groq AI มาเติมให้แล้ว!', 'success');
             } else {
@@ -660,8 +675,8 @@
                     </div>
                     <div class="d-flex align-items-center gap-2">
                         <div class="text-end tabular-nums">
-                            <div class="fw-bold ${pnlCls}">${pnl >= 0 ? '+' : ''}${fmtThb(pnl)}</div>
-                            ${isActive ? `<div class="${pnlCls}" style="font-size:0.72rem;">${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%</div>` : ''}
+                            <div class="fw-bold ${pnlCls}">${fmtSignedThb(pnl)}</div>
+                            ${isActive ? `<div class="${pnlCls}" style="font-size:0.72rem;">${fmtSignedPct(pnlPct)}</div>` : ''}
                         </div>
                         ${actionBtn}
                     </div>
@@ -700,10 +715,12 @@
             const re = Number(summary.realized_pnl_thb || 0);
             const unEl = document.getElementById('stKpiUnrealized');
             const reEl = document.getElementById('stKpiRealized');
-            unEl.textContent = `${un >= 0 ? '+' : ''}${fmtThb(un)}`;
-            unEl.className = `fw-bold fs-4 tabular-nums ${un >= 0 ? 'text-success' : 'text-danger'}`;
-            reEl.textContent = `${re >= 0 ? '+' : ''}${fmtThb(re)}`;
-            reEl.className = `fw-bold fs-4 tabular-nums ${re >= 0 ? 'text-success' : 'text-danger'}`;
+            const unClean = Math.abs(un) < 0.005 ? 0 : un;
+            const reClean = Math.abs(re) < 0.005 ? 0 : re;
+            unEl.textContent = fmtSignedThb(unClean);
+            unEl.className = `fw-bold fs-4 tabular-nums ${unClean >= 0 ? 'text-success' : 'text-danger'}`;
+            reEl.textContent = fmtSignedThb(reClean);
+            reEl.className = `fw-bold fs-4 tabular-nums ${reClean >= 0 ? 'text-success' : 'text-danger'}`;
             if (currentPaperMode && typeof summary.paper_thb === 'number') {
                 document.getElementById('stKpiBalance').textContent = fmtThb(summary.paper_thb);
             }
@@ -724,7 +741,7 @@
     window.closeSmartTrade = async function (id) {
         const ok = (window.IOSUI && typeof window.IOSUI.confirm === 'function')
             ? await window.IOSUI.confirm('ปิด SmartTrade ทันที', 'ต้องการขายเหรียญที่เหลือในราคาตลาด (Market) ทันทีใช่หรือไม่?', null, { danger: true, confirmText: 'ปิดออเดอร์' })
-            : true;
+            : window.confirm('ต้องการขายเหรียญที่เหลือในราคาตลาด (Market) ทันทีใช่หรือไม่?');
         if (!ok) return;
         const data = await apiCall(`/api/smart-trade/${id}/close`, { method: 'POST', body: {} });
         if (data && data.ok) {
@@ -736,7 +753,7 @@
     window.cancelSmartTrade = async function (id) {
         const ok = (window.IOSUI && typeof window.IOSUI.confirm === 'function')
             ? await window.IOSUI.confirm('ยกเลิกออเดอร์ Limit', 'ต้องการยกเลิกคำสั่งรอซื้อ (Limit) นี้ใช่หรือไม่?', null, { danger: true, confirmText: 'ยกเลิก' })
-            : true;
+            : window.confirm('ต้องการยกเลิกคำสั่งรอซื้อ (Limit) นี้ใช่หรือไม่?');
         if (!ok) return;
         const data = await apiCall(`/api/smart-trade/${id}/cancel`, { method: 'POST', body: {} });
         if (data && data.ok) {

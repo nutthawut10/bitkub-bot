@@ -170,10 +170,10 @@
                         <button type="button" class="ios-btn-primary ios-btn-sm flex-grow-1 py-1 px-2 fw-semibold" style="font-size: 0.72rem;" onclick="applyRecommendedPreset('{{ p.id }}', this)">
                             <i class="fas fa-check me-1"></i><span data-i18n="bot.apply_preset">ใช้แนะนำ</span>
                         </button>
-                        <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-2 fw-semibold text-nowrap" style="font-size: 0.72rem;" onclick="backtestPreset('{{ p.id }}')" title="ทดสอบ Backtest จากข้อมูลจริงย้อนหลัง">
+                        <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-2 fw-semibold text-nowrap" style="font-size: 0.72rem;" onclick="backtestPreset('{{ p.id }}')" title="ทดสอบ Backtest จากข้อมูลจริงย้อนหลัง" aria-label="ทดสอบ Backtest">
                             <i class="fas fa-chart-area text-success"></i>
                         </button>
-                        <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-2 fw-semibold text-nowrap" style="font-size: 0.72rem;" onclick="openGuideForStrategy('{{ p.strategy_type }}')" title="คู่มือ Animation">
+                        <button type="button" class="ios-btn-secondary ios-btn-sm py-1 px-2 fw-semibold text-nowrap" style="font-size: 0.72rem;" onclick="openGuideForStrategy('{{ p.strategy_type }}')" title="คู่มือ Animation" aria-label="คู่มือ Animation">
                             <i class="fas fa-circle-play text-primary"></i>
                         </button>
                     </div>
@@ -735,7 +735,8 @@
                                 {% endif %}
                                 <span>เงินสด <strong class="text-body">฿{{ "{:,.2f}".format(w_bot.balance_thb or 0) if w_bot else '0.00' }}</strong></span>
                                 {% if wc_bot %}
-                                {% set vn_pnl = wc_bot.get('net_profit_thb', 0.0) or 0.0 %}
+                                {% set vn_pnl_raw = wc_bot.get('net_profit_thb', 0.0) or 0.0 %}
+                                {% set vn_pnl = 0.0 if (vn_pnl_raw|abs < 0.005) else vn_pnl_raw %}
                                 {% set vn_fee = wc_bot.get('total_fees_thb', 0.0) or 0.0 %}
                                 <span class="{{ 'text-success' if vn_pnl >= 0 else 'text-danger' }} fw-semibold">
                                     สุทธิ {{ '+' if vn_pnl > 0 else ('-' if vn_pnl < 0 else '') }}฿{{ "{:,.2f}".format(vn_pnl|abs) }}
@@ -1275,7 +1276,8 @@
         let html = `<option value="THB" data-price="1" ${selectedSym === 'THB' ? 'selected' : ''}>THB (เงินสดบาท)</option>`;
         for (const sym of AVAILABLE_SYMBOLS) {
             const price = window.SYMBOL_PRICES[sym] || 0;
-            html += `<option value="${sym}" data-price="${price}" ${sym === selectedSym ? 'selected' : ''}>${sym}</option>`;
+            const symEsc = escBotHtml(sym);
+            html += `<option value="${symEsc}" data-price="${price}" ${sym === selectedSym ? 'selected' : ''}>${symEsc}</option>`;
         }
         return html;
     }
@@ -1298,7 +1300,7 @@
                 <span class="input-group-text ios-input-addon">%</span>
             </div>
             <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-2 flex-shrink-0"
-                    onclick="this.closest('.basket-row').remove(); updateBasketSummary('${ctx}');" title="ลบออก">
+                    onclick="this.closest('.basket-row').remove(); updateBasketSummary('${ctx}');" title="ลบออก" aria-label="ลบออก">
                 <i class="fas fa-times"></i>
             </button>
         `;
@@ -1359,7 +1361,7 @@
             bar.innerHTML = basket.map((item, idx) => `
                 <div class="fund-alloc-seg"
                      style="width: ${(item.target_pct / denom) * 100}%; background: ${BASKET_COLORS[idx % BASKET_COLORS.length]};"
-                     title="${item.symbol.replace('_THB', '')}: ${item.target_pct}%"></div>
+                     title="${escBotHtml(item.symbol.replace('_THB', ''))}: ${Number(item.target_pct || 0)}%"></div>
             `).join('');
         }
         if (hidden) {
@@ -1608,7 +1610,7 @@
     }
 
     function escBotHtml(s) {
-        return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     async function runLiveAiAnalysis() {
@@ -1657,7 +1659,8 @@
                 </div>
                 <div class="small mb-3">${escBotHtml(reason)}</div>
                 <button type="button" class="ios-btn-primary ios-btn-sm px-3 py-1 fw-semibold"
-                        onclick="applyAiToNewBot('${escBotHtml(symbol)}', '${escBotHtml(risk)}', '${escBotHtml(model)}', ${slVal}, ${tpVal})">
+                        data-symbol="${escBotHtml(symbol)}" data-risk="${escBotHtml(risk)}" data-model="${escBotHtml(model)}" data-sl="${slVal}" data-tp="${tpVal}"
+                        onclick="applyAiToNewBot(this.dataset.symbol, this.dataset.risk, this.dataset.model, Number(this.dataset.sl), Number(this.dataset.tp))">
                     <i class="fas fa-robot me-1"></i>นำไปตั้งค่าบอท AI ทันที
                 </button>
             `;
@@ -1727,6 +1730,12 @@
         if (editW) editW.value = btn.dataset.walletId || '';
         const editCap = document.getElementById('edit_max_alloc');
         if (editCap) editCap.value = btn.dataset.maxAllocation || 0;
+        const editSizing = document.getElementById('edit_sizing_mode');
+        if (editSizing) editSizing.value = btn.dataset.sizingMode || 'FIXED';
+        const editDeployPct = document.getElementById('edit_wallet_deploy_pct');
+        if (editDeployPct) editDeployPct.value = btn.dataset.walletDeployPct || 100;
+        const editTopup = document.getElementById('edit_deploy_topup_in_trend');
+        if (editTopup) editTopup.checked = btn.dataset.deployTopupInTrend !== 'false';
 
         ['edit_panel_DCA', 'edit_panel_REBALANCE', 'edit_panel_GRID', 'edit_panel_TECH', 'edit_panel_LLM_AI', 'edit_panel_CUSTOM'].forEach(id => {
             setPanelEnabled(document.getElementById(id), false);
@@ -1952,9 +1961,9 @@
                 <option value=">" ${op === '>' ? 'selected' : ''}>&gt;</option>
                 <option value=">=" ${op === '>=' ? 'selected' : ''}>&ge;</option>
             </select>
-            <input type="number" step="any" class="form-control ios-input js-rule-value" value="${value}">
-            <input type="number" min="2" max="200" class="form-control ios-input js-rule-period" value="${period}" title="Period">
-            <button type="button" class="ios-btn-secondary ios-btn-sm" onclick="this.parentElement.remove()">ลบ</button>
+            <input type="number" step="any" class="form-control ios-input js-rule-value" value="${escBotHtml(value)}">
+            <input type="number" min="2" max="200" class="form-control ios-input js-rule-period" value="${escBotHtml(period)}" title="Period">
+            <button type="button" class="ios-btn-secondary ios-btn-sm" onclick="var p=this.closest('#edit_panel_CUSTOM'); this.parentElement.remove(); syncCustomRulesJson(!!p);">ลบ</button>
         </div>`;
     }
 

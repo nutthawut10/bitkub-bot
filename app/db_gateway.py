@@ -7,13 +7,23 @@ enabling centralized DB auditing, health telemetry, and gateway SQL/CRUD access.
 """
 
 import os
+import re
 import time
 from typing import Any, Optional
+from urllib.parse import quote
 
 import requests
 
 DEFAULT_GATEWAY_URL = 'https://db.nutthawut.dev'
 DEFAULT_GATEWAY_DB = 'bitkub_bot'
+_IDENT_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+
+
+def _validate_ident(value: str, label: str) -> str:
+    clean = str(value or '').strip()
+    if not _IDENT_RE.fullmatch(clean):
+        raise ValueError(f'Invalid {label}')
+    return clean
 
 _HEALTH_CACHE: dict[str, Any] = {'ts': 0.0, 'ok': None, 'detail': ''}
 _HEALTH_TTL_SEC = 60.0
@@ -120,9 +130,10 @@ def gateway_fetch_rows(
     cfg = get_gateway_config()
     if not cfg['api_key']:
         return {'ok': False, 'error': 'DB_GATEWAY_API_KEY not configured'}
-    target_db = db_name or cfg['db']
+    target_db = _validate_ident(db_name or cfg['db'], 'database name')
+    safe_table = _validate_ident(table_name, 'table name')
     resp = requests.get(
-        f"{cfg['url']}/api/v1/external/data/{target_db}/{table_name}",
+        f"{cfg['url']}/api/v1/external/data/{quote(target_db, safe='')}/{quote(safe_table, safe='')}",
         params={'limit': limit, 'offset': offset},
         headers=_headers(cfg['api_key']),
         timeout=timeout,

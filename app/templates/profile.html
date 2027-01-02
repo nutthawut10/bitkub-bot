@@ -416,11 +416,11 @@
 
             <!-- Stats Strip (Followers & Following clickable!) -->
             <div class="fb-stats-strip">
-                <div class="fb-stat-item fb-stat-clickable" role="button" tabindex="0" onclick="openConnectionsModal('followers')">
+                <div class="fb-stat-item fb-stat-clickable" role="button" tabindex="0" onclick="openConnectionsModal('followers')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openConnectionsModal('followers');}">
                     <span class="fb-stat-value" id="profile-followers-count">{{ stats.followers }}</span>
                     <span class="fb-stat-label" data-i18n="profile.followers">ผู้ติดตาม</span>
                 </div>
-                <div class="fb-stat-item fb-stat-clickable" role="button" tabindex="0" onclick="openConnectionsModal('following')">
+                <div class="fb-stat-item fb-stat-clickable" role="button" tabindex="0" onclick="openConnectionsModal('following')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openConnectionsModal('following');}">
                     <span class="fb-stat-value">{{ stats.following }}</span>
                     <span class="fb-stat-label" data-i18n="profile.following">กำลังติดตาม</span>
                 </div>
@@ -1028,7 +1028,7 @@
                     null,
                     { danger: !alreadyBlocked }
                 )
-                : true;
+                : window.confirm(`ต้องการ${alreadyBlocked ? 'เลิกบล็อก' : 'บล็อก'} @${uname} ใช่หรือไม่?`);
             if (!ok) return;
             try {
                 const data = await apiPost(`/api/social/block/${uid}`, {});
@@ -1091,12 +1091,16 @@
                 const avatarRing = document.getElementById('profile-avatar-ring');
                 if (avatarRing) {
                     avatarRing.style.background = p.avatar_color || '#1F5FA8';
-                    avatarRing.textContent = p.avatar_initials || avatarRing.textContent;
+                    if (!avatarRing.querySelector('img')) {
+                        avatarRing.textContent = p.avatar_initials || avatarRing.textContent;
+                    }
                 }
                 const composerAvatar = document.getElementById('composer-avatar-sm');
                 if (composerAvatar) {
                     composerAvatar.style.background = p.avatar_color || '#1F5FA8';
-                    composerAvatar.textContent = p.avatar_initials || composerAvatar.textContent;
+                    if (!composerAvatar.querySelector('img')) {
+                        composerAvatar.textContent = p.avatar_initials || composerAvatar.textContent;
+                    }
                 }
                 const nameEl = document.getElementById('profile-display-name');
                 if (nameEl) nameEl.textContent = p.public_name || p.username;
@@ -1104,7 +1108,9 @@
                 // Sync existing timeline post cards live!
                 document.querySelectorAll('.js-timeline-author-avatar').forEach((el) => {
                     el.style.background = p.avatar_color || '#1F5FA8';
-                    el.textContent = p.avatar_initials || el.textContent;
+                    if (!el.querySelector('img')) {
+                        el.textContent = p.avatar_initials || el.textContent;
+                    }
                 });
                 document.querySelectorAll('.js-timeline-author-name').forEach((el) => {
                     el.textContent = p.public_name || p.username;
@@ -1235,10 +1241,10 @@
             : '';
         const pinHtml = post.is_pinned ? `<div class="small text-primary fw-semibold mb-2"><i class="fas fa-thumbtack me-1"></i>ปักหมุดแล้ว</div>` : '';
         const reportBtn = (!a.is_self)
-            ? `<button type="button" class="btn btn-sm btn-link text-secondary p-1 js-report-post" data-post-id="${post.id}" title="รายงานโพสต์"><i class="fas fa-flag"></i></button>`
+            ? `<button type="button" class="btn btn-sm btn-link text-secondary p-1 js-report-post" data-post-id="${post.id}" title="รายงานโพสต์" aria-label="รายงานโพสต์"><i class="fas fa-flag"></i></button>`
             : '';
         const actionsHtml = (post.can_edit || post.can_delete || reportBtn)
-            ? `<div class="d-flex align-items-center gap-1">${post.can_edit ? `<button type="button" class="btn btn-sm btn-link text-secondary p-1 js-edit-post" data-post-id="${post.id}" title="แก้ไขโพสต์"><i class="fas fa-pen"></i></button>` : ''}${post.can_delete ? `<button type="button" class="btn btn-sm btn-link text-secondary p-1 js-delete-post" data-post-id="${post.id}" title="ลบโพสต์"><i class="far fa-trash-can"></i></button>` : ''}${reportBtn}</div>`
+            ? `<div class="d-flex align-items-center gap-1">${post.can_edit ? `<button type="button" class="btn btn-sm btn-link text-secondary p-1 js-edit-post" data-post-id="${post.id}" title="แก้ไขโพสต์" aria-label="แก้ไขโพสต์"><i class="fas fa-pen"></i></button>` : ''}${post.can_delete ? `<button type="button" class="btn btn-sm btn-link text-secondary p-1 js-delete-post" data-post-id="${post.id}" title="ลบโพสต์" aria-label="ลบโพสต์"><i class="far fa-trash-can"></i></button>` : ''}${reportBtn}</div>`
             : '';
 
         return `
@@ -1277,7 +1283,7 @@
                         </span>
                     </div>
                     <div class="d-flex align-items-center gap-1">
-                        <button type="button" class="reaction-pill js-bookmark-post ${post.bookmarked ? 'active' : ''}" data-post-id="${post.id}" title="บันทึกโพสต์"><i class="${post.bookmarked ? 'fas' : 'far'} fa-bookmark"></i></button>
+                        <button type="button" class="reaction-pill js-bookmark-post ${post.bookmarked ? 'active' : ''}" data-post-id="${post.id}" title="บันทึกโพสต์" aria-label="บันทึกโพสต์"><i class="${post.bookmarked ? 'fas' : 'far'} fa-bookmark"></i></button>
                         <button type="button" class="reaction-pill js-toggle-comments" data-post-id="${post.id}">
                             <i class="far fa-comment"></i>
                             <span class="tabular-nums js-comments-count">${post.comments_count || 0}</span>
@@ -1559,7 +1565,7 @@
             const postId = delPostBtn.dataset.postId;
             const ok = (window.IOSUI && typeof window.IOSUI.confirm === 'function')
                 ? await window.IOSUI.confirm('ลบโพสต์', 'ต้องการลบโพสต์นี้ใช่หรือไม่?', null, { danger: true })
-                : true;
+                : window.confirm(`ต้องการ${alreadyBlocked ? 'เลิกบล็อก' : 'บล็อก'} @${uname} ใช่หรือไม่?`);
             if (!ok) return;
             try {
                 await apiPost(`/api/social/posts/${postId}/delete`, {});
@@ -1713,7 +1719,7 @@
                 if (!res.ok || !data.ok) throw new Error(data.error || 'อัปโหลดภาพปกไม่สำเร็จ');
                 const banner = document.getElementById('profile-cover-banner');
                 if (banner) {
-                    banner.style.backgroundImage = `url('${data.cover_url}')`;
+                    banner.style.backgroundImage = `url('${encodeURI(String(data.cover_url || '')).replace(/'/g, '%27').replace(/\)/g, '%29')}')`;
                     banner.style.backgroundSize = 'cover';
                     banner.style.backgroundPosition = 'center';
                 }

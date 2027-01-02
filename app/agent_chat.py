@@ -135,10 +135,11 @@ def _execute_agent_tool(user: User, name: str, args: dict, tickers: dict) -> dic
             paper = get_paper_wallet(user, tickers=tickers)
             bot_pnl = calculate_bot_pnl_summary(user.id, tickers=tickers)
             totals = bot_pnl.get('totals') or {}
+            total_bots_count = len(bot_pnl.get('per_bot') or {})
             summary = (
                 f"พอร์ตจำลอง ฿{paper.get('total_value_thb', 0):,.0f} "
                 f"(เงินสด ฿{paper.get('thb', 0):,.0f}, PnL {paper.get('pnl_thb', 0):+,.0f} / {paper.get('pnl_pct', 0):+.2f}%) • "
-                f"บอทเปิดอยู่ {totals.get('active_bots', 0)}/{totals.get('total_bots', 0)} ตัว"
+                f"บอทเปิดอยู่ {totals.get('active_bots', 0)}/{total_bots_count} ตัว"
             )
             return {
                 'tool': tool_name,
@@ -175,7 +176,7 @@ def _execute_agent_tool(user: User, name: str, args: dict, tickers: dict) -> dic
             sym_arg = str(a.get('symbol') or '').strip().upper()
             active_arg = a.get('active')
             bot = None
-            if bot_id is not None and str(bot_id).strip() != '':
+            if bot_id is not None and not isinstance(bot_id, bool) and str(bot_id).strip() != '':
                 try:
                     bot = TradeSettings.query.filter_by(id=int(bot_id), user_id=user.id).first()
                 except (TypeError, ValueError):
@@ -187,7 +188,18 @@ def _execute_agent_tool(user: User, name: str, args: dict, tickers: dict) -> dic
             if bot is None:
                 return {'tool': tool_name, 'ok': False, 'summary': 'ไม่พบบอทที่ระบุในบัญชีของคุณ', 'link': {'label': 'ดูบอททั้งหมด', 'url': '/bot'}, 'data': {}}
 
-            desired = (not bool(bot.is_active)) if active_arg is None else bool(active_arg)
+            if active_arg is None:
+                desired = not bool(bot.is_active)
+            elif isinstance(active_arg, bool):
+                desired = active_arg
+            else:
+                act_s = str(active_arg).strip().lower()
+                if act_s in ('true', '1', 'yes', 'on'):
+                    desired = True
+                elif act_s in ('false', '0', 'no', 'off'):
+                    desired = False
+                else:
+                    return {'tool': tool_name, 'ok': False, 'summary': 'ค่าสถานะเปิด/ปิดบอทไม่ถูกต้อง', 'link': {'label': 'ดูบอททั้งหมด', 'url': '/bot'}, 'data': {}}
             bot.is_active = desired
             db.session.commit()
             state_th = 'เปิดใช้งาน' if desired else 'หยุดทำงาน'
@@ -207,13 +219,16 @@ def _execute_agent_tool(user: User, name: str, args: dict, tickers: dict) -> dic
                 stype = 'DCA'
             amount_thb = _safe_float(a.get('amount_thb'), 1000.0, min_val=MIN_ORDER_THB, max_val=1000000.0)
 
+            if TradeSettings.query.filter_by(user_id=user.id, paper_mode=True).count() >= 30:
+                return {'tool': tool_name, 'ok': False, 'summary': 'คุณมีบอทจำลองครบจำนวนสูงสุด 30 ตัวแล้ว', 'link': {'label': 'จัดการบอท', 'url': '/bot'}, 'data': {}}
             grid_lower = 0.0
             grid_upper = 0.0
             if stype == 'GRID':
                 px = _resolve_price(tickers, norm_sym)
-                if px > 0:
-                    grid_lower = round(px * 0.90, 4)
-                    grid_upper = round(px * 1.10, 4)
+                if px <= 0:
+                    return {'tool': tool_name, 'ok': False, 'summary': f'ไม่สามารถดึงราคาตลาดของ {norm_sym} เพื่อตั้งกรอบ Grid ได้', 'link': {'label': 'สร้างบอทเอง', 'url': '/bot'}, 'data': {}}
+                grid_lower = round(px * 0.90, 4)
+                grid_upper = round(px * 1.10, 4)
 
             bot = TradeSettings(
                 user_id=user.id,
@@ -242,11 +257,15 @@ def _execute_agent_tool(user: User, name: str, args: dict, tickers: dict) -> dic
             raw_sym = str(a.get('symbol') or 'BTC_THB').strip().upper()
             norm_sym = to_order_symbol(raw_sym if '_' in raw_sym else f'{raw_sym}_THB')
             target_px = _safe_float(a.get('target_price'), 0.0, min_val=0.0)
-            if target_px <= 0:
+            if target_px <= 0 or not math.isfinite(target_px) or target_px > 1e12:
                 return {'tool': tool_name, 'ok': False, 'summary': 'กรุณาระบุราคาเป้าหมายที่มากกว่า 0 บาท', 'link': None, 'data': {}}
+            if PriceAlert.query.filter_by(user_id=user.id, is_triggered=False).count() >= 50:
+                return {'tool': tool_name, 'ok': False, 'summary': 'คุณตั้งเตือนราคาที่ยังไม่ทำงานครบสูงสุด 50 รายการแล้ว', 'link': None, 'data': {}}
 
             live_px = _resolve_price(tickers, norm_sym)
-            direction = 'ABOVE' if (live_px <= 0 or target_px >= live_px) else 'BELOW'
+            if live_px <= 0:
+                return {'tool': tool_name, 'ok': False, 'summary': f'ยังไม่สามารถดึงราคาปัจจุบันของ {norm_sym} เพื่อกำหนดทิศทางการเตือนได้ กรุณาลองใหม่', 'link': None, 'data': {}}
+            direction = 'ABOVE' if target_px >= live_px else 'BELOW'
             alert = PriceAlert(
                 user_id=user.id,
                 symbol=norm_sym,
@@ -279,7 +298,7 @@ def _execute_agent_tool(user: User, name: str, args: dict, tickers: dict) -> dic
             if live_px <= 0:
                 return {'tool': tool_name, 'ok': False, 'summary': f'ไม่สามารถดึงราคาสดของ {norm_sym} ได้', 'link': {'label': 'เปิด SmartTrade', 'url': '/smart-trade'}, 'data': {}}
 
-            res = execute_paper_trade(user, norm_sym, 'BUY', amount_thb, live_px, strategy_label='[PAPER] AI SmartTrade')
+            res = execute_paper_trade(user, norm_sym, 'BUY', amount_thb, live_px, strategy_label='[PAPER] AI SmartTrade', commit=False)
             if not res.get('ok'):
                 return {'tool': tool_name, 'ok': False, 'summary': res.get('message') or 'ยอดเงินจำลองไม่เพียงพอ', 'link': {'label': 'เปิด SmartTrade', 'url': '/smart-trade'}, 'data': {}}
 
@@ -289,7 +308,7 @@ def _execute_agent_tool(user: User, name: str, args: dict, tickers: dict) -> dic
                 raw_tps = [3.0, 6.0, 10.0]
             vols = [100.0] if len(raw_tps) == 1 else ([50.0, 50.0] if len(raw_tps) == 2 else [40.0, 30.0, 30.0])
             targets = [
-                {'step': i + 1, 'pct': round(p, 2), 'volume_pct': vols[i], 'price': round(live_px * (1.0 + p / 100.0), 4), 'hit': False, 'hit_at': None}
+                {'step': i + 1, 'pct': round(p, 2), 'volume_pct': vols[i], 'price': round(live_px * (1.0 + p / 100.0), 8), 'hit': False, 'hit_at': None}
                 for i, p in enumerate(sorted(raw_tps))
             ]
 
@@ -446,9 +465,9 @@ def _call_groq_agent(system_prompt: str, history_msgs: list, user_message: str) 
             if resp.status_code == 200:
                 raw_content = (((resp.json().get('choices') or [{}])[0].get('message') or {}).get('content')) or ''
                 parsed = _extract_json_object(raw_content)
-                if isinstance(parsed, dict) and parsed.get('reply_th'):
+                if isinstance(parsed, dict) and (parsed.get('reply_th') or parsed.get('tool_calls')):
                     return parsed
-                if raw_content.strip():
+                if not isinstance(parsed, dict) and raw_content.strip():
                     return {'reply_th': raw_content.strip()[:1200], 'tool_calls': [], 'suggested_links': []}
         except Exception as exc:
             logger.debug('Agentic Groq call fallback (%s): %s', model_name, exc)
@@ -566,7 +585,11 @@ def run_agentic_chat(user: User, message: str, channel: str = 'web') -> dict:
         actions_json=json.dumps(executed_actions, ensure_ascii=False),
         created_at=now_utc + timedelta(milliseconds=10),
     ))
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception('run_agentic_chat commit failed for user_id=%s', user.id)
 
     return {
         'ok': True,
@@ -617,7 +640,9 @@ def api_chat_send():
         return jsonify({'ok': False, 'error': 'ส่งข้อความถี่เกินไป กรุณารอสักครู่'}), 429
 
     data = request.get_json(silent=True) if request.is_json else request.form.to_dict()
-    msg = str((data or {}).get('message') or '').strip()
+    if not isinstance(data, dict):
+        data = {}
+    msg = str(data.get('message') or '').strip()
     if not msg:
         return jsonify({'ok': False, 'error': 'กรุณาพิมพ์ข้อความ'}), 400
     if len(msg) > 1500:
@@ -631,5 +656,10 @@ def api_chat_send():
 @login_required
 def api_chat_clear():
     deleted = ChatMessage.query.filter_by(user_id=current_user.id).delete()
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception('api_chat_clear commit failed for user_id=%s', current_user.id)
+        return jsonify({'ok': False, 'error': 'ไม่สามารถล้างประวัติแชตได้'}), 500
     return jsonify({'ok': True, 'deleted': int(deleted or 0)}), 200

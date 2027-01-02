@@ -28,6 +28,13 @@
     let navigatingFromItem = false;
     let justSentTest = false;
     let openedWithUnread = false;
+    let pollingInFlight = false;
+
+    function safeUrl(url, fallback) {
+        const u = String(url || '').trim();
+        if ((u.startsWith('/') && !u.startsWith('//')) || u.startsWith('https://')) return u;
+        return fallback || '/dashboard';
+    }
 
     function isMuted() {
         try { return localStorage.getItem(MUTE_KEY) === '1'; } catch (e) { return false; }
@@ -179,7 +186,7 @@
                     const nid = extra && extra.notifId;
                     const url = extra && extra.url;
                     if (nid) markOneRead(nid);
-                    if (url) window.location.href = url;
+                    if (url) window.location.href = safeUrl(url, '/dashboard');
                 });
             }
             nativeChannelReady = true;
@@ -188,7 +195,7 @@
 
     function osPermissionState() {
         if (isNativeAndroid()) {
-            return localStorage.getItem(SOUND_KEY) === '1' ? 'granted' : 'default';
+            try { return localStorage.getItem(SOUND_KEY) === '1' ? 'granted' : 'default'; } catch (e) { return 'default'; }
         }
         if (typeof Notification === 'undefined') return 'unsupported';
         return Notification.permission;
@@ -220,7 +227,7 @@
                 const res = await plugin.requestPermissions();
                 const granted = res && (res.display === 'granted' || res.granted === true);
                 if (granted) {
-                    localStorage.setItem(SOUND_KEY, '1');
+                    try { localStorage.setItem(SOUND_KEY, '1'); } catch (e) {}
                     await ensureNativeChannel();
                     syncEnableButtons();
                     showTopBarNotification({
@@ -246,7 +253,7 @@
             const perm = await Notification.requestPermission();
             syncEnableButtons();
             if (perm === 'granted') {
-                localStorage.setItem(SOUND_KEY, '1');
+                try { localStorage.setItem(SOUND_KEY, '1'); } catch (e) {}
                 await ensureServiceWorker();
                 await showTopBarNotification({
                     id: Date.now(),
@@ -264,7 +271,7 @@
         const meta = notifIconMeta(n.notif_type);
         const title = `Stupid Bot · ${meta.title}`;
         const body = n.message || 'มีอัปเดตใหม่ใน Stupid Bot';
-        const url = n.url || '/dashboard';
+        const url = safeUrl(n.url, '/dashboard');
 
         // 1. Always try native Capacitor Android status-bar notification first
         const plugin = getLocalNotifPlugin();
@@ -366,7 +373,7 @@
         }
         e.preventDefault();
         Promise.race([markOneRead(idNum, rowEl), sleep(350)]).finally(() => {
-            window.location.href = targetUrl || '/dashboard';
+            window.location.href = safeUrl(targetUrl, '/dashboard');
         });
     }
 
@@ -379,7 +386,7 @@
             document.body.appendChild(wrap);
         }
         const card = document.createElement('a');
-        card.href = url || '/dashboard';
+        card.href = safeUrl(url, '/dashboard');
         card.className = 'sb-live-notif-toast';
         if (notifId) {
             card.addEventListener('click', (e) => {
@@ -426,14 +433,21 @@
         const emptyTxt = window.I18N ? window.I18N.t('notif.empty', 'ยังไม่มีการแจ้งเตือน') : 'ยังไม่มีการแจ้งเตือน';
         listEls.forEach((listEl) => {
             if (!items || !items.length) {
-                listEl.innerHTML = `<div class="p-4 text-center text-secondary small"><i class="fas fa-bell-slash d-block mb-2 opacity-50"></i>${emptyTxt}</div>`;
+                listEl.innerHTML = '';
+                const empty = document.createElement('div');
+                empty.className = 'p-4 text-center text-secondary small';
+                const icon = document.createElement('i');
+                icon.className = 'fas fa-bell-slash d-block mb-2 opacity-50';
+                empty.appendChild(icon);
+                empty.appendChild(document.createTextNode(emptyTxt));
+                listEl.appendChild(empty);
                 return;
             }
             listEl.innerHTML = '';
             items.forEach((n) => {
                 const meta = notifIconMeta(n.notif_type);
                 const a = document.createElement('a');
-                a.href = n.url || '/community';
+                a.href = safeUrl(n.url, '/community');
                 a.className = 'notif-item-row' + (n.is_read ? '' : ' is-unread');
                 if (n.id) {
                     a.setAttribute('data-notif-id', String(n.id));
@@ -492,12 +506,13 @@
 
     async function markAllRead() {
         try {
-            await fetch('/api/social/notifications/read', {
+            const resp = await fetch('/api/social/notifications/read', {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
                 body: '{}'
             });
+            if (!resp.ok) return;
             updateBadges(0);
             document.querySelectorAll('.notif-item-row.is-unread').forEach((el) => {
                 el.classList.remove('is-unread');
@@ -528,20 +543,27 @@
                 updateBadges(data.unread_count || 1);
                 await showTopBarNotification(data.notification);
                 loadDropdown(false);
+            } else if (window.IOSUI && window.IOSUI.toast) {
+                window.IOSUI.toast((data && data.error) || 'ไม่สามารถส่งแจ้งเตือนทดสอบได้', 'warning');
             }
-        } catch (e) {}
-        finally {
+        } catch (e) {
+            if (window.IOSUI && window.IOSUI.toast) {
+                window.IOSUI.toast('การเชื่อมต่อขัดข้อง กรุณาลองใหม่', 'danger');
+            }
+        } finally {
             if (btn) btn.disabled = false;
         }
     }
 
     async function pollUnread() {
+        if (pollingInFlight) return;
         // Keep polling even in background tabs (throttled to 45s) so Desktop Browser Notifications fire!
         if (document.hidden) {
             const now = Date.now();
             if (now - lastBgPollTs < BG_POLL_INTERVAL_MS) return;
             lastBgPollTs = now;
         }
+        pollingInFlight = true;
         try {
             const qs = initialLoaded && lastKnownId > 0 ? `?since_id=${lastKnownId}` : '';
             const resp = await fetch('/api/notifications/unread' + qs, {
@@ -568,7 +590,10 @@
                     await showTopBarNotification(data.latest);
                 }
             }
-        } catch (e) {}
+        } catch (e) {
+        } finally {
+            pollingInFlight = false;
+        }
     }
 
     document.addEventListener('DOMContentLoaded', () => {

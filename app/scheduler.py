@@ -44,25 +44,43 @@ def prune_old_logs_cycle(app):
 
 
 def _try_mysql_distributed_lock(app, lock_name='bitkub_bot_scheduler'):
-    """Acquire non-blocking MySQL GET_LOCK when running on MySQL. Returns True if acquired or non-MySQL."""
+    """Acquire non-blocking MySQL GET_LOCK on a dedicated connection.
+
+    Returns (acquired: bool, lock_conn). Keeps lock_conn open until release so
+    session commits/rollbacks/removes inside the cycle never run RELEASE_LOCK on
+    a different pooled connection.
+    """
     db_uri = str(app.config.get('SQLALCHEMY_DATABASE_URI') or '').lower()
     if not db_uri.startswith('mysql'):
-        return True, False
+        return True, None
+    lock_conn = None
     try:
-        res = db.session.execute(text('SELECT GET_LOCK(:name, 0)'), {'name': lock_name}).scalar()
-        return (int(res or 0) == 1), True
+        lock_conn = db.engine.connect()
+        res = lock_conn.execute(text('SELECT GET_LOCK(:name, 0)'), {'name': lock_name}).scalar()
+        if int(res or 0) == 1:
+            return True, lock_conn
+        lock_conn.close()
+        return False, None
     except Exception as exc:
         logger.warning('MySQL GET_LOCK failed; skipping cycle to avoid duplicate trading: %s', exc)
-        return False, True
+        if lock_conn is not None:
+            try:
+                lock_conn.close()
+            except Exception:
+                pass
+        return False, None
 
 
-def _release_mysql_distributed_lock(lock_name='bitkub_bot_scheduler'):
+def _release_mysql_distributed_lock(lock_conn, lock_name='bitkub_bot_scheduler'):
+    if lock_conn is None:
+        return
     try:
-        db.session.execute(text('SELECT RELEASE_LOCK(:name)'), {'name': lock_name})
-        db.session.commit()
+        lock_conn.execute(text('SELECT RELEASE_LOCK(:name)'), {'name': lock_name})
     except Exception:
+        pass
+    finally:
         try:
-            db.session.rollback()
+            lock_conn.close()
         except Exception:
             pass
 
@@ -141,14 +159,13 @@ def run_strategy_cycle(app):
         logger.warning("Previous scheduler cycle still running; skipping overlapping run.")
         return False
 
-    mysql_locked = False
+    lock_conn = None
     try:
         with app.app_context():
-            acquired, is_mysql = _try_mysql_distributed_lock(app)
+            acquired, lock_conn = _try_mysql_distributed_lock(app)
             if not acquired:
                 logger.info("Another worker holds MySQL GET_LOCK('bitkub_bot_scheduler'); skipping cycle.")
                 return False
-            mysql_locked = is_mysql
 
             # 0. Run due Auto-Save Wallet DCA rules FIRST so topped-up cash is ready for bots this cycle
             try:
@@ -189,7 +206,11 @@ def run_strategy_cycle(app):
             )
 
             if use_parallel:
-                max_workers = max(1, min(int(os.environ.get('SCHEDULER_WORKERS', '8')), len(user_groups)))
+                try:
+                    raw_workers = int(os.environ.get('SCHEDULER_WORKERS', '8'))
+                except (TypeError, ValueError):
+                    raw_workers = 8
+                max_workers = max(1, min(raw_workers, len(user_groups)))
                 with ThreadPoolExecutor(max_workers=max_workers) as pool:
                     futures = [
                         pool.submit(_run_user_strategy_group, app, uid, sids)
@@ -204,9 +225,9 @@ def run_strategy_cycle(app):
                 for uid, sids in user_groups.items():
                     _run_user_strategy_group(app, uid, sids)
 
-            if mysql_locked:
-                _release_mysql_distributed_lock()
-                mysql_locked = False
+            if lock_conn is not None:
+                _release_mysql_distributed_lock(lock_conn)
+                lock_conn = None
 
             try:
                 db.session.remove()
@@ -216,12 +237,8 @@ def run_strategy_cycle(app):
         _last_cycle_monotonic = time.monotonic()
         return True
     finally:
-        if mysql_locked:
-            try:
-                with app.app_context():
-                    _release_mysql_distributed_lock()
-            except Exception:
-                pass
+        if lock_conn is not None:
+            _release_mysql_distributed_lock(lock_conn)
         _job_lock.release()
 
 

@@ -16,7 +16,7 @@
                 </div>
                 <div class="d-flex align-items-baseline gap-2 flex-wrap">
                     <div class="fw-bold tabular-nums" id="simTotalEquity" style="font-size: clamp(1.8rem, 4.5vw, 2.6rem); line-height:1.15;">฿100,000.00</div>
-                    <span class="ios-pill fw-bold tabular-nums" id="simPnlPill" style="font-size:0.8rem;">+฿0.00 (0.00%)</span>
+                    <span class="ios-pill fw-bold tabular-nums" id="simPnlPill" style="font-size:0.8rem;">฿0.00 (0.00%)</span>
                 </div>
                 <div class="d-flex flex-wrap gap-2 mt-2">
                     <span class="ios-pill bg-body-secondary text-secondary small tabular-nums" id="simCashBadge">เงินสด: ฿0</span>
@@ -281,15 +281,20 @@ function fmtTHB(n) {
 }
 function fmtSignedTHB(n) {
     const v = Number(n || 0);
+    if (Math.abs(v) < 0.005) return '฿0.00';
     if (v > 0) return '+฿' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    if (v < 0) return '-฿' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return '฿0.00';
+    return '-฿' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function fmtSignedPct(n) {
+    const v = Number(n || 0);
+    if (Math.abs(v) < 0.005) return '0.00%';
+    return (v > 0 ? '+' : '') + v.toFixed(2) + '%';
 }
 function toast(msg, type) {
     if (window.IOSUI && window.IOSUI.toast) window.IOSUI.toast(msg, type || 'info');
 }
 function esc(s) {
-    return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 async function simPost(url, payload) {
@@ -341,8 +346,9 @@ function applySimState(data) {
     document.getElementById('simTotalEquity').textContent = fmtTHB(s.total_equity);
 
     const pnlPill = document.getElementById('simPnlPill');
-    pnlPill.textContent = `${fmtSignedTHB(s.pnl_thb)} (${s.pnl_pct >= 0 ? '+' : ''}${Number(s.pnl_pct || 0).toFixed(2)}%)`;
-    pnlPill.className = 'ios-pill fw-bold tabular-nums ' + (s.pnl_thb >= 0 ? 'ios-badge-low' : 'ios-badge-high');
+    const pnlClean = Math.abs(Number(s.pnl_thb || 0)) < 0.005 ? 0 : Number(s.pnl_thb || 0);
+    pnlPill.textContent = `${fmtSignedTHB(pnlClean)} (${fmtSignedPct(s.pnl_pct)})`;
+    pnlPill.className = 'ios-pill fw-bold tabular-nums ' + (pnlClean >= 0 ? 'ios-badge-low' : 'ios-badge-high');
 
     document.getElementById('simCashBadge').textContent = 'เงินสดรวม: ' + fmtTHB(s.cash_thb);
     document.getElementById('simCoinsBadge').textContent = 'มูลค่าเหรียญ: ' + fmtTHB(s.coins_value_thb);
@@ -386,7 +392,7 @@ function renderVaults(vaults, totalCash) {
                     <div class="d-flex justify-content-between align-items-center gap-1 mb-1 min-w-0">
                         <span class="fw-bold small text-truncate d-inline-flex align-items-center gap-1 min-w-0"><i style="width:8px;height:8px;border-radius:50%;background:${esc(v.color)};flex-shrink:0;display:inline-block;"></i><span class="text-truncate">${esc(v.name)}</span></span>
                         <button type="button" class="btn btn-sm p-1 border-0 flex-shrink-0 ${v.locked ? 'text-danger' : 'text-secondary'}"
-                                title="${v.locked ? 'ปลดล็อก' : 'ล็อกพอร์ต'}" onclick="toggleVaultLock('${esc(v.id)}')">
+                                title="${v.locked ? 'ปลดล็อก' : 'ล็อกพอร์ต'}" aria-label="${v.locked ? 'ปลดล็อก' : 'ล็อกพอร์ต'}" data-vault-id="${esc(v.id)}" onclick="toggleVaultLock(this.dataset.vaultId)">
                             <i class="fas fa-${v.locked ? 'lock' : 'lock-open'}" style="font-size:0.78rem;"></i>
                         </button>
                     </div>
@@ -413,17 +419,18 @@ function renderHoldings(items) {
         return;
     }
     tbody.innerHTML = items.map(h => {
-        const cls = h.pnl_thb >= 0 ? 'text-success' : 'text-danger';
+        const hPnl = Math.abs(Number(h.pnl_thb || 0)) < 0.005 ? 0 : Number(h.pnl_thb || 0);
+        const cls = hPnl >= 0 ? 'text-success' : 'text-danger';
         return `
         <tr class="small">
-            <td class="fw-bold text-nowrap"><a href="javascript:void(0)" class="text-decoration-none" onclick="pickSimCoin('${esc(h.symbol)}')">${esc(h.base)}/THB</a></td>
+            <td class="fw-bold text-nowrap"><a href="javascript:void(0)" class="text-decoration-none" data-symbol="${esc(h.symbol)}" onclick="pickSimCoin(this.dataset.symbol)">${esc(h.base)}/THB</a></td>
             <td class="text-end tabular-nums text-nowrap d-none d-sm-table-cell">${Number(h.available).toFixed(6)}${h.reserved > 0 ? `<div class="text-secondary" style="font-size:0.65rem;">จอง ${Number(h.reserved).toFixed(4)}</div>` : ''}</td>
             <td class="text-end tabular-nums text-secondary text-nowrap d-none d-md-table-cell">฿${Number(h.avg_cost).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
             <td class="text-end tabular-nums fw-semibold text-nowrap d-none d-md-table-cell">฿${Number(h.price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
             <td class="text-end tabular-nums fw-bold text-nowrap">${fmtTHB(h.value_thb)}</td>
-            <td class="text-end tabular-nums fw-bold text-nowrap ${cls}">${fmtSignedTHB(h.pnl_thb)} <span style="font-size:0.7rem;">(${h.pnl_pct >= 0 ? '+' : ''}${h.pnl_pct}%)</span></td>
+            <td class="text-end tabular-nums fw-bold text-nowrap ${cls}">${fmtSignedTHB(hPnl)} <span style="font-size:0.7rem;">(${fmtSignedPct(h.pnl_pct)})</span></td>
             <td class="text-end col-actions">
-                <button type="button" class="ios-btn-secondary ios-btn-sm py-0 px-2 text-danger fw-semibold text-nowrap" style="font-size:0.7rem;" onclick="quickSellAll('${esc(h.symbol)}', ${h.available})">ขายทั้งหมด</button>
+                <button type="button" class="ios-btn-secondary ios-btn-sm py-0 px-2 text-danger fw-semibold text-nowrap" style="font-size:0.7rem;" data-symbol="${esc(h.symbol)}" data-qty="${Number(h.available || 0)}" onclick="quickSellAll(this.dataset.symbol, Number(this.dataset.qty))">ขายทั้งหมด</button>
             </td>
         </tr>`;
     }).join('');
@@ -442,7 +449,7 @@ function renderOpenOrders(orders) {
             <td class="text-nowrap"><span class="ios-pill ${o.side === 'BUY' ? 'ios-badge-low' : 'ios-badge-high'} text-nowrap" style="font-size:0.64rem;">${esc(o.side)}</span></td>
             <td class="text-end tabular-nums fw-semibold text-nowrap">฿${Number(o.limit_price).toLocaleString('en-US',{maximumFractionDigits:2})}</td>
             <td class="text-end tabular-nums text-nowrap d-none d-md-table-cell">${fmtTHB(o.reserved_thb)}</td>
-            <td class="text-end col-actions"><button type="button" class="btn btn-outline-danger btn-sm rounded-pill py-0 px-2 text-nowrap" style="font-size:0.7rem;" onclick="cancelSimOrder('${esc(o.id)}')">ยกเลิก</button></td>
+            <td class="text-end col-actions"><button type="button" class="btn btn-outline-danger btn-sm rounded-pill py-0 px-2 text-nowrap" style="font-size:0.7rem;" data-order-id="${esc(o.id)}" onclick="cancelSimOrder(this.dataset.orderId)">ยกเลิก</button></td>
         </tr>
     `).join('');
 }
@@ -623,7 +630,7 @@ function loadSimChart(sym) {
         .then(r => r.json())
         .then(data => {
             if (!data || !data.ok) return;
-            document.getElementById('simChartSym').textContent = data.symbol.replace('_THB', '/THB');
+            document.getElementById('simChartSym').textContent = (data.symbol || symbol).replace('_THB', '/THB');
             document.getElementById('simChartPrice').textContent = '฿' + Number(data.last_price || 0).toLocaleString('en-US',{maximumFractionDigits:2});
             const pctEl = document.getElementById('simChartPct');
             const pct = Number(data.pct_change || 0);
@@ -848,7 +855,7 @@ function openSimModal(mode) {
             <div class="mb-2"><label class="form-label small text-secondary">ไปพอร์ต</label><select id="mTrTo" class="form-select ios-select">${vOpts}</select></div>
             <div class="mb-3"><label class="form-label small text-secondary">จำนวนเงิน (THB)</label><input type="number" id="mTrAmt" class="form-control ios-input tabular-nums" value="10000" min="1"></div>
             <button type="button" class="ios-btn-primary w-100 py-2 fw-bold" onclick="confirmSimTransfer()">ยืนยันโอนเงิน</button>`;
-        if (vaults.length > 1) setTimeout(() => { document.getElementById('mTrTo').value = vaults[1].id; }, 10);
+        if (vaults.length > 1) setTimeout(() => { const trTo = document.getElementById('mTrTo'); if (trTo) trTo.value = vaults[1].id; }, 10);
     } else if (mode === 'createVault') {
         title.textContent = 'สร้างพอร์ตจำลองใหม่';
         body.innerHTML = `

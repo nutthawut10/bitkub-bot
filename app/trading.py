@@ -22,8 +22,15 @@ _GUARD_LOG_INTERVAL_SEC = 1800.0  # 30 minutes
 
 def _log_guard_block(strategy, block_reason):
     sid = getattr(strategy, 'id', None)
-    key = (sid, str(block_reason or ''))
+    reason_key = str(block_reason or '').split('(')[0].strip()[:80]
+    key = (sid, reason_key)
     now_m = time.monotonic()
+    if len(_GUARD_LOG_LAST) >= 256:
+        stale = [k for k, ts in _GUARD_LOG_LAST.items() if (now_m - ts) >= _GUARD_LOG_INTERVAL_SEC]
+        for k in stale:
+            _GUARD_LOG_LAST.pop(k, None)
+        if len(_GUARD_LOG_LAST) >= 512:
+            _GUARD_LOG_LAST.clear()
     last_ts = _GUARD_LOG_LAST.get(key, 0.0)
     if (now_m - last_ts) >= _GUARD_LOG_INTERVAL_SEC:
         _GUARD_LOG_LAST[key] = now_m
@@ -740,6 +747,7 @@ def execute_paper_trade(
     strategy_id=None,
     strategy_label='Manual-Sim',
     ai_reason='',
+    commit=True,
 ):
     """
     Execute a simulated trade against the user's virtual Paper Wallet (User.paper_thb & paper_holdings_json).
@@ -821,7 +829,8 @@ def execute_paper_trade(
     try:
         trade = TradeHistory(**trade_kwargs)
         db.session.add(trade)
-        db.session.commit()
+        if commit:
+            db.session.commit()
         return {
             'ok': True,
             'message': f'[PAPER] {side_u} {order_sym} filled @ {price_f:,.2f}',
@@ -1015,13 +1024,15 @@ def check_daily_circuit_breaker(user_id):
                     buy_qty[sym] = max(0.0, cur_q - sold_from_today)
                     buy_cost[sym] = max(0.0, cur_c - avg_px * sold_from_today)
                 else:
-                    # Fallback to last prior LIVE BUY for this symbol
+                    # Fallback to last prior LIVE BUY for this symbol (handle BTC_THB/THB_BTC & NULL is_paper)
+                    from sqlalchemy import or_
+                    sym_variants = list({t.symbol, to_order_symbol(t.symbol), to_ticker_symbol(t.symbol)})
                     prev_buy = (
                         TradeHistory.query.filter(
                             TradeHistory.user_id == user_id,
-                            TradeHistory.symbol == t.symbol,
+                            TradeHistory.symbol.in_(sym_variants),
                             TradeHistory.side == 'BUY',
-                            TradeHistory.is_paper == False,
+                            or_(TradeHistory.is_paper.is_(False), TradeHistory.is_paper.is_(None)),
                             TradeHistory.timestamp < day_start,
                         )
                         .order_by(TradeHistory.timestamp.desc())
@@ -1244,9 +1255,11 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
                 ai_reason=ai_reason,
             )
             logged_via_wallet = bool(res.get('ok'))
-            if not logged_via_wallet and side_u == 'BUY':
-                _log_guard_block(strategy, res.get('message', 'Insufficient virtual THB'))
-                return False
+            if not logged_via_wallet:
+                strat_held = _safe_float(_get_attr(strategy, 'current_asset_qty', 0.0))
+                if side_u == 'BUY' or (strat_held + 1e-10 < amt):
+                    _log_guard_block(strategy, res.get('message', 'Paper wallet trade rejected'))
+                    return False
             if logged_via_wallet:
                 asset_qty = _safe_float(res.get('amount'), asset_qty)
                 cost_thb = _safe_float(res.get('cost'), cost_thb)
@@ -1267,11 +1280,13 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             if cash > 0:
                 _set_attr_if_exists(strategy, 'current_cash_qty', max(0.0, cash - cost_thb))
         else:
+            remaining_qty = 0.0
             if not symbol_override:
                 held = _safe_float(_get_attr(strategy, 'current_asset_qty', 0.0))
-                _set_attr_if_exists(strategy, 'current_asset_qty', max(0.0, held - asset_qty))
+                remaining_qty = max(0.0, held - asset_qty)
+                _set_attr_if_exists(strategy, 'current_asset_qty', remaining_qty)
             _set_attr_if_exists(strategy, 'current_cash_qty', _safe_float(_get_attr(strategy, 'current_cash_qty', 0.0)) + cost_thb)
-            if reset_entry_on_sell and not symbol_override:
+            if reset_entry_on_sell and not symbol_override and remaining_qty <= 1e-10:
                 _set_attr_if_exists(strategy, 'last_entry_price', 0.0)
                 _set_attr_if_exists(strategy, 'highest_price_since_entry', 0.0)
                 _set_attr_if_exists(strategy, 'safety_orders_filled', 0)
@@ -1371,16 +1386,18 @@ def execute_order(client, strategy, side, amount, current_price, label=None, res
             net_live = cost_thb
         try:
             if is_dedicated_vault:
-                from app.wallets import record_vault_buy_fill, record_vault_sell_fill
+                from app.wallets import record_vault_buy_fill, record_vault_sell_fill, wallet_holding_qty
                 if side_u == 'BUY':
                     record_vault_buy_fill(assigned_wallet, order_sym, gross_live, price, asset_qty, eff_fee)
                 else:
                     realized_pnl_live = record_vault_sell_fill(assigned_wallet, order_sym, asset_qty, price, gross_live, eff_fee)
+                _set_attr_if_exists(strategy, 'current_asset_qty', wallet_holding_qty(assigned_wallet, order_sym))
+                _set_attr_if_exists(strategy, 'current_cash_qty', _safe_float(assigned_wallet.balance_thb, 0.0))
             else:
                 from app.wallets import record_bot_wallet_flow
                 record_bot_wallet_flow(strategy, side_u, cost_thb)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.error("Wallet flow recording error (%s %s): %s", side_u, order_sym, exc)
         log_trade(
             strategy,
             side_u,
@@ -1659,8 +1676,17 @@ def check_time_trigger(strategy, now=None):
     dca_time = getattr(strategy, 'dca_time', None)
     if not dca_time:
         return True
+    raw = str(dca_time).strip()
+    if ':' in raw:
+        parts = raw.split(':', 1)
+        try:
+            hh = max(0, min(23, int(parts[0])))
+            mm = max(0, min(59, int(parts[1])))
+            raw = f'{hh:02d}:{mm:02d}'
+        except (TypeError, ValueError):
+            pass
     ref_bkk = now if now is not None else (datetime.utcnow() + BKK_OFFSET)
-    return ref_bkk.strftime('%H:%M') >= str(dca_time).strip()
+    return ref_bkk.strftime('%H:%M') >= raw
 
 
 def _is_dca_due(strategy, now_utc=None):
@@ -1721,11 +1747,11 @@ def execute_dca(strategy_id):
     so_filled = _safe_int(_get_attr(strategy, 'safety_orders_filled', 0), 0)
     entry_px = _safe_float(_get_attr(strategy, 'last_entry_price', 0.0), 0.0)
     if so_count > 0 and entry_px > 0 and so_filled < so_count and thb_avail >= MIN_ORDER_THB:
-        step_pct = max(0.5, _safe_float(_get_attr(strategy, 'safety_order_step_pct', 2.0), 2.0))
-        vol_scale = max(1.0, _safe_float(_get_attr(strategy, 'safety_order_volume_scale', 1.5), 1.5))
+        step_pct = max(0.5, min(50.0, _safe_float(_get_attr(strategy, 'safety_order_step_pct', 2.0), 2.0)))
+        vol_scale = max(1.0, min(5.0, _safe_float(_get_attr(strategy, 'safety_order_volume_scale', 1.5), 1.5)))
         trigger_px = entry_px * (1.0 - (step_pct * (so_filled + 1)) / 100.0)
         if current_price <= trigger_px:
-            so_amount = min(base_amount * (vol_scale ** so_filled), thb_avail)
+            so_amount = min(base_amount * (vol_scale ** min(so_filled, 20)), thb_avail)
             if so_amount >= MIN_ORDER_THB:
                 ok = execute_order(
                     client,
@@ -1951,8 +1977,10 @@ def _execute_basket_rebalance(strategy, basket, client, tickers, real_balances, 
         )
         if ok:
             executed += 1
-            available_thb += leg['value_thb']
-            if not paper_mode:
+            if paper_mode:
+                available_thb += leg['value_thb'] * (1.0 - PAPER_FEE_RATE)
+            else:
+                available_thb += leg['value_thb']
                 real_thb_free += leg['value_thb']
 
     # Phase 2: Execute BUY legs using available + newly freed THB
@@ -2038,11 +2066,17 @@ def execute_smart_rebalance(strategies):
                 if current_price <= 0:
                     continue
 
-                bot_asset_qty = _safe_float(strategy.current_asset_qty, 0.0)
-                bot_cash_qty = _safe_float(strategy.current_cash_qty, 0.0)
-                if bot_asset_qty <= 0 and bot_cash_qty <= 0:
-                    bot_cash_qty = budget
-                    strategy.current_cash_qty = bot_cash_qty
+                assigned_w = _get_assigned_wallet(strategy)
+                if _is_bot_vault(assigned_w):
+                    from app.wallets import wallet_holding_qty
+                    bot_asset_qty = wallet_holding_qty(assigned_w, strategy.symbol)
+                    bot_cash_qty = _safe_float(assigned_w.balance_thb, 0.0)
+                else:
+                    bot_asset_qty = _safe_float(strategy.current_asset_qty, 0.0)
+                    bot_cash_qty = _safe_float(strategy.current_cash_qty, 0.0)
+                    if bot_asset_qty <= 0 and bot_cash_qty <= 0:
+                        bot_cash_qty = budget
+                        strategy.current_cash_qty = bot_cash_qty
 
                 bot_asset_value = bot_asset_qty * current_price
                 bot_total_value = bot_cash_qty + bot_asset_value
@@ -2112,9 +2146,10 @@ def execute_smart_rebalance(strategies):
                             label='REBALANCE',
                             reset_entry_on_sell=False,
                         )
-                        if ok and not paper_mode:
+                        if ok and not paper_mode and not _is_bot_vault(_get_assigned_wallet(strat)):
+                            net_sell_thb = action['amount_thb'] * (1.0 - PAPER_FEE_RATE)
                             strat.current_asset_qty = max(0.0, _safe_float(strat.current_asset_qty) - action['amount_asset'])
-                            strat.current_cash_qty = _safe_float(strat.current_cash_qty) + action['amount_thb']
+                            strat.current_cash_qty = _safe_float(strat.current_cash_qty) + net_sell_thb
                             db.session.commit()
                     elif action['type'] == 'BUY':
                         ok = execute_order(
@@ -2125,8 +2160,8 @@ def execute_smart_rebalance(strategies):
                             action['price'],
                             label='REBALANCE',
                         )
-                        if ok and not paper_mode:
-                            est_asset = action['amount_thb'] / action['price']
+                        if ok and not paper_mode and not _is_bot_vault(_get_assigned_wallet(strat)):
+                            est_asset = (action['amount_thb'] * (1.0 - PAPER_FEE_RATE)) / action['price']
                             strat.current_cash_qty = max(0.0, _safe_float(strat.current_cash_qty) - action['amount_thb'])
                             strat.current_asset_qty = _safe_float(strat.current_asset_qty) + est_asset
                             db.session.commit()
@@ -2136,6 +2171,10 @@ def execute_smart_rebalance(strategies):
 
         except Exception as exc:
             logger.error("Error executing rebalance for user %s: %s", user_id, exc)
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
 
 
 def execute_value_avg(strategy_id):
@@ -2426,7 +2465,10 @@ def execute_grid(strategy_id):
         _set_attr_if_exists(strategy, 'last_entry_price', current_price)
         if thb_avail >= slice_thb:
             return execute_order(client, strategy, 'BUY', slice_thb, current_price, label='GRID')
-        db.session.commit()
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
         return False
 
     # Price dropped by >= 1 grid step -> BUY
@@ -2435,7 +2477,10 @@ def execute_grid(strategy_id):
             ok = execute_order(client, strategy, 'BUY', slice_thb, current_price, label='GRID')
             if ok:
                 _set_attr_if_exists(strategy, 'last_entry_price', current_price)
-                db.session.commit()
+                try:
+                    db.session.commit()
+                except Exception:
+                    db.session.rollback()
             return ok
 
     # Price rose by >= 1 grid step -> SELL
@@ -2453,7 +2498,10 @@ def execute_grid(strategy_id):
             )
             if ok:
                 _set_attr_if_exists(strategy, 'last_entry_price', current_price)
-                db.session.commit()
+                try:
+                    db.session.commit()
+                except Exception:
+                    db.session.rollback()
             return ok
 
     return False
@@ -2672,6 +2720,10 @@ def execute_macd_trend(strategy_id):
     fast = _safe_int(strategy.period_1, 12) or 12
     slow = _safe_int(strategy.period_2, 26) or 26
     sig = _safe_int(strategy.period_3, 9) or 9
+    if fast <= 0 or slow <= 0 or fast >= slow:
+        fast, slow = 12, 26
+    if sig <= 0:
+        sig = 9
 
     closes = get_ohlc_data(eval_client, strategy.symbol, strategy.timeframe or '240', limit=max(slow + sig + 20, 60))
     if len(closes) < slow + sig + 2:
@@ -2739,8 +2791,9 @@ def run_live_ai_analysis(
 
     closes = get_ohlc_data(pub_client, order_sym, timeframe or '60', limit=80)
     fallback_price = closes[-1] if closes else 0.0
-    price = _safe_float((ticker_entry or {}).get('last'), 0.0) or fallback_price
-    pct_change_24h = _safe_float((ticker_entry or {}).get('percentChange'), 0.0)
+    t_dict = ticker_entry if isinstance(ticker_entry, dict) else {}
+    price = _safe_float(t_dict.get('last'), 0.0) or fallback_price
+    pct_change_24h = _safe_float(t_dict.get('percentChange'), 0.0)
 
     rsi_list = calculate_rsi(closes, 14) if closes else []
     ema20_list = calculate_ema(closes, 20) if closes else None
@@ -2819,11 +2872,10 @@ def execute_llm_ai_strategy(strategy_id):
         last_entry_price=_safe_float(_get_attr(strategy, 'last_entry_price', 0.0), 0.0),
     )
 
-    reason_text = f"[{decision['action']} {decision['confidence']:.0f}%] {decision.get('reason_th') or decision.get('reason_en', '')}"
-    _set_attr_if_exists(strategy, 'last_ai_reason', reason_text[:500])
-
-    action = decision.get('action', 'HOLD')
+    action = str(decision.get('action') or 'HOLD').upper()
     confidence = _safe_float(decision.get('confidence'), 0.0)
+    reason_text = f"[{action} {confidence:.0f}%] {decision.get('reason_th') or decision.get('reason_en', '')}"
+    _set_attr_if_exists(strategy, 'last_ai_reason', reason_text[:500])
 
     if not decision.get('ok') or confidence < ai_min_conf or action == 'HOLD':
         # Update last_run so cooldown prevents burning Groq quota every minute on HOLD
@@ -2835,7 +2887,7 @@ def execute_llm_ai_strategy(strategy_id):
         return False
 
     base_amount = _resolve_buy_amount_thb(strategy, _safe_float(strategy.dca_amount, 1000.0) or 1000.0, thb_avail)
-    alloc_pct = _safe_float(decision.get('allocation_pct'), 100.0)
+    alloc_pct = max(0.0, min(100.0, _safe_float(decision.get('allocation_pct'), 100.0)))
     trade_thb = max(MIN_ORDER_THB, base_amount * (alloc_pct / 100.0))
 
     if action == 'BUY':

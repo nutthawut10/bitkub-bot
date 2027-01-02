@@ -8,7 +8,7 @@ Features inspired by OctoBot:
 4. Telegram & Discord Alert Notifications
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import logging
 import math
@@ -18,6 +18,7 @@ import threading
 import time
 from urllib.parse import urlparse
 import requests
+from sqlalchemy.exc import IntegrityError
 from flask import Blueprint, jsonify, redirect, request, url_for
 from flask_login import current_user, login_required
 
@@ -53,7 +54,7 @@ def _is_valid_telegram_token(token: str) -> bool:
 from app import db
 from app.backtest import _bb_last, _ema_last, _rsi_last, fetch_ohlc_candles
 from app.bitkub_client import BitkubClient
-from app.models import TradeSettings, User, WebhookLog
+from app.models import TradeHistory, TradeSettings, User, WebhookLog
 from app.trading import (
     MIN_ORDER_THB,
     calculate_macd,
@@ -152,8 +153,12 @@ def ensure_user_webhook_token(user: User) -> str:
         candidate = 'tv_' + secrets.token_hex(16)
         if User.query.filter_by(webhook_token=candidate).first() is None:
             user.webhook_token = candidate
-            db.session.commit()
-            return candidate
+            try:
+                db.session.commit()
+                return candidate
+            except IntegrityError:
+                db.session.rollback()
+                continue
     raise RuntimeError('Could not allocate a unique webhook token')
 
 
@@ -173,7 +178,7 @@ def send_user_notification(user: User, message: str) -> dict:
             )
             results['telegram'] = r.ok
         except Exception as exc:
-            logger.warning('Telegram alert failed for user_id=%s: %s', getattr(user, 'id', None), exc)
+            logger.warning('Telegram alert failed for user_id=%s (%s)', getattr(user, 'id', None), type(exc).__name__)
             results['telegram'] = False
 
     if dc_url and _is_valid_discord_webhook_url(dc_url):
@@ -181,7 +186,7 @@ def send_user_notification(user: User, message: str) -> dict:
             r = requests.post(dc_url, json={'content': message}, timeout=6)
             results['discord'] = r.ok
         except Exception as exc:
-            logger.warning('Discord alert failed for user_id=%s: %s', getattr(user, 'id', None), exc)
+            logger.warning('Discord alert failed for user_id=%s (%s)', getattr(user, 'id', None), type(exc).__name__)
             results['discord'] = False
     elif dc_url:
         logger.warning('Blocked invalid/non-Discord webhook URL for user_id=%s', getattr(user, 'id', None))
@@ -315,17 +320,27 @@ def octobot_hub():
 def api_octobot_matrix():
     try:
         rows = compute_evaluator_matrix()
-        return jsonify({'ok': True, 'updated_at': datetime.now().strftime('%H:%M:%S'), 'matrix': rows}), 200
-    except Exception as e:
-        return jsonify({'ok': False, 'error': str(e)}), 200
+        bkk_now = datetime.utcnow() + timedelta(hours=7)
+        return jsonify({'ok': True, 'updated_at': bkk_now.strftime('%H:%M:%S'), 'matrix': rows}), 200
+    except Exception:
+        logger.exception('api_octobot_matrix error')
+        return jsonify({'ok': False, 'error': 'ไม่สามารถคำนวณสัญญาณตลาดได้ในขณะนี้'}), 200
 
 
 @bp.route('/api/octobot/profile/activate', methods=['POST'])
 @login_required
 def api_octobot_activate_profile():
-    payload = request.get_json(silent=True) or {}
-    profile_id = (payload.get('profile_id') or '').strip()
-    paper_mode = bool(payload.get('paper_mode', True))
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
+    profile_id = str(payload.get('profile_id') or '').strip()
+    raw_pm = payload.get('paper_mode', True)
+    if isinstance(raw_pm, bool):
+        paper_mode = raw_pm
+    elif raw_pm is None:
+        paper_mode = True
+    else:
+        paper_mode = str(raw_pm).strip().lower() in ('1', 'true', 'yes', 'on')
     profile = next((p for p in OCTOBOT_PROFILES if p['id'] == profile_id), None)
     if not profile:
         return jsonify({'ok': False, 'error': 'ไม่พบโปรไฟล์ที่เลือก'}), 200
@@ -362,9 +377,11 @@ def api_octobot_activate_profile():
             grid_upper = float(spec.get('grid_upper') or 0.0)
             if spec.get('strategy_type') == 'GRID' and (grid_lower <= 0 or grid_upper <= grid_lower):
                 live_px = resolve_current_price(None, spec['symbol'], tickers=tickers, fallback=0.0)
-                if live_px > 0:
-                    grid_lower = round(live_px * 0.90, 4)
-                    grid_upper = round(live_px * 1.10, 4)
+                if live_px <= 0:
+                    db.session.rollback()
+                    return jsonify({'ok': False, 'error': f'ไม่สามารถดึงราคาตลาดปัจจุบันของ {spec["symbol"]} เพื่อตั้งกรอบ Grid ได้'}), 200
+                grid_lower = round(live_px * 0.90, 4)
+                grid_upper = round(live_px * 1.10, 4)
             s = TradeSettings(
                 user_id=current_user.id,
                 symbol=spec['symbol'],
@@ -401,18 +418,22 @@ def api_octobot_activate_profile():
             'created': created,
             'message': f'เปิดใช้งานโปรไฟล์ "{profile["name_th"]}" ({len(created)} บอท • {mode_txt}) เรียบร้อยแล้ว!',
         }), 200
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        return jsonify({'ok': False, 'error': str(e)}), 200
+        logger.exception('api_octobot_activate_profile error')
+        return jsonify({'ok': False, 'error': 'ไม่สามารถเปิดใช้งานโปรไฟล์ได้ กรุณาลองใหม่'}), 200
 
 
 def _process_tradingview_signal(user: User, payload: dict):
-    symbol = to_order_symbol((payload.get('symbol') or 'BTC_THB').strip().upper())
-    action = (payload.get('action') or '').strip().upper()
-    mode = (payload.get('mode') or 'paper').strip().lower()
-    comment = (payload.get('comment') or 'TradingView Alert').strip()[:140]
+    if not isinstance(payload, dict):
+        payload = {}
+    symbol = to_order_symbol(str(payload.get('symbol') or 'BTC_THB').strip().upper())
+    action = str(payload.get('action') or '').strip().upper()
+    mode = str(payload.get('mode') or 'paper').strip().lower()
+    comment = str(payload.get('comment') or 'TradingView Alert').strip()[:140]
+    raw_amt = payload.get('amount_thb') if payload.get('amount_thb') is not None else payload.get('amount')
     try:
-        amount_thb = float(payload.get('amount_thb') or payload.get('amount') or 1000.0)
+        amount_thb = 1000.0 if raw_amt is None or str(raw_amt).strip() == '' else float(raw_amt)
     except (TypeError, ValueError):
         amount_thb = 0.0
     if not math.isfinite(amount_thb) or amount_thb <= 0:
@@ -432,8 +453,13 @@ def _process_tradingview_signal(user: User, payload: dict):
     live_price = 0.0
     for k in (symbol, f'THB_{base}', f'{base}_THB'):
         if isinstance(tickers.get(k), dict):
-            live_price = float(tickers[k].get('last', 0) or 0)
-            break
+            try:
+                px = float(tickers[k].get('last', 0) or 0)
+                if math.isfinite(px) and px > 0:
+                    live_price = px
+                    break
+            except (TypeError, ValueError):
+                continue
 
     if live_price <= 0:
         log = WebhookLog(user_id=user.id, symbol=symbol, action=action, mode=mode.upper(), status='ERROR', detail='Cannot fetch live price', payload_json=json.dumps(payload)[:1000])
@@ -464,6 +490,11 @@ def _process_tradingview_signal(user: User, payload: dict):
         return {'ok': False, 'error': 'Bitkub API keys not configured'}
 
     if amount_thb < MIN_ORDER_THB:
+        db.session.add(WebhookLog(user_id=user.id, symbol=symbol, action=action, mode='LIVE', status='REJECTED', detail=f'Below minimum {MIN_ORDER_THB:.0f} THB', payload_json=json.dumps(payload)[:1000]))
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
         return {'ok': False, 'error': 'Minimum order is 10 THB'}
 
     if action == 'BUY':
@@ -478,8 +509,55 @@ def _process_tradingview_signal(user: User, payload: dict):
     resp = client.place_bid(symbol, amount_thb, 0, 'market') if action == 'BUY' else client.place_ask(symbol, amount_thb / live_price, 0, 'market')
     ok = isinstance(resp, dict) and resp.get('error') == 0
     detail = f'LIVE {action} {symbol} @ ฿{live_price:,.2f}' if ok else f'Bitkub error: {resp}'
+    if ok:
+        from app.trading import PAPER_FEE_RATE
+        res_obj = resp.get('result') if isinstance(resp.get('result'), dict) else {}
+        def _pos_float(val, default=0.0):
+            try:
+                f = float(val if val is not None else default)
+                return f if math.isfinite(f) and f >= 0 else default
+            except (TypeError, ValueError):
+                return default
+        fill_fee = _pos_float(res_obj.get('fee'), 0.0)
+        fill_rat = _pos_float(res_obj.get('rat'), 0.0)
+        fill_rec = _pos_float(res_obj.get('rec'), 0.0)
+        fill_amt = _pos_float(res_obj.get('amt'), 0.0)
+        eff_price = fill_rat if fill_rat > 0 else live_price
+        if action == 'BUY':
+            cost_val = fill_amt if fill_amt > 0 else amount_thb
+            eff_fee = fill_fee if fill_fee > 0 else round(cost_val * PAPER_FEE_RATE, 4)
+            qty_val = fill_rec if fill_rec > 0 else (max(0.0, cost_val - eff_fee) / eff_price if eff_price > 0 else 0.0)
+            gross_val = cost_val
+            net_val = max(0.0, cost_val - eff_fee)
+        else:
+            qty_val = fill_amt if fill_amt > 0 else (amount_thb / live_price)
+            gross_val = qty_val * eff_price if eff_price > 0 else amount_thb
+            eff_fee = fill_fee if fill_fee > 0 else round(gross_val * PAPER_FEE_RATE, 4)
+            cost_val = fill_rec if fill_rec > 0 else max(0.0, gross_val - eff_fee)
+            net_val = cost_val
+        detail = f'LIVE {action} {symbol} @ ฿{eff_price:,.2f}'
+        db.session.add(TradeHistory(
+            user_id=user.id,
+            symbol=symbol,
+            side=action,
+            price=eff_price,
+            amount=qty_val,
+            cost=cost_val,
+            fee=eff_fee,
+            gross_cost=round(gross_val, 4),
+            net_cost=round(net_val, 4),
+            fee_thb=round(eff_fee, 4),
+            is_paper=False,
+            strategy_label='TV-Webhook',
+            ai_reason=comment,
+            timestamp=datetime.utcnow(),
+        ))
     db.session.add(WebhookLog(user_id=user.id, symbol=symbol, action=action, mode='LIVE', status='EXECUTED' if ok else 'ERROR', detail=detail[:250], payload_json=json.dumps(payload)[:1000]))
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception('TradingView LIVE commit failed for user_id=%s %s %s', user.id, action, symbol)
     if ok:
         send_user_notification(user, f'⚡ TradingView [LIVE] {action} {symbol} @ ฿{live_price:,.2f} (฿{amount_thb:,.2f}) — {comment}')
     return {'ok': ok, 'mode': 'LIVE', 'detail': detail, 'price': live_price}
@@ -509,7 +587,12 @@ def api_tradingview_webhook(token):
 @bp.route('/api/octobot/webhook/test', methods=['POST'])
 @login_required
 def api_octobot_webhook_test():
-    payload = request.get_json(silent=True) or {}
+    from app.auth import check_rate_limit
+    if not check_rate_limit('tv_webhook_test', f'user:{current_user.id}', limit=20, window_sec=60):
+        return jsonify({'ok': False, 'error': 'Rate limit exceeded'}), 429
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
     payload['mode'] = 'paper'  # Always safe paper test
     payload.setdefault('action', 'BUY')
     payload.setdefault('symbol', 'BTC_THB')
@@ -531,10 +614,12 @@ def api_octobot_webhook_rotate():
 @bp.route('/api/octobot/notifications/save', methods=['POST'])
 @login_required
 def api_octobot_notify_save():
-    payload = request.get_json(silent=True) or {}
-    tg_token = (payload.get('telegram_token') or '').strip()[:250]
-    tg_chat = (payload.get('telegram_chat_id') or '').strip()[:60]
-    dc_url = (payload.get('discord_webhook') or '').strip()[:500]
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        payload = {}
+    tg_token = str(payload.get('telegram_token') or '').strip()[:250]
+    tg_chat = str(payload.get('telegram_chat_id') or '').strip()[:60]
+    dc_url = str(payload.get('discord_webhook') or '').strip()[:500]
     if tg_token and not _is_valid_telegram_token(tg_token):
         return jsonify({'ok': False, 'error': 'รูปแบบ Telegram Bot Token ไม่ถูกต้อง'}), 400
     if dc_url and not _is_valid_discord_webhook_url(dc_url):

@@ -9,7 +9,7 @@ Backtest & Forward Test Engine for Stupid Bot.
   the live real-time strategy signal (BUY / SELL / HOLD).
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 import math
 import threading
@@ -90,10 +90,15 @@ def _pick_resolution(lookback_days, requested=None):
     return '1D'
 
 
+_BKK_TZ = timezone(timedelta(hours=7))
+
+
 def fetch_ohlc_candles(symbol, resolution='60', lookback_days=30, client=None):
     """Fetch real historical OHLC candles from Bitkub /tradingview/history."""
     sym = normalize_symbol(symbol)
     res = str(resolution or '60')
+    if res not in ('5', '15', '60', '240', '1D'):
+        res = '60'
     days = max(1, min(int(lookback_days or 30), 2000))
     cache_key = (sym, res, days)
 
@@ -135,15 +140,19 @@ def fetch_ohlc_candles(symbol, resolution='60', lookback_days=30, client=None):
         for i in range(n):
             try:
                 c = float(closes[i])
-                if c <= 0 or math.isnan(c):
+                if not math.isfinite(c) or c <= 0:
                     continue
+                o = float(opens[i]) if i < len(opens) else c
+                h = float(highs[i]) if i < len(highs) else c
+                l = float(lows[i]) if i < len(lows) else c
+                v = float(vols[i]) if i < len(vols) else 0.0
                 candles.append({
                     't': int(times[i]),
-                    'o': float(opens[i]) if i < len(opens) else c,
-                    'h': float(highs[i]) if i < len(highs) else c,
-                    'l': float(lows[i]) if i < len(lows) else c,
+                    'o': o if math.isfinite(o) and o > 0 else c,
+                    'h': h if math.isfinite(h) and h > 0 else c,
+                    'l': l if math.isfinite(l) and l > 0 else c,
                     'c': c,
-                    'v': float(vols[i]) if i < len(vols) else 0.0,
+                    'v': v if math.isfinite(v) and v >= 0 else 0.0,
                 })
             except (TypeError, ValueError):
                 continue
@@ -152,12 +161,20 @@ def fetch_ohlc_candles(symbol, resolution='60', lookback_days=30, client=None):
 
     with _OHLC_CACHE_LOCK:
         if candles:
+            if len(_OHLC_CACHE) >= 128:
+                expired = [k for k, (exp, _) in _OHLC_CACHE.items() if now_mono >= exp]
+                for k in expired:
+                    _OHLC_CACHE.pop(k, None)
+                if len(_OHLC_CACHE) >= 256:
+                    evict = sorted(_OHLC_CACHE.items(), key=lambda kv: kv[1][0])
+                    for k, _ in evict[:len(_OHLC_CACHE) - 127]:
+                        _OHLC_CACHE.pop(k, None)
             _OHLC_CACHE[cache_key] = (now_mono + _OHLC_CACHE_TTL, candles)
     return candles
 
 
 def _format_ts_label(ts, span_days):
-    dt = datetime.fromtimestamp(ts)
+    dt = datetime.fromtimestamp(ts, tz=_BKK_TZ)
     if span_days <= 7:
         return dt.strftime('%d/%m %H:%M')
     return dt.strftime('%d/%m/%y')
@@ -463,12 +480,13 @@ def _evaluate_signal_at_bar(strategy_type, closes, config, bar_idx, state):
     return ('HOLD', 0.0, '')
 
 
-def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, resolution, client=None, basket_candles=None):
+def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, resolution, client=None, basket_candles=None, slippage_pct=0.0):
     """Simulate Single-Coin or Multi-Coin Fund Rebalance on real historical OHLC data."""
     basket = parse_rebalance_basket(config.get('rebalance_basket'))
     symbol = normalize_symbol(config.get('symbol') or 'BTC_THB')
     threshold = max(1.0, float(config.get('rebalance_threshold') or 5.0))
     fee_rate = max(0.0, float(fee_pct)) / 100.0
+    slip_rate = max(0.0, min(float(slippage_pct or 0.0), 5.0)) / 100.0
 
     if not basket:
         target_pct = max(5.0, min(95.0, float(config.get('target_percent') or 50.0)))
@@ -476,6 +494,15 @@ def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, res
             {'symbol': symbol, 'target_pct': target_pct},
             {'symbol': 'THB', 'target_pct': round(100.0 - target_pct, 2)},
         ]
+
+    # Normalize basket weights to 100% so >100% baskets never create negative cash / free leverage
+    total_target_pct = sum(float(item.get('target_pct') or 0.0) for item in basket)
+    if total_target_pct <= 0:
+        return {'ok': False, 'error': 'Rebalance basket weights must sum to > 0%.'}
+    basket = [
+        {**item, 'target_pct': (float(item['target_pct']) / total_target_pct) * 100.0}
+        for item in basket
+    ]
 
     coin_legs = [item for item in basket if item['symbol'] != 'THB']
     if not coin_legs:
@@ -495,19 +522,20 @@ def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, res
 
     # Align timestamps across all coins using the primary coin's timeline
     primary_sym = coin_legs[0]['symbol']
-    cutoff_ts = int(time.time()) - (lookback_days * 86400)
+    cutoff_ts = series_map[primary_sym][-1]['t'] - (lookback_days * 86400)
     primary_candles = [c for c in series_map[primary_sym] if c['t'] >= cutoff_ts]
     if len(primary_candles) < 5:
         primary_candles = series_map[primary_sym][-min(len(series_map[primary_sym]), 60):]
 
-    # Build lookup for secondary coins (forward-fill last known price)
+    # Build lookup for secondary coins (forward-fill last known price; 0.0 before listing to avoid look-ahead)
     price_maps = {}
     for sym, c_list in series_map.items():
         price_maps[sym] = [(c['t'], c['c']) for c in c_list]
 
     def price_at(sym, ts):
         arr = price_maps[sym]
-        # Binary search for latest candle <= ts
+        if not arr or ts < arr[0][0]:
+            return 0.0
         lo, hi = 0, len(arr) - 1
         best = arr[0][1]
         while lo <= hi:
@@ -536,10 +564,11 @@ def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, res
         p = price_at(sym, t0)
         alloc_thb = initial_capital * (leg['target_pct'] / 100.0)
         if alloc_thb >= MIN_ORDER_THB and p > 0:
+            exec_p = p * (1.0 + slip_rate)
             fee = alloc_thb * fee_rate
-            qty = (alloc_thb - fee) / p
+            qty = (alloc_thb - fee) / exec_p
             holdings[sym] = qty
-            avg_cost[sym] = p
+            avg_cost[sym] = alloc_thb / qty if qty > 0 else exec_p
             cash_thb -= alloc_thb
             total_fees += fee
             trades.append({
@@ -547,7 +576,7 @@ def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, res
                 'time': _format_ts_label(t0, lookback_days),
                 'symbol': sym,
                 'side': 'BUY',
-                'price': round(p, 4),
+                'price': round(exec_p, 4),
                 'amount': round(qty, 6),
                 'cost_thb': round(alloc_thb, 2),
                 'pnl_thb': 0.0,
@@ -580,11 +609,12 @@ def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, res
                 if diff_pct >= threshold:
                     sell_thb = (diff_pct / 100.0) * total_val
                     if sell_thb >= MIN_ORDER_THB and p > 0:
+                        exec_p = p * (1.0 - slip_rate)
                         sell_qty = min(holdings[sym], sell_thb / p)
-                        gross = sell_qty * p
+                        gross = sell_qty * exec_p
                         fee = gross * fee_rate
                         net = gross - fee
-                        pnl = (p - avg_cost[sym]) * sell_qty - fee if avg_cost[sym] > 0 else 0.0
+                        pnl = (exec_p - avg_cost[sym]) * sell_qty - fee if avg_cost[sym] > 0 else 0.0
                         holdings[sym] -= sell_qty
                         cash_thb += net
                         total_fees += fee
@@ -595,14 +625,14 @@ def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, res
                             'time': _format_ts_label(ts, lookback_days),
                             'symbol': sym,
                             'side': 'SELL',
-                            'price': round(p, 4),
+                            'price': round(exec_p, 4),
                             'amount': round(sell_qty, 6),
                             'cost_thb': round(gross, 2),
                             'pnl_thb': round(pnl, 2),
                             'reason': f'Rebalance Trim ({cur_pct:.1f}% -> {leg["target_pct"]:.0f}%)',
                         })
                         if sym == primary_sym:
-                            sell_markers.append((idx, p))
+                            sell_markers.append((idx, exec_p))
 
             # 2. BUY underweight coins second
             total_val = cash_thb + sum(holdings[s] * cur_prices[s] for s in holdings)
@@ -615,11 +645,12 @@ def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, res
                 if diff_pct >= threshold:
                     buy_thb = min(cash_thb, (diff_pct / 100.0) * total_val)
                     if buy_thb >= MIN_ORDER_THB and p > 0:
+                        exec_p = p * (1.0 + slip_rate)
                         fee = buy_thb * fee_rate
-                        qty = (buy_thb - fee) / p
+                        qty = (buy_thb - fee) / exec_p
                         old_qty = holdings[sym]
                         if old_qty + qty > 0:
-                            avg_cost[sym] = (old_qty * avg_cost[sym] + qty * p) / (old_qty + qty)
+                            avg_cost[sym] = (old_qty * avg_cost[sym] + buy_thb) / (old_qty + qty)
                         holdings[sym] += qty
                         cash_thb -= buy_thb
                         total_fees += fee
@@ -629,14 +660,14 @@ def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, res
                             'time': _format_ts_label(ts, lookback_days),
                             'symbol': sym,
                             'side': 'BUY',
-                            'price': round(p, 4),
+                            'price': round(exec_p, 4),
                             'amount': round(qty, 6),
                             'cost_thb': round(buy_thb, 2),
                             'pnl_thb': 0.0,
                             'reason': f'Rebalance Add ({cur_pct:.1f}% -> {leg["target_pct"]:.0f}%)',
                         })
                         if sym == primary_sym:
-                            buy_markers.append((idx, p))
+                            buy_markers.append((idx, exec_p))
 
         eq = cash_thb + sum(holdings[s] * cur_prices[s] for s in holdings)
         equity_full.append(eq)
@@ -692,13 +723,13 @@ def _run_rebalance_backtest(config, lookback_days, initial_capital, fee_pct, res
     }
 
 
-def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fee_pct=DEFAULT_FEE_PCT, client=None, candles=None, basket_candles=None, slippage_pct=0.0):
+def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fee_pct=DEFAULT_FEE_PCT, client=None, candles=None, basket_candles=None, slippage_pct=None):
     """Run a realistic historical backtest for any of the 9 strategies on real Bitkub OHLC."""
     lookback_days = max(1, min(int(lookback_days or 30), 2000))
     initial_capital = max(1000.0, float(initial_capital or 100000.0))
     fee_pct = max(0.0, min(float(fee_pct if fee_pct is not None else DEFAULT_FEE_PCT), 5.0))
     fee_rate = fee_pct / 100.0
-    slippage_pct = max(0.0, min(float(slippage_pct if slippage_pct is not None else config.get('slippage_pct') or 0.0), 5.0))
+    slippage_pct = max(0.0, min(float(slippage_pct if slippage_pct is not None else (config.get('slippage_pct') if config.get('slippage_pct') is not None else 0.0)), 5.0))
     slip_rate = slippage_pct / 100.0
 
     stype = normalize_strategy_type(config.get('strategy_type') or 'DCA')
@@ -708,7 +739,7 @@ def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fe
     if stype == 'REBALANCE':
         return _run_rebalance_backtest(
             config, lookback_days, initial_capital, fee_pct, resolution,
-            client=client, basket_candles=basket_candles
+            client=client, basket_candles=basket_candles, slippage_pct=slippage_pct
         )
 
     all_candles = candles if candles is not None else fetch_ohlc_candles(symbol, resolution, lookback_days, client=client)
@@ -738,7 +769,8 @@ def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fe
     sl_pct = max(0.0, float(config.get('stop_loss_pct') or 0.0))
     tp_pct = max(0.0, float(config.get('take_profit_pct') or 0.0))
     trail_pct = max(0.0, float(config.get('trailing_stop_pct') or 0.0))
-    cooldown_sec = max(0, int(float(config.get('cooldown_minutes') or 15))) * 60
+    cd_raw = config.get('cooldown_minutes')
+    cooldown_sec = max(0, int(float(15 if cd_raw is None else cd_raw))) * 60
 
     # Signal-based strategies enter once when flat (avoid pyramiding 60+ consecutive bars)
     is_signal_strategy = stype in ('RSI', 'TREND_EMA', 'BREAKOUT', 'MOMENTUM', 'LLM_AI')
@@ -833,7 +865,7 @@ def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fe
                         fee = spend * fee_rate
                         bought = (spend - fee) / exec_price
                         if qty + bought > 0:
-                            avg_entry = (qty * avg_entry + bought * exec_price) / (qty + bought)
+                            avg_entry = (qty * avg_entry + spend) / (qty + bought)
                         qty += bought
                         highest_price = max(highest_price, exec_price)
                         cash_thb -= spend
@@ -852,14 +884,15 @@ def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fe
                             'pnl_thb': 0.0,
                             'reason': reason,
                         })
-                        buy_markers.append((rel_idx, price))
+                        buy_markers.append((rel_idx, exec_price))
                 elif action == 'SELL' and qty > 0:
                     sell_qty = min(qty, (base_order_thb / price)) if stype == 'GRID' else qty
-                    gross = sell_qty * price
+                    exec_price = price * (1.0 - slip_rate)
+                    gross = sell_qty * exec_price
                     if gross >= MIN_ORDER_THB:
                         fee = gross * fee_rate
                         net = gross - fee
-                        pnl = (price - avg_entry) * sell_qty - fee if avg_entry > 0 else 0.0
+                        pnl = (exec_price - avg_entry) * sell_qty - fee if avg_entry > 0 else 0.0
                         qty -= sell_qty
                         if qty <= 1e-10:
                             qty = 0.0
@@ -875,13 +908,13 @@ def run_strategy_backtest(config, lookback_days=30, initial_capital=100000.0, fe
                             'time': _format_ts_label(ts, lookback_days),
                             'symbol': symbol,
                             'side': 'SELL',
-                            'price': round(price, 4),
+                            'price': round(exec_price, 4),
                             'amount': round(sell_qty, 6),
                             'cost_thb': round(gross, 2),
                             'pnl_thb': round(pnl, 2),
                             'reason': reason,
                         })
-                        sell_markers.append((rel_idx, price))
+                        sell_markers.append((rel_idx, exec_price))
 
         equity_full.append(cash_thb + qty * price)
         bh_full.append(bh_qty * price)
@@ -1008,12 +1041,27 @@ def build_forward_test_report(strategy: TradeSettings, user, client=None, lookba
         if stype == 'REBALANCE':
             live_action, live_reason = 'HOLD', 'เฝ้าติดตามสัดส่วนพอร์ตเทียบกับเป้าหมายแบบเรียลไทม์'
         else:
-            st = {'last_dca_ts': None, 'grid_level': None, 'ts': all_candles[-1]['t']}
+            last_dca_ts = None
+            if bot_trades and bot_trades[-1].timestamp:
+                last_dca_ts = int(bot_trades[-1].timestamp.replace(tzinfo=timezone.utc).timestamp())
+            elif getattr(strategy, 'last_run', None):
+                last_dca_ts = int(strategy.last_run.replace(tzinfo=timezone.utc).timestamp())
+            grid_level = None
+            if stype == 'GRID':
+                anchor = float(getattr(strategy, 'last_entry_price', 0.0) or 0.0)
+                g_lo = float(getattr(strategy, 'grid_lower', 0.0) or 0.0)
+                g_hi = float(getattr(strategy, 'grid_upper', 0.0) or 0.0)
+                g_lv = max(2, int(float(getattr(strategy, 'grid_levels', 5) or 5)))
+                if anchor > 0 and g_lo > 0 and g_hi > g_lo:
+                    step = (g_hi - g_lo) / g_lv
+                    if step > 0:
+                        grid_level = max(0, min(g_lv, int((anchor - g_lo) / step)))
+            st = {'last_dca_ts': last_dca_ts, 'grid_level': grid_level, 'ts': all_candles[-1]['t']}
             act, _, rsn = _evaluate_signal_at_bar(stype, closes, config_dict, len(closes) - 1, st)
             live_action = act
             live_reason = rsn or ('เงื่อนไขยังไม่ถึงจุดเข้าเทรด' if act == 'HOLD' else f'{stype} Signal')
 
-    # Build real mark-to-market Forward Equity Curve
+    # Build real mark-to-market Forward Equity Curve (per-symbol accounting for multi-coin bots)
     initial_capital = float(strategy.budget or 0.0)
     if initial_capital < 1000.0:
         initial_capital = 100000.0 if strategy.paper_mode else max(10000.0, float(strategy.dca_amount or 1000.0) * 10.0)
@@ -1024,8 +1072,10 @@ def build_forward_test_report(strategy: TradeSettings, user, client=None, lookba
         window_candles = all_candles[-min(len(all_candles), 30):]
 
     cash = initial_capital
-    qty = 0.0
-    avg_entry = 0.0
+    qty_map = {}
+    avg_entry_map = {}
+    last_px_map = {}
+    total_fees_fw = 0.0
     trade_ptr = 0
     closed_pnls = []
     buy_markers = []
@@ -1044,36 +1094,52 @@ def build_forward_test_report(strategy: TradeSettings, user, client=None, lookba
         for idx, bar in enumerate(window_candles):
             ts = bar['t']
             p = bar['c']
+            last_px_map[symbol] = p
             while trade_ptr < len(bot_trades):
                 tr = bot_trades[trade_ptr]
-                tr_ts = int(tr.timestamp.timestamp()) if tr.timestamp else ts
+                tr_ts = int(tr.timestamp.replace(tzinfo=timezone.utc).timestamp()) if tr.timestamp else ts
                 if tr_ts > ts and idx < len(window_candles) - 1:
                     break
+                tr_sym = normalize_symbol(tr.symbol or symbol)
                 tr_price = float(tr.price or p)
-                tr_amt = float(tr.amount or 0.0)
+                tr_amt = max(0.0, float(tr.amount or 0.0))
                 tr_cost = float(tr.cost or (tr_amt * tr_price))
+                tr_fee = max(0.0, float(getattr(tr, 'fee_thb', None) or getattr(tr, 'fee', 0.0) or 0.0))
+                total_fees_fw += tr_fee
+                if tr_sym not in last_px_map:
+                    live_alt = resolve_ticker_price(tickers, tr_sym) if isinstance(tickers, dict) else 0.0
+                    last_px_map[tr_sym] = live_alt if live_alt > 0 else tr_price
                 side = (tr.side or '').upper()
                 pnl_val = 0.0
                 if side == 'BUY':
-                    if qty + tr_amt > 0:
-                        avg_entry = (qty * avg_entry + tr_amt * tr_price) / (qty + tr_amt)
-                    qty += tr_amt
+                    prev_q = qty_map.get(tr_sym, 0.0)
+                    prev_avg = avg_entry_map.get(tr_sym, 0.0)
+                    if prev_q + tr_amt > 0:
+                        avg_entry_map[tr_sym] = (prev_q * prev_avg + tr_cost) / (prev_q + tr_amt)
+                    qty_map[tr_sym] = prev_q + tr_amt
                     cash -= tr_cost
                     buy_count += 1
-                    buy_markers.append((idx, tr_price))
+                    if tr_sym == symbol:
+                        buy_markers.append((idx, tr_price))
                 elif side == 'SELL':
-                    pnl_val = (tr_price - avg_entry) * tr_amt if avg_entry > 0 else 0.0
-                    qty = max(0.0, qty - tr_amt)
-                    if qty <= 1e-10:
-                        avg_entry = 0.0
+                    prev_q = qty_map.get(tr_sym, 0.0)
+                    prev_avg = avg_entry_map.get(tr_sym, 0.0)
+                    sold_q = min(prev_q, tr_amt)
+                    if sold_q > 0 and prev_avg > 0:
+                        pnl_val = (tr_cost * (sold_q / tr_amt) if tr_amt > 0 else tr_cost) - (prev_avg * sold_q)
+                        closed_pnls.append(pnl_val)
+                    rem_q = max(0.0, prev_q - sold_q)
+                    qty_map[tr_sym] = rem_q
+                    if rem_q <= 1e-10:
+                        avg_entry_map.pop(tr_sym, None)
                     cash += tr_cost
                     sell_count += 1
-                    closed_pnls.append(pnl_val)
-                    sell_markers.append((idx, tr_price))
+                    if tr_sym == symbol:
+                        sell_markers.append((idx, tr_price))
                 trade_rows.append({
                     't': tr_ts,
                     'time': (tr.timestamp + timedelta(hours=7)).strftime('%d/%m %H:%M') if tr.timestamp else '-',
-                    'symbol': tr.symbol or symbol,
+                    'symbol': tr_sym,
                     'side': side,
                     'price': round(tr_price, 4),
                     'amount': round(tr_amt, 6),
@@ -1083,7 +1149,8 @@ def build_forward_test_report(strategy: TradeSettings, user, client=None, lookba
                 })
                 trade_ptr += 1
 
-            equity_full.append(cash + qty * p)
+            holdings_val = sum(q * last_px_map.get(sym_k, 0.0) for sym_k, q in qty_map.items() if q > 1e-12)
+            equity_full.append(cash + holdings_val)
             bh_full.append(bh_qty * p)
             price_full.append(p)
             ts_full.append(ts)
@@ -1113,7 +1180,7 @@ def build_forward_test_report(strategy: TradeSettings, user, client=None, lookba
         equity_full or [initial_capital],
         bh_full or [initial_capital],
         closed_pnls,
-        len(trade_rows), buy_count, sell_count, 0.0, bars_per_year,
+        len(trade_rows), buy_count, sell_count, total_fees_fw, bars_per_year,
     )
 
     return {
@@ -1131,7 +1198,7 @@ def build_forward_test_report(strategy: TradeSettings, user, client=None, lookba
             'rsi_14': round(rsi_now, 1) if rsi_now is not None else None,
             'ema_20': round(ema20_now, 2) if ema20_now is not None else None,
             'ema_50': round(ema50_now, 2) if ema50_now is not None else None,
-            'checked_at': datetime.now().strftime('%H:%M:%S'),
+            'checked_at': datetime.now(tz=_BKK_TZ).strftime('%H:%M:%S'),
         },
         'labels': labels,
         'equity_curve': eq_curve,
@@ -1276,6 +1343,13 @@ def execute_forward_tick(strategy: TradeSettings, user, client=None):
         )
         if not res.get('ok'):
             return {'ok': False, 'error': res.get('message', 'Simulation BUY failed.')}
+        from app import db
+        strategy.last_run = datetime.utcnow()
+        strategy.last_entry_price = live_price
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
         return {
             'ok': True,
             'executed': True,
@@ -1286,18 +1360,28 @@ def execute_forward_tick(strategy: TradeSettings, user, client=None):
             'message_en': f'Executed simulation BUY {symbol} (฿{order_thb:,.2f} @ ฿{live_price:,.2f}).',
         }
 
-    # SELL
+    # SELL (scope strictly to this bot's own net position, capped by shared paper wallet)
     wallet = get_paper_wallet(user)
     base = symbol.split('_')[0] if '_' in symbol else symbol
-    held = float(wallet.get('holdings', {}).get(base, {}).get('amount', 0.0))
+    wallet_held = float(wallet.get('holdings', {}).get(base, {}).get('amount', 0.0))
+    bot_net_qty = 0.0
+    for tr in TradeHistory.query.filter_by(user_id=user.id, strategy_id=strategy.id).all():
+        if normalize_symbol(tr.symbol or symbol) != symbol:
+            continue
+        side_t = str(tr.side or '').upper()
+        if side_t == 'BUY':
+            bot_net_qty += float(tr.amount or 0.0)
+        elif side_t == 'SELL':
+            bot_net_qty = max(0.0, bot_net_qty - float(tr.amount or 0.0))
+    held = min(wallet_held, bot_net_qty)
     if held <= 0 or (held * live_price) < MIN_ORDER_THB:
         return {
             'ok': True,
             'executed': False,
             'action': 'SELL',
             'price': live_price,
-            'message_th': f'สัญญาณ SELL แต่ยังไม่มีเหรียญ {base} ในกระเป๋าจำลอง (฿0)',
-            'message_en': f'Signal is SELL, but no {base} balance held in simulation wallet.',
+            'message_th': f'สัญญาณ SELL แต่ยังไม่มีเหรียญ {base} ในพอร์ตของบอทนี้ (฿0)',
+            'message_en': f'Signal is SELL, but no {base} balance held by this bot.',
         }
 
     res = execute_paper_trade(
@@ -1306,6 +1390,12 @@ def execute_forward_tick(strategy: TradeSettings, user, client=None):
     )
     if not res.get('ok'):
         return {'ok': False, 'error': res.get('message', 'Simulation SELL failed.')}
+    from app import db
+    strategy.last_run = datetime.utcnow()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
     return {
         'ok': True,
         'executed': True,

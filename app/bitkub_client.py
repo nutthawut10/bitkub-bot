@@ -45,6 +45,11 @@ class _TTLCache:
                 expired = [k for k, (exp, _) in self._store.items() if now >= exp]
                 for k in expired:
                     self._store.pop(k, None)
+                if len(self._store) >= 512:
+                    # Bound memory under bursts of unique OHLC/user cache keys
+                    evict_order = sorted(self._store.items(), key=lambda kv: kv[1][0])
+                    for k, _ in evict_order[:len(self._store) - 255]:
+                        self._store.pop(k, None)
             self._store[key] = (expires_at, copy.deepcopy(value))
 
     def delete(self, key):

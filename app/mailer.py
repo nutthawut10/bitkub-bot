@@ -15,7 +15,9 @@ from email.message import EmailMessage
 import html
 import logging
 import os
+import re
 import smtplib
+import ssl
 
 from app.models import get_platform_setting
 
@@ -68,26 +70,31 @@ def is_gmail_configured() -> bool:
 def send_gmail_html(to_email: str, subject: str, html_body: str, text_body: str = '') -> dict:
     """Send an HTML + plain-text email via Gmail SMTP (STARTTLS on port 587)."""
     target = str(to_email or '').strip()
-    if not target or '@' not in target:
+    if not target or not re.fullmatch(r'[^@\s\r\n]+@[^@\s\r\n]+\.[^@\s\r\n]+', target):
         return {'ok': False, 'error': 'Invalid recipient email address'}
 
     cfg = get_gmail_config()
     if not cfg['configured']:
         return {'ok': False, 'error': 'Gmail SMTP is not configured or disabled'}
 
+    safe_subject = str(subject or '').replace('\r', ' ').replace('\n', ' ').strip()
+    safe_from_name = str(cfg['from_name'] or 'Stupid Bot').replace('\r', ' ').replace('\n', ' ').strip()
+    safe_from_email = str(cfg['email'] or '').replace('\r', '').replace('\n', '').strip()
+
     msg = EmailMessage()
-    msg['Subject'] = subject
-    msg['From'] = f"{cfg['from_name']} <{cfg['email']}>"
+    msg['Subject'] = safe_subject
+    msg['From'] = f'{safe_from_name} <{safe_from_email}>'
     msg['To'] = target
-    msg.set_content(text_body or subject)
+    msg.set_content(text_body or safe_subject)
     msg.add_alternative(html_body, subtype='html')
 
     try:
+        tls_ctx = ssl.create_default_context()
         with smtplib.SMTP(GMAIL_SMTP_HOST, GMAIL_SMTP_PORT, timeout=GMAIL_SMTP_TIMEOUT) as server:
             server.ehlo()
-            server.starttls()
+            server.starttls(context=tls_ctx)
             server.ehlo()
-            server.login(cfg['email'], cfg['app_password'])
+            server.login(safe_from_email, cfg['app_password'])
             server.send_message(msg)
         return {'ok': True, 'error': ''}
     except Exception as exc:

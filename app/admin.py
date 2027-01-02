@@ -4,6 +4,7 @@ from datetime import datetime
 import html
 from io import StringIO
 import csv
+import re
 
 from flask import Blueprint, Response, render_template, request, redirect, url_for, flash, abort
 from flask_login import login_required, current_user
@@ -68,7 +69,7 @@ def index():
         'active_bots': sum(1 for b in all_bots if b.is_active),
         'pending_payments': len(pending_orders),
         'unread_messages': len(unread_messages),
-        'open_reports': sum(1 for r in ContentReport.query.filter_by(status='OPEN').all()),
+        'open_reports': ContentReport.query.filter_by(status='OPEN').count(),
         'tester_new': 0,
         'tester_total': 0,
     }
@@ -172,7 +173,7 @@ def index():
 def update_gmail_config():
     smtp_email = (request.form.get('smtp_email') or '').strip().lower()
     smtp_app_password = (request.form.get('smtp_app_password') or '').strip().replace(' ', '')
-    smtp_from_name = (request.form.get('smtp_from_name') or 'Stupid Bot').strip()[:80] or 'Stupid Bot'
+    smtp_from_name = (request.form.get('smtp_from_name') or 'Stupid Bot').replace('\r', ' ').replace('\n', ' ').strip()[:80] or 'Stupid Bot'
     smtp_enabled = '1' if str(request.form.get('smtp_enabled') or '').strip().lower() in ('1', 'true', 'on', 'yes') else '0'
 
     existing_pw = get_platform_setting('smtp_app_password', '') or ''
@@ -181,11 +182,11 @@ def update_gmail_config():
         flash('กรุณากรอกอีเมล Gmail และ Google App Password 16 หลักให้ครบก่อนเปิดใช้งาน', 'warning')
         return _admin_redirect('gmail')
 
-    set_platform_setting('smtp_email', smtp_email, is_secret=False)
+    set_platform_setting('smtp_email', smtp_email, is_secret=False, commit=False)
     if smtp_app_password:
-        set_platform_setting('smtp_app_password', smtp_app_password, is_secret=True)
-    set_platform_setting('smtp_from_name', smtp_from_name, is_secret=False)
-    set_platform_setting('smtp_enabled', smtp_enabled, is_secret=False)
+        set_platform_setting('smtp_app_password', smtp_app_password, is_secret=True, commit=False)
+    set_platform_setting('smtp_from_name', smtp_from_name, is_secret=False, commit=False)
+    set_platform_setting('smtp_enabled', smtp_enabled, is_secret=False, commit=True)
     log_audit_event(current_user.id, 'ADMIN_GMAIL_CONFIG', f'enabled={smtp_enabled} email={smtp_email}', request.remote_addr or '')
     status_lbl = 'เปิดใช้งานแล้ว' if smtp_enabled == '1' else 'บันทึกไว้ (ยังปิดอยู่)'
     flash(f'บันทึกการตั้งค่า Gmail SMTP เรียบร้อยแล้ว — {status_lbl} (App Password เข้ารหัส Fernet)', 'success')
@@ -211,10 +212,10 @@ def toggle_gmail_enabled():
 @bp.route('/gmail-clear', methods=['POST'])
 @admin_required
 def clear_gmail_config():
-    set_platform_setting('smtp_app_password', '', is_secret=True)
-    set_platform_setting('smtp_enabled', '0', is_secret=False)
-    set_platform_setting('smtp_last_test_ok', '', is_secret=False)
-    set_platform_setting('smtp_last_test_msg', '', is_secret=False)
+    set_platform_setting('smtp_app_password', '', is_secret=True, commit=False)
+    set_platform_setting('smtp_enabled', '0', is_secret=False, commit=False)
+    set_platform_setting('smtp_last_test_ok', '', is_secret=False, commit=False)
+    set_platform_setting('smtp_last_test_msg', '', is_secret=False, commit=True)
     log_audit_event(current_user.id, 'ADMIN_GMAIL_CLEAR', 'cleared smtp_app_password and disabled smtp', request.remote_addr or '')
     flash('ล้าง Google App Password และปิดการยืนยันอีเมลเรียบร้อยแล้ว', 'info')
     return _admin_redirect('gmail')
@@ -376,7 +377,8 @@ def adjust_user_credits(user_id):
 
 
 def _admin_redirect(tab='users'):
-    return redirect(url_for('admin.index') + f'#{tab}')
+    safe_tab = re.sub(r'[^a-z0-9_-]', '', str(tab or 'users').strip().lower()) or 'users'
+    return redirect(url_for('admin.index') + f'#{safe_tab}')
 
 
 def _pause_user_bots(user_id):
@@ -404,9 +406,12 @@ def _approve_user(user, admin_id):
     user.approved_at = datetime.utcnow()
     user.approved_by_id = admin_id
     user.is_active_account = True
+
+
+def _send_approval_in_app_notify(user_id):
     try:
         from app.notify import notify_user
-        notify_user(user.id, 'APPROVAL', 'บัญชีของคุณได้รับการอนุมัติแล้ว — พร้อมใช้งานทุกฟีเจอร์!', target_url='/dashboard')
+        notify_user(user_id, 'APPROVAL', 'บัญชีของคุณได้รับการอนุมัติแล้ว — พร้อมใช้งานทุกฟีเจอร์!', target_url='/dashboard')
     except Exception:
         pass
 
@@ -428,6 +433,8 @@ def bulk_approve_users():
         approved_users.append(user)
         log_audit_event(current_user.id, 'ADMIN_APPROVE', f'user={user.username}', request.remote_addr or '', commit=False)
     db.session.commit()
+    for user in approved_users:
+        _send_approval_in_app_notify(user.id)
     for user in approved_users[:20]:
         _notify_approval(user, True)
     flash(f'อนุมัติสมาชิกแล้ว {len(approved_users)} บัญชี', 'success' if approved_users else 'info')
@@ -451,6 +458,7 @@ def update_user(user_id):
             return _admin_redirect(tab)
         _approve_user(user, current_user.id)
         db.session.commit()
+        _send_approval_in_app_notify(user.id)
         log_audit_event(current_user.id, 'ADMIN_APPROVE', f'user={user.username}', request.remote_addr or '')
         _notify_approval(user, True)
         flash(f'อนุมัติ {user.username} แล้ว สมาชิกเข้าใช้งานได้ทันที', 'success')
@@ -476,7 +484,11 @@ def update_user(user_id):
         if user.id == current_user.id:
             flash('ไม่สามารถระงับบัญชีตัวเองได้', 'warning')
             return _admin_redirect(tab)
-        user.is_active_account = not bool(user.is_active_account)
+        currently_active = True if user.is_active_account is None else bool(user.is_active_account)
+        if currently_active and get_user_role(user) == ROLE_ADMIN and count_active_admins() <= 1:
+            flash('ไม่สามารถระงับผู้ดูแลระบบคนสุดท้ายของระบบได้', 'warning')
+            return _admin_redirect(tab)
+        user.is_active_account = not currently_active
         if not user.is_active_account:
             _pause_user_bots(user.id)
             user.session_version = int(getattr(user, 'session_version', 1) or 1) + 1
@@ -506,6 +518,8 @@ def update_user(user_id):
         else:
             user.session_version = int(getattr(user, 'session_version', 1) or 1) + 1
         db.session.commit()
+        if target_role == ROLE_ADMIN:
+            _send_approval_in_app_notify(user.id)
         log_audit_event(
             current_user.id,
             'ADMIN_SET_ROLE',
@@ -594,8 +608,8 @@ def update_platform_settings():
     announcement = (request.form.get('system_announcement') or '').strip()
 
     if groq_key:
-        set_platform_setting('groq_api_key', groq_key, is_secret=True)
-    set_platform_setting('system_announcement', announcement, is_secret=False)
+        set_platform_setting('groq_api_key', groq_key, is_secret=True, commit=False)
+    set_platform_setting('system_announcement', announcement, is_secret=False, commit=True)
     log_audit_event(current_user.id, 'ADMIN_PLATFORM_SETTINGS', f'groq_updated={int(bool(groq_key))}', request.remote_addr or '')
 
     flash('บันทึกการตั้งค่าระบบ (Platform Settings) เรียบร้อยแล้ว', 'success')

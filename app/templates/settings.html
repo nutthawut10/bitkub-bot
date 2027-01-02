@@ -16,7 +16,7 @@
             <div class="d-flex align-items-center gap-3 min-w-0">
                 <div class="d-flex align-items-center justify-content-center rounded-circle text-white fw-bold flex-shrink-0 overflow-hidden"
                      style="width:52px;height:52px;font-size:1.05rem;background:{{ s_color }};">
-                    <img src="{{ s_avatar_url }}" alt="{{ s_display }}" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;display:{{ 'block' if s_avatar_url else 'none' }};">
+                    <img {% if s_avatar_url %}src="{{ s_avatar_url }}"{% endif %} alt="{{ s_display }}" data-user-avatar-img style="width:100%;height:100%;object-fit:cover;display:{{ 'block' if s_avatar_url else 'none' }};">
                     <span data-user-avatar-initials style="display:{{ 'none' if s_avatar_url else 'inline' }};">{{ s_initials }}</span>
                 </div>
                 <div class="min-w-0">
@@ -46,7 +46,7 @@
                     <i class="fas fa-user me-1"></i>โปรไฟล์ของฉัน
                 </a>
                 {% if current_user.is_admin %}
-                <a href="/admin" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold">
+                <a href="/admin/" class="ios-btn-secondary ios-btn-sm px-3 py-2 fw-semibold">
                     <i class="fas fa-shield-halved me-1"></i>ตั้งค่าระบบ (Admin)
                 </a>
                 {% endif %}
@@ -117,7 +117,7 @@
                             <label for="api_secret" class="form-label small fw-semibold text-secondary" data-i18n="settings.api_secret">API Secret</label>
                             <div class="input-group">
                                 <input type="password" class="form-control ios-input font-monospace" id="api_secret" name="api_secret"
-                                       value="{{ current_user.bitkub_api_secret or '' }}"
+                                       value=""
                                        placeholder="{{ 'เว้นว่างหากใช้ค่าเดิม หรือกรอกใหม่' if has_api_keys else 'กรอก Bitkub API Secret ส่วนตัว' }}"
                                        autocomplete="off" {% if not has_api_keys %}required{% endif %}>
                                 <button type="button" class="btn ios-btn-secondary px-3" onclick="toggleSecretVisibility('api_secret', this)" title="แสดง/ซ่อน API Secret" aria-label="แสดงหรือซ่อน API Secret">
@@ -140,7 +140,8 @@
 
                     {% if has_api_keys %}
                     <form method="POST" action="{{ url_for('main.settings') }}" id="clearApiKeysForm" class="mt-3 pt-3 border-top" style="border-color: var(--ios-separator) !important;"
-                          onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ตัดการเชื่อมต่อ API Key', 'ต้องการลบ Bitkub API Key & Secret ออกจากบัญชี @{{ current_user.username }} ใช่หรือไม่?', function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true, confirmText: 'ลบ API Key' }); } else { f.dataset.confirmed = '1'; f.submit(); } return false;">
+                          data-confirm-msg="ต้องการลบ Bitkub API Key &amp; Secret ออกจากบัญชี @{{ current_user.username }} ใช่หรือไม่?"
+                          onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; var msg = f.dataset.confirmMsg || 'ต้องการลบ API Key ใช่หรือไม่?'; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ตัดการเชื่อมต่อ API Key', msg, function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true, confirmText: 'ลบ API Key' }); } else if (window.confirm(msg)) { f.dataset.confirmed = '1'; f.submit(); } return false;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="action" value="clear_keys">
                         <button type="submit" class="ios-btn-danger ios-btn-sm w-100 py-2 fw-semibold">
@@ -328,10 +329,10 @@
                         </div>
                     </div>
                     <form method="POST" action="{{ url_for('main.settings') }}" id="deleteAccountForm" class="d-flex flex-column gap-2 mt-2"
-                          onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ยืนยันการลบบัญชีถาวร', 'การดำเนินการนี้ไม่สามารถย้อนกลับได้ ข้อมูลบอทและประวัติทั้งหมดจะถูกลบถาวร ต้องการดำเนินการต่อหรือไม่?', function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true, confirmText: 'ลบบัญชีถาวร' }); } else { f.dataset.confirmed = '1'; f.submit(); } return false;">
+                          onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; var msg = 'การดำเนินการนี้ไม่สามารถย้อนกลับได้ ข้อมูลบอทและประวัติทั้งหมดจะถูกลบถาวร ต้องการดำเนินการต่อหรือไม่?'; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ยืนยันการลบบัญชีถาวร', msg, function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true, confirmText: 'ลบบัญชีถาวร' }); } else if (window.confirm(msg)) { f.dataset.confirmed = '1'; f.submit(); } return false;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="form_section" value="delete_account">
-                        <input type="password" name="delete_password" class="form-control ios-input" placeholder="กรอกรหัสผ่านปัจจุบันเพื่อยืนยันการลบบัญชี" required autocomplete="current-password">
+                        <input type="password" name="delete_password" class="form-control ios-input" placeholder="กรอกรหัสผ่านปัจจุบันเพื่อยืนยันการลบบัญชี" aria-label="รหัสผ่านปัจจุบันเพื่อยืนยันการลบบัญชี" required autocomplete="current-password">
                         <button type="submit" class="ios-btn-danger ios-btn-sm py-2 fw-semibold">
                             <i class="fas fa-trash-alt me-1"></i>ลบบัญชีและข้อมูลทั้งหมดถาวร
                         </button>
@@ -687,7 +688,7 @@ async function uploadSettingsAvatar(input) {
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
                 body: JSON.stringify({ csrf_token: csrfToken, api_key: apiKey, api_secret: apiSecret })
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             box.textContent = '';
             const icon = document.createElement('i');
             if (data.ok && data.connected) {
@@ -760,6 +761,10 @@ async function uploadSettingsAvatar(input) {
             const data = await res.json().catch(() => ({}));
             if (window.IOSUI && window.IOSUI.toast) {
                 window.IOSUI.toast(data.ok ? 'ส่งข้อความทดสอบเข้า LINE ของคุณแล้ว!' : (data.error || 'ส่งไม่สำเร็จ'), data.ok ? 'success' : 'danger');
+            }
+        } catch (e) {
+            if (window.IOSUI && window.IOSUI.toast) {
+                window.IOSUI.toast('เกิดข้อผิดพลาดในการเชื่อมต่อ', 'danger');
             }
         } finally {
             btn.disabled = false;

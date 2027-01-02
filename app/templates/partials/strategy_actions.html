@@ -46,6 +46,12 @@
             data-ai-model="{{ s.ai_model or 'openai/gpt-oss-120b' }}"
             data-wallet-id="{{ s.wallet_id or '' }}"
             data-max-allocation="{{ s.max_allocation_thb or 0 }}"
+            data-safety-order-count="{{ s.safety_order_count or 0 }}"
+            data-safety-order-step-pct="{{ s.safety_order_step_pct if s.safety_order_step_pct is not none else 2.0 }}"
+            data-safety-order-volume-scale="{{ s.safety_order_volume_scale if s.safety_order_volume_scale is not none else 1.5 }}"
+            data-sizing-mode="{{ s.sizing_mode or 'FIXED' }}"
+            data-wallet-deploy-pct="{{ s.wallet_deploy_pct if s.wallet_deploy_pct is not none else 100 }}"
+            data-deploy-topup-in-trend="{{ 'true' if (s.deploy_topup_in_trend is not defined or s.deploy_topup_in_trend != False) else 'false' }}"
             data-custom-rules="{{ (s.custom_rules_json or '')|e }}">
         <i class="fas fa-sliders"></i>
         <span>แก้ไข</span>
@@ -54,7 +60,10 @@
     <button type="button"
             class="bot-action-btn"
             title="Backtest &amp; Forward Test"
-            onclick="window.BacktestModal && window.BacktestModal.openForBot({{ s.id }}, '{{ s.symbol }}', '{{ s.strategy_type }}', 'backtest')">
+            data-bot-id="{{ s.id }}"
+            data-bot-symbol="{{ s.symbol }}"
+            data-bot-type="{{ s.strategy_type }}"
+            onclick="window.BacktestModal && window.BacktestModal.openForBot(Number(this.dataset.botId), this.dataset.botSymbol, this.dataset.botType, 'backtest')">
         <i class="fas fa-chart-area"></i>
         <span>ทดสอบ</span>
     </button>
@@ -63,13 +72,15 @@
             class="bot-action-btn"
             title="คู่มือ Animation"
             data-i18n-title="bot.animated_guide"
-            onclick="openGuideForStrategy('{{ s.strategy_type }}')">
+            data-bot-type="{{ s.strategy_type }}"
+            onclick="openGuideForStrategy(this.dataset.botType)">
         <i class="fas fa-circle-play"></i>
         <span>คู่มือ</span>
     </button>
 
     <form method="POST" action="{{ url_for('main.delete_strategy', id=s.id) }}" class="m-0"
-          onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ลบกลยุทธ์', 'ลบกลยุทธ์ {{ s.symbol }} ({{ s.strategy_type }}) ใช่หรือไม่?', function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true }); } else { f.dataset.confirmed = '1'; f.submit(); } return false;">
+          data-confirm-msg="ลบกลยุทธ์ {{ s.symbol }} ({{ s.strategy_type }}) ใช่หรือไม่?"
+          onsubmit="if (this.dataset.confirmed === '1') return true; event.preventDefault(); var f = this; var msg = f.dataset.confirmMsg || 'ต้องการลบกลยุทธ์นี้ใช่หรือไม่?'; if (window.IOSUI && window.IOSUI.confirm) { window.IOSUI.confirm('ลบกลยุทธ์', msg, function() { f.dataset.confirmed = '1'; f.submit(); }, { danger: true }); } else if (window.confirm(msg)) { f.dataset.confirmed = '1'; f.submit(); } return false;">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="bot-action-btn is-danger" title="ลบกลยุทธ์" aria-label="ลบกลยุทธ์">
             <i class="fas fa-trash-alt"></i>

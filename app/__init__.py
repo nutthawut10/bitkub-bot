@@ -118,6 +118,7 @@ def create_app(config_class=Config):
                         '/download/tester', '/download/tester/status',
                         '/api/app-version', '/.well-known/assetlinks.json',
                         '/robots.txt', '/sitemap.xml', '/llms.txt',
+                        '/resend-verification', '/sw.js',
                     )
                     or request.path.startswith('/static/')
                     or request.path.startswith('/verify-email')
@@ -291,6 +292,10 @@ def create_app(config_class=Config):
 
     @app.errorhandler(500)
     def server_error(e):
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
         if _is_json_request():
             return jsonify({'error': 'Internal server error'}), 500
         return render_template('error.html', code=500, message='Something went wrong. Please try again.'), 500

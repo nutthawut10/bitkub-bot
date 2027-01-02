@@ -126,6 +126,11 @@ def _profile_is_indexable(path):
             return False
         return user.is_public_profile is not False
     except Exception:
+        try:
+            from app import db
+            db.session.rollback()
+        except Exception:
+            pass
         return False
 
 
@@ -304,7 +309,11 @@ def sitemap_xml():
             lastmod = user.created_at.strftime('%Y-%m-%d') if user.created_at else today
             entries.append(_url_entry(f'{base_url}/u/{quote(username, safe="")}', lastmod, 'weekly', '0.6'))
     except Exception:
-        pass
+        try:
+            from app import db
+            db.session.rollback()
+        except Exception:
+            pass
 
     try:
         posts = (
@@ -319,7 +328,11 @@ def sitemap_xml():
             lastmod = post.created_at.strftime('%Y-%m-%d') if post.created_at else today
             entries.append(_url_entry(f'{base_url}/community?post={int(post.id)}', lastmod, 'weekly', '0.5'))
     except Exception:
-        pass
+        try:
+            from app import db
+            db.session.rollback()
+        except Exception:
+            pass
 
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'

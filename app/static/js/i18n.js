@@ -784,7 +784,8 @@
     };
 
     function getLang() {
-        const saved = localStorage.getItem(LANG_KEY);
+        let saved = null;
+        try { saved = localStorage.getItem(LANG_KEY); } catch (_) {}
         return saved === 'en' ? 'en' : 'th';
     }
 
@@ -844,7 +845,7 @@
 
     function setLang(lang) {
         const normalized = lang === 'en' ? 'en' : 'th';
-        localStorage.setItem(LANG_KEY, normalized);
+        try { localStorage.setItem(LANG_KEY, normalized); } catch (_) {}
         apply(document);
         window.dispatchEvent(new CustomEvent('langchange', { detail: { lang: normalized } }));
     }

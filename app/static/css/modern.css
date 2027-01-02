@@ -9,11 +9,11 @@
     --ios-blue-hover: #0058D6;
     --ios-indigo: #4F46E5;
     --ios-purple: #6366F1;
-    --ios-green: #0D9468;
+    --ios-green: #0A7A55;
     --ios-teal: #0A6CF5;
     --tc-teal: #0A6CF5;
     --tc-teal-hover: #0058D6;
-    --ios-orange: #D97706;
+    --ios-orange: #B45309;
     --ios-red: #E11D48;
     --ios-yellow: #CA8A04;
 
@@ -24,7 +24,7 @@
     --ios-bg: #F2F5FA;
     --ios-text: #0F172A;
     --ios-text-secondary: #526277;
-    --ios-text-tertiary: #7C8CA1;
+    --ios-text-tertiary: #5E6E82;
 
     --ios-glass-bg: #FFFFFF;
     --ios-card-bg: var(--ios-glass-bg);
@@ -83,7 +83,7 @@
     --ios-bg: #080E18;
     --ios-text: #F0F4FA;
     --ios-text-secondary: #98A7BC;
-    --ios-text-tertiary: #6C7D96;
+    --ios-text-tertiary: #7E91AA;
 
     --ios-glass-bg: #111A2B;
     --ios-card-bg: var(--ios-glass-bg);
@@ -6338,6 +6338,7 @@ canvas {
 }
 .notif-action-strip {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     padding: 8px 10px;
@@ -6366,7 +6367,7 @@ canvas {
     background: #0E1728;
     border-color: rgba(107, 168, 224, 0.24);
 }
-.notif-enable-pill { flex: 1 1 auto; text-align: center; }
+.notif-enable-pill { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 .notif-enable-pill.is-enabled {
     background: rgba(16, 185, 129, 0.12);
     border-color: rgba(16, 185, 129, 0.35);
@@ -6435,7 +6436,7 @@ canvas {
 }
 .notif-type-icon.is-bot { background: rgba(37, 99, 235, 0.14); color: #2563EB; }
 .notif-type-icon.is-ok { background: rgba(16, 185, 129, 0.14); color: #059669; }
-.notif-type-icon.is-warn { background: rgba(245, 158, 11, 0.16); color: #D97706; }
+.notif-type-icon.is-warn { background: rgba(245, 158, 11, 0.16); color: #B45309; }
 .notif-type-icon.is-social { background: rgba(139, 92, 246, 0.14); color: #7C3AED; }
 .notif-type-icon.is-info { background: rgba(100, 116, 139, 0.14); color: var(--ios-blue); }
 [data-bs-theme="dark"] .notif-type-icon.is-bot { color: #60A5FA; }
@@ -7004,10 +7005,14 @@ body {
     align-items: center;
     gap: 2px;
     padding: 3px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
     border-radius: 999px;
     background: var(--ios-segmented-bg);
     border: 1px solid var(--ios-glass-border);
 }
+.ios26-filter-pills::-webkit-scrollbar { display: none; }
 .ios26-filter-pill {
     appearance: none;
     border: none;
@@ -7234,6 +7239,7 @@ body {
     display: flex;
     align-items: center;
     gap: 10px;
+    min-width: 0;
 }
 .wallet-v2-icon {
     width: 38px;
@@ -7331,6 +7337,9 @@ body {
 .wallet-v2-btn {
     appearance: none;
     flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     height: 34px;
     padding: 0 10px;
     border-radius: 999px;
@@ -7346,6 +7355,15 @@ body {
     cursor: pointer;
     white-space: nowrap;
     transition: transform 0.12s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+@media (max-width: 420px) {
+    .wallet-v2-actions {
+        flex-wrap: wrap;
+    }
+    .wallet-v2-btn {
+        flex: 1 1 auto;
+        padding: 0 9px;
+    }
 }
 .wallet-v2-btn i { font-size: 0.68rem; }
 .wallet-v2-btn:hover {

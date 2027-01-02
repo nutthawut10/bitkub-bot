@@ -9,7 +9,8 @@
     const THEME_KEY = 'theme';
 
     function getPreferredTheme() {
-        const saved = localStorage.getItem(THEME_KEY);
+        let saved = null;
+        try { saved = localStorage.getItem(THEME_KEY); } catch (_) {}
         if (saved === 'dark' || saved === 'light') return saved;
         if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
             return 'dark';
@@ -20,7 +21,7 @@
     function applyTheme(theme) {
         const html = document.documentElement;
         html.setAttribute('data-bs-theme', theme);
-        localStorage.setItem(THEME_KEY, theme);
+        try { localStorage.setItem(THEME_KEY, theme); } catch (_) {}
 
         // Update theme-color meta tag for iOS status bar
         const metaTheme = document.querySelector('meta[name="theme-color"]');
@@ -81,10 +82,13 @@
     }
 
     function formatCompactTHB(value) {
-        const n = Number(value || 0);
-        if (Math.abs(n) >= 1000000) return '฿' + (n / 1000000).toFixed(2) + 'M';
-        if (Math.abs(n) >= 1000) return '฿' + (n / 1000).toFixed(1) + 'k';
-        return '฿' + n.toLocaleString('en-US', { maximumFractionDigits: 0 });
+        const raw = Number(value);
+        const n = Number.isFinite(raw) ? raw : 0;
+        const sign = n < 0 ? '-' : '';
+        const abs = Math.abs(n);
+        if (abs >= 1000000) return sign + '฿' + (abs / 1000000).toFixed(2) + 'M';
+        if (abs >= 1000) return sign + '฿' + (abs / 1000).toFixed(1) + 'k';
+        return sign + '฿' + (abs < 0.5 ? 0 : abs).toLocaleString('en-US', { maximumFractionDigits: 0 });
     }
 
     function chartPlugins() {
@@ -313,8 +317,12 @@
     };
 
     function formatTHB(value, decimals = 2) {
-        const num = Number(value) || 0;
-        return '฿' + num.toLocaleString('en-US', {
+        const raw = Number(value);
+        let num = Number.isFinite(raw) ? raw : 0;
+        const threshold = Math.pow(10, -decimals) / 2;
+        if (Math.abs(num) < threshold) num = 0;
+        const sign = num < 0 ? '-' : '';
+        return sign + '฿' + Math.abs(num).toLocaleString('en-US', {
             minimumFractionDigits: decimals,
             maximumFractionDigits: decimals
         });
@@ -454,7 +462,11 @@
                 const tok = getCsrfToken();
                 if (tok) headers['X-CSRFToken'] = tok;
             }
-            if (opts.body && typeof opts.body === 'object' && !(opts.body instanceof FormData)) {
+            const isRawBody = (opts.body instanceof FormData) ||
+                (typeof URLSearchParams !== 'undefined' && opts.body instanceof URLSearchParams) ||
+                (typeof Blob !== 'undefined' && opts.body instanceof Blob) ||
+                (typeof ArrayBuffer !== 'undefined' && (opts.body instanceof ArrayBuffer || ArrayBuffer.isView(opts.body)));
+            if (opts.body && typeof opts.body === 'object' && !isRawBody) {
                 if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
                 opts = Object.assign({}, opts, { body: JSON.stringify(opts.body) });
             }
@@ -465,6 +477,11 @@
             let data = null;
             if (ct.includes('application/json')) {
                 try { data = await res.json(); } catch (_) { data = null; }
+            }
+            if (res.redirected && ct.includes('text/html') && /\/login(\?|$)/.test(res.url || '')) {
+                const loginMsg = 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่';
+                if (!opts.silent) showToast(loginMsg, 'danger');
+                return { ok: false, status: 401, error: loginMsg };
             }
             if (!res.ok) {
                 let errMsg = (data && (data.error || data.message)) || '';
@@ -614,7 +631,7 @@
         document.addEventListener('touchend', function (e) {
             const now = Date.now();
             if (now - lastTouchEnd <= 300) {
-                if (!e.target.closest('button, a, input, select, textarea, label')) {
+                if (!(e.target && e.target.closest && e.target.closest('button, a, input, select, textarea, label'))) {
                     e.preventDefault();
                 }
             }
@@ -632,7 +649,7 @@
         document.addEventListener('touchstart', (e) => {
             if (!e.touches || e.touches.length !== 1) return;
             if (window.scrollY > 2) return;
-            if (e.target.closest('input, textarea, select, .modal, .web-chat-panel, .ios-more-sheet, .modern-select-sheet')) return;
+            if (e.target && e.target.closest && e.target.closest('input, textarea, select, .modal, .web-chat-panel, .ios-more-sheet, .modern-select-sheet')) return;
             ptrStartY = e.touches[0].clientY;
             ptrDelta = 0;
             ptrArmed = true;
@@ -685,5 +702,8 @@
         sync();
     }
 
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('.social-composer-modern .social-composer-input').forEach(bindComposer);
+    });
     document.querySelectorAll('.social-composer-modern .social-composer-input').forEach(bindComposer);
 })();

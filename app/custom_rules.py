@@ -59,7 +59,7 @@ def sanitize_rule(raw) -> dict | None:
     return {
         'metric': metric,
         'op': op,
-        'value': round(value, 4),
+        'value': round(value, 8) if metric in ('price', 'ema') else round(value, 4),
         'period': period,
         'lookback': lookback,
     }
@@ -78,11 +78,13 @@ def sanitize_ruleset(raw) -> dict:
         match = 'ALL'
     buy = []
     sell = []
-    for item in (raw.get('buy') or [])[:MAX_RULES]:
+    buy_raw = raw.get('buy') if isinstance(raw.get('buy'), list) else []
+    sell_raw = raw.get('sell') if isinstance(raw.get('sell'), list) else []
+    for item in buy_raw[:MAX_RULES]:
         cleaned = sanitize_rule(item)
         if cleaned:
             buy.append(cleaned)
-    for item in (raw.get('sell') or [])[:MAX_RULES]:
+    for item in sell_raw[:MAX_RULES]:
         cleaned = sanitize_rule(item)
         if cleaned:
             sell.append(cleaned)

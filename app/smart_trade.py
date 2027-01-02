@@ -144,7 +144,7 @@ def _parse_tp_targets(raw_targets, base_price: float = 0.0) -> tuple:
         if pct > 500.0:
             return False, 'TP target % must be <= 500%'
         total_vol += vol
-        price = round(base_price * (1.0 + pct / 100.0), 4) if base_price > 0 else _safe_float(item.get('price'), 0.0)
+        price = round(base_price * (1.0 + pct / 100.0), 8) if base_price > 0 else _safe_float(item.get('price'), 0.0)
         cleaned.append({
             'pct': round(pct, 2),
             'volume_pct': round(vol, 2),
@@ -178,13 +178,13 @@ def serialize_smart_trade(st: SmartTrade, tickers: dict = None) -> dict:
     tp_targets = _load_tp_targets(st)
     for t in tp_targets:
         if entry_ref > 0 and not t.get('price'):
-            t['price'] = round(entry_ref * (1.0 + float(t.get('pct', 0)) / 100.0), 4)
+            t['price'] = round(entry_ref * (1.0 + float(t.get('pct', 0)) / 100.0), 8)
 
     sl_price = 0.0
     if st.sl_moved_to_be and entry_ref > 0:
-        sl_price = round(entry_ref, 4)
+        sl_price = round(entry_ref, 8)
     elif (st.sl_pct or 0) > 0 and entry_ref > 0:
-        sl_price = round(entry_ref * (1.0 - float(st.sl_pct) / 100.0), 4)
+        sl_price = round(entry_ref * (1.0 - float(st.sl_pct) / 100.0), 8)
 
     unrealized_pnl_thb = 0.0
     unrealized_pnl_pct = 0.0
@@ -254,7 +254,7 @@ def _execute_smart_buy(user: User, symbol: str, amount_thb: float, live_price: f
     fill_amt = _safe_float(res_obj.get('amt'), amount_thb)
     fill_rat = _safe_float(res_obj.get('rat'), 0.0)
 
-    qty = fill_rec if fill_rec > 0 else (fill_amt / live_price)
+    qty = fill_rec if fill_rec > 0 else (max(0.0, fill_amt - fill_fee) / live_price)
     fill_px = fill_rat if fill_rat > 0 else (fill_amt / qty if qty > 0 else live_price)
 
     db.session.add(TradeHistory(
@@ -296,20 +296,7 @@ def _execute_smart_sell(st: SmartTrade, user: User, sell_qty: float, live_price:
             strategy_label=f'[PAPER] {label}'[:64],
         )
         if not res.get('ok'):
-            # Fallback if paper wallet holding differs slightly due to rounding: still close SmartTrade cleanly
-            logger.debug('SmartTrade paper sell fallback (%s): %s', st.id, res.get('message'))
-            db.session.add(TradeHistory(
-                user_id=user.id,
-                symbol=norm_sym,
-                side='SELL',
-                price=live_price,
-                amount=qty,
-                cost=qty * live_price,
-                fee=round(qty * live_price * 0.0025, 4),
-                strategy_label=f'[PAPER] {label}'[:64],
-                is_paper=True,
-                timestamp=datetime.utcnow(),
-            ))
+            return False, 0.0, 0.0, res.get('message') or 'Insufficient paper balance'
         fill_px = live_price
         fee_thb = qty * live_price * 0.0025
     else:
@@ -324,14 +311,15 @@ def _execute_smart_sell(st: SmartTrade, user: User, sell_qty: float, live_price:
         fill_amt = _safe_float(res_obj.get('amt'), qty)
         fill_rec = _safe_float(res_obj.get('rec'), qty * live_price)
         fill_rat = _safe_float(res_obj.get('rat'), 0.0)
-        qty = min(fill_amt if fill_amt > 0 else qty, float(st.qty_remaining or qty))
-        fill_px = fill_rat if fill_rat > 0 else (fill_rec / qty if qty > 0 else live_price)
+        exec_qty = fill_amt if fill_amt > 0 else qty
+        fill_px = fill_rat if fill_rat > 0 else (fill_rec / exec_qty if exec_qty > 0 else live_price)
+        qty = min(exec_qty, float(st.qty_remaining or exec_qty))
         db.session.add(TradeHistory(
             user_id=user.id,
             symbol=norm_sym,
             side='SELL',
             price=fill_px,
-            amount=qty,
+            amount=exec_qty,
             cost=fill_rec,
             fee=fee_thb,
             strategy_label=label[:64],
@@ -361,14 +349,21 @@ def smart_trade_page():
     tickers = _safe_tickers()
     available_symbols, symbol_prices = _extract_symbols_and_prices(tickers)
 
-    rows = (
+    open_rows = (
         SmartTrade.query.filter_by(user_id=current_user.id)
+        .filter(SmartTrade.status.in_(['ACTIVE', 'PENDING']))
         .order_by(SmartTrade.created_at.desc())
-        .limit(60)
         .all()
     )
-    active_trades = [serialize_smart_trade(r, tickers) for r in rows if r.status in ('ACTIVE', 'PENDING')]
-    history_trades = [serialize_smart_trade(r, tickers) for r in rows if r.status in ('CLOSED', 'CANCELLED')][:25]
+    hist_rows = (
+        SmartTrade.query.filter_by(user_id=current_user.id)
+        .filter(SmartTrade.status.in_(['CLOSED', 'CANCELLED']))
+        .order_by(SmartTrade.created_at.desc())
+        .limit(25)
+        .all()
+    )
+    active_trades = [serialize_smart_trade(r, tickers) for r in open_rows]
+    history_trades = [serialize_smart_trade(r, tickers) for r in hist_rows]
 
     live_thb = None
     if current_user.bitkub_api_key and current_user.bitkub_api_secret:
@@ -403,7 +398,7 @@ def api_create_smart_trade():
     if not isinstance(data, dict):
         data = {}
 
-    symbol = to_order_symbol((data.get('symbol') or 'BTC_THB').strip().upper())
+    symbol = to_order_symbol(str(data.get('symbol') or 'BTC_THB').strip().upper())
     if not symbol or '_' not in symbol:
         return jsonify({'ok': False, 'error': 'Invalid symbol'}), 400
 
@@ -498,8 +493,13 @@ def api_create_smart_trade():
             created_at=datetime.utcnow(),
         )
 
-    db.session.add(st)
-    db.session.commit()
+    try:
+        db.session.add(st)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception('api_create_smart_trade commit failed for user_id=%s', current_user.id)
+        return jsonify({'ok': False, 'error': 'ไม่สามารถบันทึก SmartTrade ได้ กรุณาลองใหม่'}), 500
     return jsonify({
         'ok': True,
         'smart_trade': serialize_smart_trade(st, tickers),
@@ -511,10 +511,17 @@ def api_create_smart_trade():
 @login_required
 def api_list_smart_trades():
     tickers = _safe_tickers()
-    rows = (
+    open_rows = (
         SmartTrade.query.filter_by(user_id=current_user.id)
+        .filter(SmartTrade.status.in_(['ACTIVE', 'PENDING']))
         .order_by(SmartTrade.created_at.desc())
-        .limit(80)
+        .all()
+    )
+    hist_rows = (
+        SmartTrade.query.filter_by(user_id=current_user.id)
+        .filter(SmartTrade.status.in_(['CLOSED', 'CANCELLED']))
+        .order_by(SmartTrade.created_at.desc())
+        .limit(30)
         .all()
     )
     active = []
@@ -523,18 +530,18 @@ def api_list_smart_trades():
     realized_sum = 0.0
     pending_count = 0
 
-    for r in rows:
+    for r in open_rows:
         item = serialize_smart_trade(r, tickers)
         realized_sum += item['realized_pnl_thb']
-        if r.status in ('ACTIVE', 'PENDING'):
-            active.append(item)
-            if r.status == 'ACTIVE':
-                unrealized_sum += item['unrealized_pnl_thb']
-            else:
-                pending_count += 1
+        active.append(item)
+        if r.status == 'ACTIVE':
+            unrealized_sum += item['unrealized_pnl_thb']
         else:
-            if len(history) < 30:
-                history.append(item)
+            pending_count += 1
+    for r in hist_rows:
+        item = serialize_smart_trade(r, tickers)
+        realized_sum += item['realized_pnl_thb']
+        history.append(item)
 
     return jsonify({
         'ok': True,
@@ -553,7 +560,7 @@ def api_list_smart_trades():
 @bp.route('/api/smart-trade/<int:st_id>/close', methods=['POST'])
 @login_required
 def api_close_smart_trade(st_id):
-    st = SmartTrade.query.filter_by(id=st_id, user_id=current_user.id).first()
+    st = SmartTrade.query.filter_by(id=st_id, user_id=current_user.id).with_for_update().first()
     if st is None:
         return jsonify({'ok': False, 'error': 'SmartTrade not found'}), 404
     if st.status != 'ACTIVE':
@@ -571,7 +578,12 @@ def api_close_smart_trade(st_id):
     st.status = 'CLOSED'
     st.qty_remaining = 0.0
     st.closed_at = datetime.utcnow()
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logger.exception('api_close_smart_trade commit failed for st_id=%s', st_id)
+        return jsonify({'ok': False, 'error': 'ไม่สามารถปิด SmartTrade ได้ กรุณาลองใหม่'}), 500
     return jsonify({
         'ok': True,
         'smart_trade': serialize_smart_trade(st, tickers),
@@ -582,7 +594,7 @@ def api_close_smart_trade(st_id):
 @bp.route('/api/smart-trade/<int:st_id>/cancel', methods=['POST'])
 @login_required
 def api_cancel_smart_trade(st_id):
-    st = SmartTrade.query.filter_by(id=st_id, user_id=current_user.id).first()
+    st = SmartTrade.query.filter_by(id=st_id, user_id=current_user.id).with_for_update().first()
     if st is None:
         return jsonify({'ok': False, 'error': 'SmartTrade not found'}), 404
     if st.status != 'PENDING':
@@ -590,7 +602,11 @@ def api_cancel_smart_trade(st_id):
 
     st.status = 'CANCELLED'
     st.closed_at = datetime.utcnow()
-    db.session.commit()
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return jsonify({'ok': False, 'error': 'ไม่สามารถยกเลิก SmartTrade ได้ กรุณาลองใหม่'}), 500
     return jsonify({'ok': True, 'smart_trade': serialize_smart_trade(st, {})}), 200
 
 
@@ -609,12 +625,14 @@ def evaluate_smart_trades_cycle(app, tickers: dict = None) -> dict:
     stats = {'filled_limits': 0, 'tp_hits': 0, 'sl_hits': 0, 'trailing_hits': 0}
     with app.app_context():
         try:
-            open_trades = (
-                SmartTrade.query.filter(SmartTrade.status.in_(['PENDING', 'ACTIVE']))
+            open_ids = [
+                row[0]
+                for row in db.session.query(SmartTrade.id)
+                .filter(SmartTrade.status.in_(['PENDING', 'ACTIVE']))
                 .order_by(SmartTrade.id.asc())
                 .all()
-            )
-            if not open_trades:
+            ]
+            if not open_ids:
                 return stats
 
             tk = tickers if isinstance(tickers, dict) else _safe_tickers()
@@ -622,13 +640,20 @@ def evaluate_smart_trades_cycle(app, tickers: dict = None) -> dict:
                 return stats
 
             now_utc = datetime.utcnow()
-            for st in open_trades:
+            for st_id in open_ids:
+                st = None
                 try:
+                    st = SmartTrade.query.filter_by(id=st_id).with_for_update().first()
+                    if st is None or st.status not in ('PENDING', 'ACTIVE'):
+                        db.session.rollback()
+                        continue
                     live_price = _resolve_price(tk, st.symbol)
                     if live_price <= 0:
+                        db.session.rollback()
                         continue
                     user = db.session.get(User, st.user_id)
-                    if user is None or getattr(user, 'is_active_account', True) is False:
+                    if user is None or not getattr(user, 'can_use_app', getattr(user, 'is_active_account', True)):
+                        db.session.rollback()
                         continue
 
                     # 1. PENDING Limit Entry Fill
@@ -680,9 +705,8 @@ def evaluate_smart_trades_cycle(app, tickers: dict = None) -> dict:
                             stats['sl_hits'] += 1
                         continue
 
-                    # 2b. Multi-Step Split TP1 / TP2 / TP3 check
+                    # 2b. Multi-Step Split TP1 / TP2 / TP3 check (commit immediately per filled order)
                     targets = _load_tp_targets(st)
-                    targets_changed = False
                     for idx, tgt in enumerate(targets):
                         if tgt.get('hit'):
                             continue
@@ -698,19 +722,20 @@ def evaluate_smart_trades_cycle(app, tickers: dict = None) -> dict:
                             if ok_s:
                                 tgt['hit'] = True
                                 tgt['hit_at'] = now_utc.isoformat()
-                                targets_changed = True
-                                stats['tp_hits'] += 1
                                 if idx == 0 and st.move_sl_to_breakeven:
                                     st.sl_moved_to_be = True
+                                st.tp_targets_json = json.dumps(targets)
+                                if st.qty_remaining <= 1e-8 or (st.qty_remaining * live_price) < 1.0:
+                                    st.status = 'CLOSED'
+                                    st.qty_remaining = 0.0
+                                    st.closed_at = now_utc
+                                db.session.commit()
+                                stats['tp_hits'] += 1
+                                if st.status == 'CLOSED':
+                                    break
 
-                    if targets_changed:
-                        st.tp_targets_json = json.dumps(targets)
-                        if st.qty_remaining <= 1e-8 or (st.qty_remaining * live_price) < 1.0:
-                            st.status = 'CLOSED'
-                            st.qty_remaining = 0.0
-                            st.closed_at = now_utc
-                            db.session.commit()
-                            continue
+                    if st.status != 'ACTIVE':
+                        continue
 
                     # 2c. Trailing Take-Profit check (if still ACTIVE & in profit)
                     trail_pct = float(st.trailing_tp_pct or 0.0)

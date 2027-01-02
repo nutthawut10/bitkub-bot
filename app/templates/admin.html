@@ -679,7 +679,7 @@
             <form method="POST" action="{{ url_for('admin.mark_approved_emails_verified') }}" id="markApprovedEmailsForm" class="m-0">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="button" class="ios-btn-secondary ios-btn-sm px-3 fw-semibold"
-                        onclick="window.IOSUI && window.IOSUI.confirm ? window.IOSUI.confirm('ยืนยันอีเมลสมาชิกเดิม', 'ต้องการทำเครื่องหมายว่าสมาชิกที่อนุมัติแล้วทั้ง {{ gcfg.unverified_approved_count }} บัญชียืนยันอีเมลแล้วใช่หรือไม่?', () => document.getElementById('markApprovedEmailsForm').submit(), { confirmText: 'ยืนยันทั้งหมด' }) : document.getElementById('markApprovedEmailsForm').submit()">
+                        onclick="window.IOSUI && window.IOSUI.confirm ? window.IOSUI.confirm('ยืนยันอีเมลสมาชิกเดิม', 'ต้องการทำเครื่องหมายว่าสมาชิกที่อนุมัติแล้วทั้ง {{ gcfg.unverified_approved_count }} บัญชียืนยันอีเมลแล้วใช่หรือไม่?', () => document.getElementById('markApprovedEmailsForm').submit(), { confirmText: 'ยืนยันทั้งหมด' }) : (window.confirm('ต้องการทำเครื่องหมายว่าสมาชิกที่อนุมัติแล้วทั้ง {{ gcfg.unverified_approved_count }} บัญชียืนยันอีเมลแล้วใช่หรือไม่?') && document.getElementById('markApprovedEmailsForm').submit())">
                     <i class="fas fa-user-check text-success me-1"></i>ยืนยันให้สมาชิกเดิมทั้งหมด
                 </button>
             </form>
@@ -734,7 +734,7 @@
                 <form method="POST" action="{{ url_for('admin.clear_gmail_config') }}" id="clearGmailForm" class="mt-2">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="button" class="btn btn-link btn-sm text-danger p-0 text-decoration-none"
-                            onclick="window.IOSUI && window.IOSUI.confirm ? window.IOSUI.confirm('ล้างรหัส Gmail SMTP', 'ระบบจะลบ App Password ที่บันทึกไว้และปิดการยืนยันอีเมลชั่วคราว ยืนยันหรือไม่?', () => document.getElementById('clearGmailForm').submit(), { danger: true, confirmText: 'ล้างรหัสผ่าน' }) : document.getElementById('clearGmailForm').submit()">
+                            onclick="window.IOSUI && window.IOSUI.confirm ? window.IOSUI.confirm('ล้างรหัส Gmail SMTP', 'ระบบจะลบ App Password ที่บันทึกไว้และปิดการยืนยันอีเมลชั่วคราว ยืนยันหรือไม่?', () => document.getElementById('clearGmailForm').submit(), { danger: true, confirmText: 'ล้างรหัสผ่าน' }) : (window.confirm('ระบบจะลบ App Password ที่บันทึกไว้และปิดการยืนยันอีเมลชั่วคราว ยืนยันหรือไม่?') && document.getElementById('clearGmailForm').submit())">
                         <i class="fas fa-trash-can me-1"></i>ล้าง App Password เดิม / ยกเลิกการเชื่อมต่อ Gmail
                     </button>
                 </form>
@@ -1268,6 +1268,8 @@
                 applyLineConfigUI(data);
                 adminToast('บันทึกการตั้งค่า LINE OA แล้ว', 'success');
             }
+        } catch (e) {
+            adminToast('บันทึกการตั้งค่า LINE OA ไม่สำเร็จ', 'danger');
         } finally {
             if (btn) btn.disabled = false;
         }

@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import json
+import math
 import re
 import secrets
 import time
@@ -113,7 +114,15 @@ def generate_promptpay_payload(target_id: str, amount_thb: float = None) -> str:
     else:
         target_tag = _tlv('01', digits.zfill(13))
 
-    has_amount = amount_thb is not None and float(amount_thb) > 0
+    amt_val = None
+    if amount_thb is not None:
+        try:
+            parsed_amt = float(amount_thb)
+            if math.isfinite(parsed_amt) and parsed_amt > 0:
+                amt_val = parsed_amt
+        except (TypeError, ValueError):
+            amt_val = None
+    has_amount = amt_val is not None
     merchant_info = _tlv('00', 'A000000677010111') + target_tag
 
     parts = [
@@ -123,7 +132,7 @@ def generate_promptpay_payload(target_id: str, amount_thb: float = None) -> str:
         _tlv('53', '764'),  # Currency: THB
     ]
     if has_amount:
-        parts.append(_tlv('54', f'{float(amount_thb):.2f}'))
+        parts.append(_tlv('54', f'{amt_val:.2f}'))
     parts.append(_tlv('58', 'TH'))  # Country Code
 
     body = ''.join(parts) + '6304'

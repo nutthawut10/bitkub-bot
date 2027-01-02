@@ -13,6 +13,7 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 from flask_login import current_user, login_required, login_user, logout_user
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.mailer import is_gmail_configured, send_password_reset_email, send_verification_email
@@ -40,12 +41,17 @@ def find_user_by_identifier(identifier: str):
     ).first()
 
 
+def _password_fingerprint(password_hash: str) -> str:
+    """Return a short digest of the full password hash so any change invalidates reset tokens."""
+    return hashlib.sha256((password_hash or '').encode('utf-8')).hexdigest()[:16]
+
+
 def dispatch_password_reset(user: User, client_ip: str = '') -> dict:
     """Issue a single-use 15-min password reset token and send via Gmail and/or LINE."""
     result = {'email_sent': False, 'line_sent': False}
     if user is None:
         return result
-    pw_fp = (user.password_hash or '')[:16]
+    pw_fp = _password_fingerprint(user.password_hash)
     token = _reset_serializer().dumps(
         {'uid': user.id, 'u': user.username, 'pfp': pw_fp},
         salt='password-reset-v1',
@@ -156,6 +162,9 @@ class _InMemoryRateLimiter:
                         stale_keys.append(k)
                 for k in stale_keys:
                     self._hits.pop(k, None)
+                if len(self._hits) >= 4096:
+                    for k in list(self._hits.keys())[:len(self._hits) - 2048]:
+                        self._hits.pop(k, None)
             bucket = self._hits.setdefault(key, deque())
             self._prune(bucket, now)
             bucket.append(now)
@@ -197,11 +206,14 @@ def _client_ip() -> str:
 def _is_safe_redirect_url(target: str) -> bool:
     if not target or '\\' in target:
         return False
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in target):
+        return False
+    cleaned = target.strip()
     # Reject protocol-relative URLs like //evil.com
-    if target.startswith('//'):
+    if not cleaned or cleaned.startswith('//'):
         return False
     ref_url = urlparse(request.host_url)
-    test_url = urlparse(urljoin(request.host_url, target))
+    test_url = urlparse(urljoin(request.host_url, cleaned))
     return test_url.scheme in ('http', 'https') and ref_url.netloc == test_url.netloc
 
 
@@ -240,10 +252,10 @@ def login():
             flash('กรุณายืนยันอีเมลของคุณก่อนเข้าสู่ระบบ (กรอกรหัส OTP 6 หลักจากอีเมลของคุณ)', 'warning')
             return redirect(url_for('auth.verify_email'))
 
-        _login_limiter.clear(ip_key)
         if user_key:
             _login_limiter.clear(user_key)
 
+        session.clear()
         login_user(user)
         session.permanent = True
         session['_csrf_token'] = secrets.token_hex(32)
@@ -303,7 +315,7 @@ def register():
             flash('ชื่อผู้ใช้นี้มีอยู่ในระบบแล้ว', 'warning')
             return redirect(url_for('auth.register'))
 
-        if User.query.filter_by(email=email).first():
+        if User.query.filter(func.lower(User.email) == email).first():
             _register_limiter.record(ip_key)
             flash('อีเมลนี้ถูกใช้สมัครสมาชิกไปแล้ว', 'warning')
             return redirect(url_for('auth.register'))
@@ -339,7 +351,12 @@ def register():
         gmail_ready = is_gmail_configured()
         _, _, mail_res = _issue_email_verification(user, send_now=gmail_ready)
 
-        db.session.commit()
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            flash('ชื่อผู้ใช้หรืออีเมลนี้ถูกใช้งานไปแล้ว กรุณาลองใหม่อีกครั้ง', 'warning')
+            return redirect(url_for('auth.register'))
         _register_limiter.record(ip_key)
         log_audit_event(user.id, 'REGISTER', f'email={email} ref={ref_input or "-"} mail_ok={int(bool(mail_res.get("ok")))}', _client_ip())
         try:
@@ -372,7 +389,15 @@ def _resolve_pending_verify_user():
         return current_user
     uid = session.get('pending_verify_uid')
     if uid:
-        return db.session.get(User, int(uid))
+        try:
+            user = db.session.get(User, int(uid))
+        except (TypeError, ValueError):
+            session.pop('pending_verify_uid', None)
+            return None
+        if user is not None and user.is_active_account is False:
+            session.pop('pending_verify_uid', None)
+            return None
+        return user
     return None
 
 
@@ -428,6 +453,7 @@ def verify_email():
         log_audit_event(user.id, 'EMAIL_VERIFIED', f'method=otp email={user.email}', _client_ip())
 
         if not current_user.is_authenticated:
+            session.clear()
             login_user(user)
             session.permanent = True
             session['_csrf_token'] = secrets.token_hex(32)
@@ -541,7 +567,7 @@ def resend_verification():
             return jsonify({'ok': False, 'error': msg}), 500
         flash(msg, 'danger')
 
-    if current_user.is_authenticated and (request.referrer or '').endswith('/settings'):
+    if current_user.is_authenticated and urlparse(request.referrer or '').path == '/settings':
         return redirect(url_for('main.settings'))
     return redirect(url_for('auth.verify_email'))
 
@@ -639,8 +665,8 @@ def reset_password(token):
         return redirect(url_for('auth.forgot_password'))
 
     # Single-use guard: reject token if password was already changed after token issuance
-    expected_fp = (user.password_hash or '')[:16]
-    if payload.get('pfp') is not None and payload.get('pfp') != expected_fp:
+    expected_fp = _password_fingerprint(user.password_hash)
+    if payload.get('pfp') is not None and not hmac.compare_digest(str(payload.get('pfp')), expected_fp):
         flash('ลิงก์รีเซ็ตรหัสผ่านนี้ถูกใช้งานไปแล้ว กรุณาขอลิงก์ใหม่', 'danger')
         return redirect(url_for('auth.forgot_password'))
 
@@ -674,5 +700,5 @@ def reset_password(token):
 @login_required
 def logout():
     logout_user()
-    session.pop('_csrf_token', None)
+    session.clear()
     return redirect(url_for('auth.login'))

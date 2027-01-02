@@ -17,6 +17,7 @@ import hmac
 import io
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -138,8 +139,8 @@ def verify_line_signature(body_bytes: bytes, signature: str, channel_secret: str
     if not channel_secret or not signature:
         return False
     mac = hmac.new(channel_secret.encode('utf-8'), body_bytes, hashlib.sha256).digest()
-    expected = base64.b64encode(mac).decode('ascii')
-    return hmac.compare_digest(expected, str(signature).strip())
+    expected = base64.b64encode(mac)
+    return hmac.compare_digest(expected, str(signature).strip().encode('utf-8'))
 
 
 def reply_line_messages(reply_token: str, messages: list, access_token: str = None) -> dict:
@@ -162,8 +163,8 @@ def reply_line_messages(reply_token: str, messages: list, access_token: str = No
             return {'ok': True, 'status_code': 200}
         return {'ok': False, 'status_code': resp.status_code, 'error': resp.text[:240]}
     except Exception as exc:
-        logger.warning('LINE reply failed: %s', exc)
-        return {'ok': False, 'status_code': 0, 'error': str(exc)}
+        logger.warning('LINE reply failed (%s)', type(exc).__name__)
+        return {'ok': False, 'status_code': 0, 'error': 'LINE reply request failed'}
 
 
 def push_line_messages(to_user_id: str, messages: list, access_token: str = None) -> dict:
@@ -187,8 +188,8 @@ def push_line_messages(to_user_id: str, messages: list, access_token: str = None
             return {'ok': True, 'status_code': 200}
         return {'ok': False, 'status_code': resp.status_code, 'error': resp.text[:240]}
     except Exception as exc:
-        logger.warning('LINE push failed: %s', exc)
-        return {'ok': False, 'status_code': 0, 'error': str(exc)}
+        logger.warning('LINE push failed (%s)', type(exc).__name__)
+        return {'ok': False, 'status_code': 0, 'error': 'LINE push request failed'}
 
 
 # ==========================================
@@ -475,7 +476,7 @@ def build_portfolio_flex(user: User, tickers: dict = None) -> dict:
             logger.debug('LINE portfolio live fetch skipped: %s', exc)
 
     # 2. Multi-Wallet Vaults summary
-    vault_summary = get_user_wallets_summary(user.id, bitkub_thb=live_thb)
+    vault_summary = get_user_wallets_summary(user.id, bitkub_thb=live_thb, tickers=tk)
     total_vault_thb = float(vault_summary.get('total_vault_thb', 0.0) or 0.0)
     locked_vault_thb = float(vault_summary.get('total_locked_thb', 0.0) or 0.0)
 
@@ -489,7 +490,7 @@ def build_portfolio_flex(user: User, tickers: dict = None) -> dict:
     bot_summary = calculate_bot_pnl_summary(user.id, tickers=tk)
     totals = bot_summary.get('totals') or {}
     active_bots = int(totals.get('active_bots', 0) or 0)
-    total_bots = int(totals.get('total_bots', 0) or 0)
+    total_bots = len(bot_summary.get('per_bot') or {})
     bot_pnl = float(totals.get('total_pnl_thb', 0.0) or 0.0)
 
     sim_color = '#16A34A' if sim_pnl >= 0 else '#DC2626'
@@ -950,7 +951,7 @@ def build_morning_briefing_flex(tickers: dict = None, matrix_rows: list = None, 
                 'symbol': g['symbol'],
                 'base': g['symbol'].split('_')[0],
                 'price': g.get('price', 0.0),
-                'pct_24h': g.get('change_pct', 0.0),
+                'pct_24h': g.get('pct_change', g.get('change_pct', 0.0)),
                 'rsi_val': None,
                 'consensus': 0.35,
                 'verdict': 'BUY',
@@ -965,11 +966,11 @@ def build_morning_briefing_flex(tickers: dict = None, matrix_rows: list = None, 
     top_gainer_txt = '-'
     if opp.get('top_gainers'):
         g0 = opp['top_gainers'][0]
-        top_gainer_txt = f"{g0['symbol'].split('_')[0]} ({_fmt_pct(g0.get('change_pct', 0))})"
+        top_gainer_txt = f"{g0['symbol'].split('_')[0]} ({_fmt_pct(g0.get('pct_change', g0.get('change_pct', 0)))})"
     dip_txt = '-'
     if opp.get('dip_watch'):
         d0 = opp['dip_watch'][0]
-        dip_txt = f"{d0['symbol'].split('_')[0]} ({_fmt_pct(d0.get('change_pct', 0))})"
+        dip_txt = f"{d0['symbol'].split('_')[0]} ({_fmt_pct(d0.get('pct_change', d0.get('change_pct', 0)))})"
 
     bubbles = [
         {
@@ -1029,7 +1030,7 @@ def build_morning_briefing_flex(tickers: dict = None, matrix_rows: list = None, 
 
         pct_val = float(coin.get('pct_24h', 0.0) or 0.0)
         pct_col = '#16A34A' if pct_val >= 0 else '#DC2626'
-        insight = str(insights_map.get(sym) or f'สัญญาณรวม {verdict} (Score {coin.get("consensus", 0):+.2f})').strip()
+        insight = str(insights_map.get(sym) or f'สัญญาณรวม {verdict} (Score {float(coin.get("consensus", 0) or 0):+.2f})').strip() or f'สัญญาณรวม {verdict}'
 
         bubbles.append({
             'type': 'bubble',
@@ -1101,8 +1102,8 @@ def build_sim_flex(user: User, tickers: dict = None) -> dict:
     summary = st.get('summary') or {}
     equity = float(summary.get('total_equity', 100000.0) or 100000.0)
     cash = float(summary.get('cash_thb', 100000.0) or 100000.0)
-    pnl = float(summary.get('total_pnl_thb', 0.0) or 0.0)
-    pnl_pct = float(summary.get('total_pnl_pct', 0.0) or 0.0)
+    pnl = float(summary.get('pnl_thb', summary.get('total_pnl_thb', 0.0)) or 0.0)
+    pnl_pct = float(summary.get('pnl_pct', summary.get('total_pnl_pct', 0.0)) or 0.0)
     pnl_col = '#16A34A' if pnl >= 0 else '#DC2626'
 
     holdings = st.get('holdings') or []
@@ -1116,7 +1117,7 @@ def build_sim_flex(user: User, tickers: dict = None) -> dict:
         for h in holdings[:4]:
             h_pnl = float(h.get('pnl_pct', 0.0) or 0.0)
             rows.append(_kv_row(
-                f"{h.get('base', '')} ({h.get('amount', 0):.4f})",
+                f"{h.get('base', '')} ({float(h.get('total_qty', h.get('amount', 0)) or 0):.4f})",
                 f"{_fmt_thb(h.get('value_thb', 0))} ({_fmt_pct(h_pnl)})",
                 '#16A34A' if h_pnl >= 0 else '#DC2626',
                 bold=False,
@@ -1210,7 +1211,13 @@ def _ask_groq_chat_assistant(question: str, tickers: dict = None) -> str:
     for base in ('BTC', 'ETH', 'SOL', 'XRP', 'KUB'):
         item = tk.get(f'THB_{base}')
         if isinstance(item, dict) and item.get('last'):
-            price_lines.append(f"{base}: {float(item['last']):,.2f} THB ({float(item.get('percentChange', 0)):+.2f}%)")
+            try:
+                px_v = float(item['last'])
+                chg_v = float(item.get('percentChange', 0) or 0)
+                if math.isfinite(px_v) and math.isfinite(chg_v):
+                    price_lines.append(f"{base}: {px_v:,.2f} THB ({chg_v:+.2f}%)")
+            except (TypeError, ValueError):
+                continue
     market_ctx = ', '.join(price_lines) if price_lines else 'Live Bitkub prices unavailable'
 
     if not key:
@@ -1263,8 +1270,9 @@ def _resolve_user_for_line(source_user_id: str):
     return None
 
 
-def _text_msg(text: str) -> dict:
-    return {'type': 'text', 'text': text[:1000], 'quickReply': _quick_reply()}
+def _text_msg(text: str, max_len: int = 1000) -> dict:
+    clean = str(text or '').strip()[:max_len] or '-'
+    return {'type': 'text', 'text': clean, 'quickReply': _quick_reply()}
 
 
 def process_line_command(text: str = '', postback_data: str = '', source_user_id: str = '') -> list:
@@ -1277,12 +1285,19 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
         qs = parse_qs(postback_data, keep_blank_values=True)
         action = (qs.get('action', [''])[0] or '').strip().lower()
         user = _resolve_user_for_line(source_user_id)
+        rl_key = f'line:{source_user_id or "anon"}'
 
         if action == 'menu':
             return [build_menu_flex(user)]
         if action == 'morning':
+            from app.auth import check_rate_limit
+            if not check_rate_limit('line_llm', rl_key, limit=10, window_sec=300):
+                return [_text_msg('เรียกดูสรุปเช้านี้ถี่เกินไป กรุณารอสักครู่')]
             return [build_morning_briefing_flex()]
         if action == 'ai':
+            from app.auth import check_rate_limit
+            if not check_rate_limit('line_llm', rl_key, limit=10, window_sec=300):
+                return [_text_msg('เรียกใช้ AI วิเคราะห์ถี่เกินไป กรุณารอสักครู่')]
             sym = (qs.get('symbol', ['BTC_THB'])[0] or 'BTC_THB').strip().upper()
             analysis = run_live_ai_analysis(to_order_symbol(sym))
             return [build_ai_signal_flex(sym, analysis)]
@@ -1322,17 +1337,33 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
     # Account linking via 10-min One-Time Link Code: "เชื่อมบัญชี LNK-XXXXXX" or "link LNK-XXXXXX"
     m_code = re.match(r'^(?:เชื่อมบัญชี|link)\s+(LNK-[A-Za-z0-9]{4,12})$', raw, re.IGNORECASE)
     if m_code:
+        if not source_user_id:
+            return [_text_msg('กรุณาส่งรหัสเชื่อมบัญชีในห้องแชตส่วนตัวกับ LINE OA เท่านั้น')]
+        from app.auth import check_rate_limit
+        if not check_rate_limit('line_link', f'line:{source_user_id}', limit=10, window_sec=600):
+            return [_text_msg('ลองรหัสเชื่อมบัญชีบ่อยเกินไป กรุณารอสักครู่')]
         code = m_code.group(1).strip().upper()
-        target_user = User.query.filter_by(line_link_code=code).first()
         now_utc = datetime.utcnow()
+        target_user = User.query.filter_by(line_link_code=code).first()
         if not target_user or not target_user.line_link_expires_at or target_user.line_link_expires_at < now_utc:
             return [_text_msg(f'รหัสเชื่อมบัญชี "{code}" ไม่ถูกต้องหรือหมดอายุแล้ว (มีอายุ 10 นาที) กรุณากดสร้างรหัสใหม่ที่ {WEB_BASE_URL}/settings#alerts')]
-        if source_user_id:
-            # Detach this LINE ID from any other user to keep 1:1 isolation
-            User.query.filter(User.line_user_id == source_user_id, User.id != target_user.id).update({'line_user_id': ''})
-            target_user.line_user_id = source_user_id
-        target_user.line_link_code = ''
-        target_user.line_link_expires_at = None
+        if not getattr(target_user, 'can_use_app', getattr(target_user, 'is_active_account', True) is not False):
+            return [_text_msg('บัญชีนี้ถูกระงับหรือยังรอการอนุมัติ ไม่สามารถเชื่อม LINE ได้')]
+        # Atomic one-time claim to prevent concurrent replay
+        claimed = (
+            User.query.filter(
+                User.id == target_user.id,
+                User.line_link_code == code,
+                User.line_link_expires_at >= now_utc,
+            )
+            .update({'line_link_code': '', 'line_link_expires_at': None}, synchronize_session=False)
+        )
+        if not claimed:
+            db.session.rollback()
+            return [_text_msg(f'รหัสเชื่อมบัญชี "{code}" ถูกใช้งานไปแล้ว กรุณาสร้างรหัสใหม่')]
+        # Detach this LINE ID from any other user to keep 1:1 isolation
+        User.query.filter(User.line_user_id == source_user_id, User.id != target_user.id).update({'line_user_id': ''}, synchronize_session=False)
+        target_user.line_user_id = source_user_id
         db.session.commit()
         return [build_link_confirmation_flex(target_user)]
 
@@ -1347,11 +1378,17 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
 
     # Morning briefing
     if low in ('เด่น', 'เช้า', 'morning', 'เหรียญเด่น', 'สรุปเช้า'):
+        from app.auth import check_rate_limit
+        if not check_rate_limit('line_llm', f'line:{source_user_id or "anon"}', limit=10, window_sec=300):
+            return [_text_msg('เรียกดูสรุปเช้านี้ถี่เกินไป กรุณารอสักครู่')]
         return [build_morning_briefing_flex()]
 
     # AI analysis: "วิเคราะห์ BTC" or "ai ETH"
     m_ai = re.match(r'^(?:วิเคราะห์|ai)\s+([A-Za-z0-9_]{2,16})$', raw, re.IGNORECASE)
     if m_ai:
+        from app.auth import check_rate_limit
+        if not check_rate_limit('line_llm', f'line:{source_user_id or "anon"}', limit=10, window_sec=300):
+            return [_text_msg('เรียกใช้ AI วิเคราะห์ถี่เกินไป กรุณารอสักครู่')]
         coin = m_ai.group(1).strip().upper()
         sym = to_order_symbol(coin if '_' in coin else f'{coin}_THB')
         analysis = run_live_ai_analysis(sym)
@@ -1370,6 +1407,9 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
         )
         if is_account_cmd:
             return [_text_msg(f'ยังไม่พบบัญชีที่เชื่อมไว้ กรุณาสร้างรหัสเชื่อมบัญชี (LNK-XXXXXX) ที่ {WEB_BASE_URL}/settings#alerts แล้วพิมพ์: เชื่อมบัญชี LNK-XXXXXX')]
+        from app.auth import check_rate_limit
+        if not check_rate_limit('line_qa', f'line:{source_user_id or "anon"}', limit=12, window_sec=300):
+            return [_text_msg('ส่งคำถามถี่เกินไป กรุณารอสักครู่')]
         # Unlinked users stay safely in read-only Q&A mode (no account actions)
         answer = _ask_groq_chat_assistant(raw)
         return [_text_msg(answer)]
@@ -1407,12 +1447,16 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
             target_px = float(m_alert.group(2).replace(',', ''))
         except ValueError:
             return [_text_msg('รูปแบบราคาไม่ถูกต้อง ตัวอย่าง: เตือน BTC 2000000')]
-        if target_px <= 0:
+        if not math.isfinite(target_px) or target_px <= 0 or target_px > 1e12:
             return [_text_msg('ราคาเป้าหมายต้องมากกว่า 0 บาท')]
+        if PriceAlert.query.filter_by(user_id=user.id, is_triggered=False).count() >= 50:
+            return [_text_msg('คุณตั้งเตือนราคาที่ยังไม่ทำงานครบสูงสุด 50 รายการแล้ว')]
 
         tk = _safe_fetch_tickers()
         live_px = _resolve_ticker_price_local(tk, sym)
-        direction = 'ABOVE' if (live_px <= 0 or target_px >= live_px) else 'BELOW'
+        if live_px <= 0:
+            return [_text_msg(f'ยังไม่สามารถดึงราคาปัจจุบันของ {sym} ได้ กรุณาลองใหม่อีกครั้ง')]
+        direction = 'ABOVE' if target_px >= live_px else 'BELOW'
 
         alert = PriceAlert(
             user_id=user.id,
@@ -1437,6 +1481,9 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
         return [build_price_alerts_list_flex(active_alerts)]
 
     # Natural language Agentic AI Chat with persistent memory & user-scoped actions
+    from app.auth import check_rate_limit
+    if not check_rate_limit('agent_chat', str(user.id), limit=30, window_sec=300):
+        return [_text_msg('ส่งข้อความถี่เกินไป กรุณารอสักครู่')]
     try:
         from app.agent_chat import run_agentic_chat
         res = run_agentic_chat(user, raw, channel='line')
@@ -1462,9 +1509,13 @@ def process_line_command(text: str = '', postback_data: str = '', source_user_id
                         link_lines.append(f'- {lbl}: {full_u}')
                 if link_lines:
                     parts.append('\n'.join(link_lines))
-            return [_text_msg('\n\n'.join(parts)[:4500])]
-    except Exception:
-        pass
+            return [_text_msg('\n\n'.join(parts), max_len=4500)]
+    except Exception as exc:
+        logger.warning('LINE agentic chat error for user_id=%s: %s', user.id, exc)
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
 
     # Graceful fallback via stateless Groq Q&A
     answer = _ask_groq_chat_assistant(raw)
@@ -1691,8 +1742,13 @@ def line_webhook():
     if not verify_line_signature(body_bytes, signature, channel_secret):
         return jsonify({'ok': False, 'error': 'Invalid X-Line-Signature'}), 401
 
-    payload = request.get_json(silent=True) or {}
-    events = payload.get('events') or []
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({'ok': False, 'error': 'Invalid JSON payload'}), 400
+    events = payload.get('events')
+    if not isinstance(events, list):
+        events = []
+    events = events[:10]
 
     # LINE Developers Console "Verify" sends {"events": []}
     if not events:
@@ -1767,13 +1823,21 @@ def api_save_line_config():
                 m_time = '08:00'
             set_platform_setting('line_morning_time', m_time, is_secret=False, commit=False)
 
-    if 'user_line_id' in data:
-        current_user.line_user_id = str(data.get('user_line_id') or '').strip()[:64]
-    elif 'linked_line_id' in data:
-        current_user.line_user_id = str(data.get('linked_line_id') or '').strip()[:64]
+    if 'user_line_id' in data or 'linked_line_id' in data:
+        new_uid = str(data.get('user_line_id') if 'user_line_id' in data else data.get('linked_line_id') or '').strip()[:64]
+        if not is_admin:
+            # Non-admins may only unlink (''); binding requires the verified LNK-XXXXXX flow
+            if new_uid and new_uid != (current_user.line_user_id or '').strip():
+                return jsonify({'ok': False, 'error': 'กรุณาเชื่อมบัญชี LINE ผ่านรหัสยืนยัน LNK-XXXXXX เท่านั้น'}), 403
+            current_user.line_user_id = new_uid
+        else:
+            if new_uid:
+                User.query.filter(User.line_user_id == new_uid, User.id != current_user.id).update({'line_user_id': ''}, synchronize_session=False)
+            current_user.line_user_id = new_uid
     elif is_admin and 'default_user_id' in data and not (current_user.line_user_id or '').strip():
         uid = str(data.get('default_user_id') or '').strip()[:64]
         if uid:
+            User.query.filter(User.line_user_id == uid, User.id != current_user.id).update({'line_user_id': ''}, synchronize_session=False)
             current_user.line_user_id = uid
 
     if 'line_notify_trades' in data:
@@ -1790,6 +1854,9 @@ def api_save_line_config():
 @bp.route('/api/line/send-test', methods=['POST'])
 @login_required
 def api_line_send_test():
+    from app.auth import check_rate_limit
+    if not check_rate_limit('line_push_btn', str(current_user.id), limit=5, window_sec=300):
+        return jsonify({'ok': False, 'error': 'ส่งข้อความทดสอบถี่เกินไป กรุณารอสักครู่'}), 429
     target = (current_user.line_user_id or '').strip()
     if not target and getattr(current_user, 'is_admin', False):
         target = get_platform_setting('line_default_user_id', '').strip()
@@ -1804,6 +1871,9 @@ def api_line_send_test():
 @bp.route('/api/line/send-morning', methods=['POST'])
 @login_required
 def api_line_send_morning():
+    from app.auth import check_rate_limit
+    if not check_rate_limit('line_push_btn', str(current_user.id), limit=5, window_sec=300):
+        return jsonify({'ok': False, 'error': 'ส่งสรุปเช้านี้ถี่เกินไป กรุณารอสักครู่'}), 429
     target = (current_user.line_user_id or '').strip()
     if not target and getattr(current_user, 'is_admin', False):
         target = get_platform_setting('line_default_user_id', '').strip()
@@ -1964,8 +2034,8 @@ def install_line_rich_menu(access_token: str = None) -> dict:
         set_platform_setting('line_rich_menu_id', rich_menu_id, is_secret=False, commit=True)
         return {'ok': True, 'rich_menu_id': rich_menu_id}
     except Exception as exc:
-        logger.warning('LINE Rich Menu install failed: %s', exc)
-        return {'ok': False, 'error': str(exc)}
+        logger.warning('LINE Rich Menu install failed (%s)', type(exc).__name__)
+        return {'ok': False, 'error': 'ติดตั้ง Rich Menu ไม่สำเร็จ กรุณาตรวจสอบ Token และลองใหม่'}
 
 
 @bp.route('/api/line/rich-menu/install', methods=['POST'])
@@ -2000,13 +2070,28 @@ def run_evening_pnl_if_due(app, now_bkk: datetime = None) -> bool:
 
             tk = _safe_fetch_tickers()
             users = User.query.filter(User.line_user_id != '').all()
-            sent_any = False
-            sent_ids = set()
+            eligible = []
             for u in users:
-                if getattr(u, 'line_notify_evening', True) is False or getattr(u, 'is_active_account', True) is False:
+                if getattr(u, 'line_notify_evening', True) is False:
+                    continue
+                if not getattr(u, 'can_use_app', getattr(u, 'is_active_account', True) is not False):
                     continue
                 uid = (u.line_user_id or '').strip()
-                if not uid or uid in sent_ids:
+                if uid:
+                    eligible.append((u, uid))
+
+            default_uid = get_platform_setting('line_default_user_id', '').strip()
+            admin_owner = User.query.filter_by(is_admin=True).first() if default_uid else None
+            if not eligible and not (default_uid and admin_owner):
+                return False
+
+            # Claim date before external pushes so overlapping workers never double-send
+            set_platform_setting('line_last_evening_date', today_str, is_secret=False, commit=True)
+
+            sent_any = False
+            sent_ids = set()
+            for u, uid in eligible:
+                if uid in sent_ids:
                     continue
                 msg = build_portfolio_flex(u, tickers=tk)
                 r = push_line_messages(uid, [msg], access_token=token)
@@ -2014,17 +2099,14 @@ def run_evening_pnl_if_due(app, now_bkk: datetime = None) -> bool:
                     sent_any = True
                     sent_ids.add(uid)
 
-            default_uid = get_platform_setting('line_default_user_id', '').strip()
-            if default_uid and default_uid not in sent_ids:
-                owner = User.query.filter_by(is_admin=True).first() or db.session.get(User, 1)
-                if owner:
-                    msg = build_portfolio_flex(owner, tickers=tk)
-                    r = push_line_messages(default_uid, [msg], access_token=token)
-                    if r.get('ok'):
-                        sent_any = True
+            if default_uid and default_uid not in sent_ids and admin_owner:
+                msg = build_portfolio_flex(admin_owner, tickers=tk)
+                r = push_line_messages(default_uid, [msg], access_token=token)
+                if r.get('ok'):
+                    sent_any = True
 
-            if sent_any:
-                set_platform_setting('line_last_evening_date', today_str, is_secret=False, commit=True)
+            if not sent_any:
+                set_platform_setting('line_last_evening_date', '', is_secret=False, commit=True)
             return sent_any
         except Exception as exc:
             logger.error('Evening LINE PnL scheduler error: %s', exc)
@@ -2047,7 +2129,8 @@ def check_price_alerts_cycle(app, tickers: dict = None) -> int:
                 return 0
 
             token = get_platform_setting('line_channel_access_token', '').strip()
-            default_uid = get_platform_setting('line_default_user_id', '').strip()
+            if not token:
+                return 0
             triggered_count = 0
 
             for alert in active:
@@ -2061,17 +2144,25 @@ def check_price_alerts_cycle(app, tickers: dict = None) -> int:
                 if not hit:
                     continue
 
-                alert.is_triggered = True
-                alert.triggered_at = datetime.utcnow()
-                triggered_count += 1
-
+                # Only push to the owning active/approved user's own linked LINE ID (never fall back to admin)
                 user = db.session.get(User, alert.user_id)
-                target_uid = ((getattr(user, 'line_user_id', '') or '').strip() if user else '') or default_uid
-                if token and target_uid:
-                    push_line_messages(target_uid, [build_price_alert_triggered_flex(alert, px)], access_token=token)
+                if not user or not getattr(user, 'can_use_app', getattr(user, 'is_active_account', True) is not False):
+                    continue
+                target_uid = (getattr(user, 'line_user_id', '') or '').strip()
+                if not target_uid:
+                    continue
 
-            if triggered_count > 0:
+                # Atomically claim & commit before external HTTP push to prevent duplicate sends
+                claimed = (
+                    PriceAlert.query.filter_by(id=alert.id, is_triggered=False)
+                    .update({'is_triggered': True, 'triggered_at': datetime.utcnow()}, synchronize_session=False)
+                )
                 db.session.commit()
+                if not claimed:
+                    continue
+                triggered_count += 1
+                push_line_messages(target_uid, [build_price_alert_triggered_flex(alert, px)], access_token=token)
+
             return triggered_count
         except Exception as exc:
             logger.error('PriceAlert scheduler error: %s', exc)
@@ -2116,10 +2207,12 @@ def run_morning_briefing_if_due(app, now_bkk: datetime = None) -> bool:
             if default_uid:
                 recipients.add(default_uid)
             for u in User.query.filter(User.line_user_id != '').all():
-                if getattr(u, 'is_active_account', True) is False:
+                if not getattr(u, 'can_use_app', getattr(u, 'is_active_account', True) is not False):
                     continue
                 if getattr(u, 'line_notify_morning', True) is False:
-                    recipients.discard((u.line_user_id or '').strip())
+                    uid_optout = (u.line_user_id or '').strip()
+                    if uid_optout != default_uid:
+                        recipients.discard(uid_optout)
                     continue
                 uid = (u.line_user_id or '').strip()
                 if uid:
@@ -2128,6 +2221,9 @@ def run_morning_briefing_if_due(app, now_bkk: datetime = None) -> bool:
             if not recipients:
                 return False
 
+            # Claim date before external pushes so overlapping workers never double-send
+            set_platform_setting('line_last_morning_date', today_str, is_secret=False, commit=True)
+
             flex_msg = build_morning_briefing_flex()
             sent_any = False
             for rid in recipients:
@@ -2135,8 +2231,8 @@ def run_morning_briefing_if_due(app, now_bkk: datetime = None) -> bool:
                 if r.get('ok'):
                     sent_any = True
 
-            if sent_any:
-                set_platform_setting('line_last_morning_date', today_str, is_secret=False, commit=True)
+            if not sent_any:
+                set_platform_setting('line_last_morning_date', '', is_secret=False, commit=True)
             return sent_any
         except Exception as exc:
             logger.error('Morning LINE briefing scheduler error: %s', exc)

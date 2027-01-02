@@ -6,7 +6,7 @@ from app import db
 from app.models import SocialNotification
 
 
-def notify_user(user_id, notif_type, message, post_id=None, actor_id=None, target_url=''):
+def notify_user(user_id, notif_type, message, post_id=None, actor_id=None, target_url='', commit=True):
     """Create an in-app notification. Safe to call from trading loops."""
     if not user_id:
         return None
@@ -21,14 +21,20 @@ def notify_user(user_id, notif_type, message, post_id=None, actor_id=None, targe
             is_read=False,
             created_at=datetime.utcnow(),
         )
-        db.session.add(row)
-        db.session.commit()
+        if commit:
+            db.session.add(row)
+            db.session.commit()
+        else:
+            with db.session.begin_nested():
+                db.session.add(row)
+                db.session.flush()
         return row
     except Exception:
-        try:
-            db.session.rollback()
-        except Exception:
-            pass
+        if commit:
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
         return None
 
 

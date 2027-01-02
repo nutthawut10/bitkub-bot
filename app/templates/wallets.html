@@ -22,7 +22,8 @@
                     <span class="ios-pill bg-body-secondary text-secondary small tabular-nums">
                         <i class="fas fa-lock text-secondary me-1"></i>ล็อก ฿{{ "{:,.2f}".format(summary.total_locked_thb) }}
                     </span>
-                    {% set tot_net_pnl = summary.get('total_net_profit_thb', 0.0) or 0.0 %}
+                    {% set tot_net_raw = summary.get('total_net_profit_thb', 0.0) or 0.0 %}
+                    {% set tot_net_pnl = 0.0 if (tot_net_raw|abs < 0.005) else tot_net_raw %}
                     {% set tot_fees = summary.get('total_fees_thb', 0.0) or 0.0 %}
                     {% if tot_fees > 0 or tot_net_pnl != 0 %}
                     <span class="ios-pill {{ 'ios-badge-low' if tot_net_pnl >= 0 else 'ios-badge-high' }} small tabular-nums fw-semibold">
@@ -52,7 +53,7 @@
         {% if summary.over_allocated %}
         <div class="alert alert-warning rounded-4 py-2 px-3 small mb-3">
             <i class="fas fa-triangle-exclamation me-1"></i>
-            เงินสดในกระเป๋า (฿{{ "{:,.2f}".format(summary.total_vault_thb) }}) มากกว่าเงินบาทจริงใน Bitkub (฿{{ "{:,.2f}".format(summary.bitkub_thb) }}) — กดซิงก์ THB หรือปรับยอดให้ตรงกัน
+            เงินสดในกระเป๋า (฿{{ "{:,.2f}".format(summary.total_vault_thb or 0) }}) มากกว่าเงินบาทจริงใน Bitkub (฿{{ "{:,.2f}".format(summary.bitkub_thb or 0) }}) — กดซิงก์ THB หรือปรับยอดให้ตรงกัน
         </div>
         {% endif %}
 
@@ -91,8 +92,10 @@
             {% for card in summary.wallet_cards %}
             {% set w = card.wallet %}
             {% set v_eq = card.get('vault_equity', card.balance_thb) %}
-            {% set net_p = card.get('net_profit_thb', 0.0) or 0.0 %}
-            {% set net_roi = card.get('net_roi_pct', 0.0) or 0.0 %}
+            {% set net_p_raw = card.get('net_profit_thb', 0.0) or 0.0 %}
+            {% set net_roi_raw = card.get('net_roi_pct', 0.0) or 0.0 %}
+            {% set net_p = 0.0 if (net_p_raw|abs < 0.005) else net_p_raw %}
+            {% set net_roi = 0.0 if (net_roi_raw|abs < 0.05) else net_roi_raw %}
             {% set tot_dep = card.get('total_deposited_thb', 0.0) or 0.0 %}
             {% set tot_fee = card.get('total_fees_thb', 0.0) or 0.0 %}
             <article class="wallet-card-v2 {% if w.is_locked %}is-locked{% endif %}">
@@ -161,12 +164,14 @@
                 <div class="wallet-v2-actions">
                     {% if w.code != 'MAIN' %}
                     <button type="button" class="wallet-v2-btn is-primary"
-                            onclick="openTopupModal({{ w.id }}, '{{ w.name|e }}')">
+                            data-wallet-id="{{ w.id }}" data-wallet-name="{{ w.name }}"
+                            onclick="openTopupModal(Number(this.dataset.walletId), this.dataset.walletName)">
                         <i class="fas fa-plus" aria-hidden="true"></i><span>เติมเงิน</span>
                     </button>
                     {% else %}
                     <button type="button" class="wallet-v2-btn"
-                            onclick="prefillDeposit({{ w.id }}, '{{ w.name|e }}')">
+                            data-wallet-id="{{ w.id }}" data-wallet-name="{{ w.name }}"
+                            onclick="prefillDeposit(Number(this.dataset.walletId), this.dataset.walletName)">
                         <i class="fas fa-sliders" aria-hidden="true"></i><span>ปรับยอด</span>
                     </button>
                     {% endif %}
@@ -213,10 +218,11 @@
             <div class="col-12 col-md-4">
                 <label class="form-label small text-secondary fw-semibold mb-1">กระเป๋าปลายทาง</label>
                 <select name="wallet_id" class="form-select ios-select" required>
-                    {% for w in summary.wallets %}
-                    {% if w.code != 'MAIN' %}
+                    {% set target_wallets = summary.wallets | rejectattr('code', 'equalto', 'MAIN') | list %}
+                    {% for w in target_wallets %}
                     <option value="{{ w.id }}">{{ w.name }} (฿{{ "{:,.0f}".format(w.balance_thb or 0) }})</option>
-                    {% endif %}
+                    {% else %}
+                    <option value="" disabled selected>ยังไม่มีกระเป๋าปลายทาง (สร้างกระเป๋าใหม่ด้านล่างก่อน)</option>
                     {% endfor %}
                 </select>
             </div>
@@ -268,7 +274,7 @@
                     </form>
                     <form method="POST" action="{{ url_for('main.wallets_dca_rule_delete', rule_id=r.id) }}" class="m-0">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-2 py-1" style="font-size:0.72rem;" title="ลบกฎ">
+                        <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-2 py-1" style="font-size:0.72rem;" title="ลบกฎ" aria-label="ลบกฎ">
                             <i class="fas fa-trash-alt"></i>
                         </button>
                     </form>
@@ -536,7 +542,7 @@ function confirmDeleteWallet(btn) {
             () => form.submit(),
             { danger: true }
         );
-    } else {
+    } else if (window.confirm(`ต้องการลบกระเป๋า "${wName}" และโอนเงินคงเหลือกลับกระเป๋าหลักใช่หรือไม่?`)) {
         form.submit();
     }
 }
@@ -556,7 +562,7 @@ function prefillDeposit(walletId, name) {
     const inp = document.getElementById('depAmount');
     if (inp) {
         inp.focus();
-        document.getElementById('depositCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        document.getElementById('depositCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 }
 function prefillTransfer(fromWalletId) {
@@ -565,7 +571,7 @@ function prefillTransfer(fromWalletId) {
     const inp = document.getElementById('trAmount');
     if (inp) {
         inp.focus();
-        document.getElementById('transferCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        document.getElementById('transferCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 }
 </script>

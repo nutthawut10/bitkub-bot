@@ -22,7 +22,7 @@ USER_COLUMNS = {
     'paper_holdings_json': ("TEXT DEFAULT '{}'", 'TEXT'),
     'paper_state_json': ("TEXT DEFAULT '{}'", 'TEXT'),
     'webhook_token': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
-    'notify_telegram_token': ("VARCHAR(256) DEFAULT ''", "VARCHAR(256) DEFAULT ''"),
+    'notify_telegram_token': ("VARCHAR(512) DEFAULT ''", "VARCHAR(512) DEFAULT ''"),
     'notify_telegram_chat_id': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
     'notify_discord_webhook': ("VARCHAR(512) DEFAULT ''", "VARCHAR(512) DEFAULT ''"),
     'line_user_id': ("VARCHAR(64) DEFAULT ''", "VARCHAR(64) DEFAULT ''"),
@@ -380,7 +380,8 @@ def ensure_schema(app):
                     existing_idx = {ix['name'] for ix in inspector.get_indexes('user')}
                     unique_names = {uq.get('name') for uq in inspector.get_unique_constraints('user')}
                     if 'uq_user_webhook_token' not in existing_idx and 'uq_user_webhook_token' not in unique_names:
-                        is_mysql = db.engine.dialect.name.startswith('mysql')
+                        dialect = db.engine.dialect.name.lower()
+                        is_mysql = 'mysql' in dialect or 'mariadb' in dialect
                         with db.engine.begin() as conn:
                             if is_mysql:
                                 conn.execute(text('CREATE UNIQUE INDEX `uq_user_webhook_token` ON `user` (`webhook_token`)'))

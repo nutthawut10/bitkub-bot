@@ -9,8 +9,10 @@ stored in PlatformSetting (zero external Google SDK bloat — uses cryptography 
 import base64
 import json
 import os
+import re
 import time
 from typing import Optional
+from urllib.parse import urlparse
 
 import requests
 from cryptography.hazmat.primitives import hashes, serialization
@@ -19,6 +21,15 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from app.models import get_platform_setting, set_platform_setting
 
 GOOGLE_TOKEN_URI = 'https://oauth2.googleapis.com/token'
+_ALLOWED_GOOGLE_TOKEN_HOSTS = {'oauth2.googleapis.com', 'accounts.google.com', 'www.googleapis.com'}
+_ANDROID_PKG_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$')
+
+
+def _safe_int(value, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 PLAY_SCOPE = 'https://www.googleapis.com/auth/androidpublisher'
 PLAY_API_BASE = 'https://androidpublisher.googleapis.com/androidpublisher/v3/applications'
 PLAY_UPLOAD_BASE = 'https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications'
@@ -50,8 +61,8 @@ def get_playstore_config() -> dict:
     pkg = (get_platform_setting('playstore_package_name', DEFAULT_PACKAGE_NAME) or DEFAULT_PACKAGE_NAME).strip()
     track = (get_platform_setting('playstore_default_track', 'internal') or 'internal').strip().lower()
     latest_ver_name = (get_platform_setting('app_latest_version_name', '1.0.3') or '1.0.3').strip()
-    latest_ver_code = int(get_platform_setting('app_latest_version_code', '5') or 5)
-    min_ver_code = int(get_platform_setting('app_min_version_code', '1') or 1)
+    latest_ver_code = _safe_int(get_platform_setting('app_latest_version_code', '5'), 5)
+    min_ver_code = _safe_int(get_platform_setting('app_min_version_code', '1'), 1)
     release_notes = (get_platform_setting('app_latest_release_notes', '') or '').strip()
     opt_in_url = (
         get_platform_setting(
@@ -98,7 +109,7 @@ def save_playstore_config(
     release_notes: str = '',
 ) -> tuple[bool, str]:
     pkg = (package_name or DEFAULT_PACKAGE_NAME).strip()
-    if '.' not in pkg or len(pkg) < 5:
+    if len(pkg) > 150 or not _ANDROID_PKG_RE.fullmatch(pkg):
         return False, 'รูปแบบ Package Name ไม่ถูกต้อง (เช่น com.quehome.bitkubbot)'
 
     track = (default_track or 'internal').strip().lower()
@@ -128,11 +139,15 @@ def _get_oauth_access_token(sa_dict: dict) -> tuple[bool, str]:
     """Mint a signed RS256 JWT from the Google Service Account and exchange it for an access token."""
     try:
         now = int(time.time())
+        token_uri = str(sa_dict.get('token_uri') or GOOGLE_TOKEN_URI).strip()
+        parsed_uri = urlparse(token_uri)
+        if parsed_uri.scheme != 'https' or (parsed_uri.hostname or '').lower() not in _ALLOWED_GOOGLE_TOKEN_HOSTS:
+            return False, 'Invalid Google OAuth token_uri'
         header = {'alg': 'RS256', 'typ': 'JWT'}
         claim = {
             'iss': sa_dict['client_email'],
             'scope': PLAY_SCOPE,
-            'aud': sa_dict.get('token_uri') or GOOGLE_TOKEN_URI,
+            'aud': token_uri,
             'iat': now,
             'exp': now + 3600,
         }
@@ -285,6 +300,7 @@ def sync_store_listing_and_graphics(project_root: str, lang: str = 'th') -> dict
 
         ok_c, msg_c = _commit_edit(token, pkg, edit_id)
         if not ok_c:
+            _delete_edit(token, pkg, edit_id)
             return {'ok': False, 'error': msg_c}
         return {'ok': True, 'package_name': pkg, 'language': lang, 'uploaded_images': uploaded}
     except Exception as exc:
@@ -321,6 +337,9 @@ def upload_aab_release(
             _delete_edit(token, pkg, edit_id)
             return {'ok': False, 'error': f'อัปโหลด .aab ไม่สำเร็จ (HTTP {r_b.status_code}): {r_b.text[:260]}'}
         version_code = (r_b.json() or {}).get('versionCode')
+        if not version_code:
+            _delete_edit(token, pkg, edit_id)
+            return {'ok': False, 'error': 'Google Play API ไม่ได้ส่งคืน versionCode ของไฟล์ .aab'}
 
         track_clean = track if track in ('internal', 'alpha', 'beta', 'production') else 'internal'
         rel_status = status if status in ('draft', 'completed', 'inProgress') else 'draft'
@@ -347,6 +366,7 @@ def upload_aab_release(
 
         ok_c, msg_c = _commit_edit(token, pkg, edit_id)
         if not ok_c:
+            _delete_edit(token, pkg, edit_id)
             return {'ok': False, 'error': msg_c}
 
         set_platform_setting('app_latest_version_name', release_name, is_secret=False, commit=False)
